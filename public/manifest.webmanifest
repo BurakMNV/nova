@@ -1,0 +1,12 @@
+{
+  "name": "Nova",
+  "short_name": "Nova",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#040c1d",
+  "theme_color": "#040c1d",
+  "icons": [
+    { "src": "/s/nova.png", "sizes": "64x64", "type": "image/png", "purpose": "any" },
+    { "src": "/s/nova.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

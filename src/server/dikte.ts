@@ -1,0 +1,419 @@
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { ROOT, VARSAYILAN_BEYIN_PYTHON } from './config.ts';
+
+// Bazı Windows oturumlarında py, kayıt defterinde kurulu Python'u bulamıyor.
+const yerelPython = path.dirname(VARSAYILAN_BEYIN_PYTHON);
+const VARSAYILAN_PYTHON = process.env.ORKESTRA_PYTHON ??
+  (existsSync(path.join(yerelPython, 'Lib', 'site-packages', 'faster_whisper')) &&
+    existsSync(VARSAYILAN_BEYIN_PYTHON) ? VARSAYILAN_BEYIN_PYTHON : 'py');
+const VARSAYILAN_ISCI = path.join(ROOT, 'scripts', 'dikte_isci.py');
+const VARSAYILAN_ZAMAN_ASIMI_MS = 120_000;
+const VARSAYILAN_BOSTA_KAPAT_MS = 10 * 60_000;
+const ISCI_KAPANMA_SURESI_MS = 2_000;
+const ISCI_KAPANMA_AZAMI_MS = 5_000;
+
+export type DikteKomut = 'alice' | 'nova';
+
+export interface DikteSonuc {
+  metin: string;
+  sure: number;
+}
+
+export interface DikteSecenekler {
+  dataDir: string;
+  komut?: string;
+  argumanlar?: string[];
+  zamanAsimiMs?: number;
+  bostaKapatMs?: number;
+  log?: (satir: string) => void;
+}
+
+interface BekleyenIs {
+  id: string;
+  yol: string;
+  komut: DikteKomut | undefined;
+  resolve: (sonuc: DikteSonuc) => void;
+  reject: (hata: Error) => void;
+}
+
+interface AktifIs extends BekleyenIs {
+  zamanlayici: ReturnType<typeof setTimeout>;
+  baslangicMs: number;
+}
+
+function uzantiSec(contentType?: string): string {
+  const temel = (contentType ?? '').split(';')[0]?.trim().toLowerCase();
+  switch (temel) {
+    case 'audio/ogg':
+      return 'ogg';
+    case 'audio/wav':
+    case 'audio/wave':
+    case 'audio/x-wav':
+      return 'wav';
+    case 'audio/webm':
+    default:
+      return 'webm';
+  }
+}
+
+function dosyaSil(yol: string): void {
+  try {
+    unlinkSync(yol);
+  } catch {
+    // Geçici dosya zaten silinmişse yoksay.
+  }
+}
+
+function objeMi(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function yasayanIsciPid(proc: ChildProcess): number | undefined {
+  return proc.exitCode === null && proc.signalCode === null ? proc.pid : undefined;
+}
+
+function taskkillArgumanlari(pid: number): string[] {
+  return ['/PID', String(pid), '/T', '/F'];
+}
+
+/**
+ * Yerel faster-whisper Python işçisini yönetir:
+ * - İlk istekte tembel başlatır
+ * - İstekleri sıraya alır (aynı anda tek iş) ve id ile eşleştirir
+ * - İstek başına zaman aşımı ve boşta kalınca bellek için otomatik kapanma uygular
+ */
+export class DikteServisi {
+  private readonly dikteDir: string;
+  private readonly komut: string;
+  private readonly argumanlar: string[];
+  private readonly zamanAsimiMs: number;
+  private readonly bostaKapatMs: number;
+  private readonly log: (satir: string) => void;
+
+  private isci: ChildProcess | undefined;
+  private isciKapanisi?: Promise<void>;
+  private readonly isciler = new Map<ChildProcess, Promise<void> | undefined>();
+  private stdoutTampon = '';
+  private stderrTampon = '';
+  private sonId = 0;
+  private aktif: AktifIs | undefined;
+  private readonly kuyruk: BekleyenIs[] = [];
+  private bostaZamanlayici: ReturnType<typeof setTimeout> | undefined;
+  private kapali = false;
+  private kapanis?: Promise<void>;
+
+  constructor(secenekler: DikteSecenekler) {
+    this.dikteDir = path.join(secenekler.dataDir, 'dikte');
+    this.komut = secenekler.komut ?? VARSAYILAN_PYTHON;
+    this.argumanlar = secenekler.argumanlar ?? [VARSAYILAN_ISCI];
+    this.zamanAsimiMs = secenekler.zamanAsimiMs ?? VARSAYILAN_ZAMAN_ASIMI_MS;
+    this.bostaKapatMs = secenekler.bostaKapatMs ?? VARSAYILAN_BOSTA_KAPAT_MS;
+    this.log = secenekler.log ?? ((satir) => console.warn('[dikte]', satir));
+  }
+
+  isciCalisiyorMu(): boolean {
+    return this.isci !== undefined && yasayanIsciPid(this.isci) !== undefined;
+  }
+
+  /** Mikrofona basılınca çağrılır: model yüklemesi (~30-45 sn) konuşma sürerken biter. */
+  isit(): void {
+    if (this.kapali || this.isciKapanisi) return;
+    this.isciBaslat();
+    this.bostaZamanlayiciKur();
+  }
+
+  cevir(ses: Buffer, contentType?: string, komut?: DikteKomut): Promise<DikteSonuc> {
+    if (this.kapali) {
+      return Promise.reject(new Error('dikte servisi kapalı'));
+    }
+    if (!Buffer.isBuffer(ses) || ses.length === 0) {
+      return Promise.reject(new Error('ses boş'));
+    }
+
+    mkdirSync(this.dikteDir, { recursive: true });
+    const uzanti = uzantiSec(contentType);
+    const yol = path.join(this.dikteDir, `${randomUUID()}.${uzanti}`);
+    writeFileSync(yol, ses);
+
+    return new Promise<DikteSonuc>((resolve, reject) => {
+      const id = String(++this.sonId);
+      this.kuyruk.push({ id, yol, komut, resolve, reject });
+      this.sonrakiIsiCalistir();
+    });
+  }
+
+  kapat(): Promise<void> {
+    if (this.kapanis) return this.kapanis;
+    this.kapali = true;
+    this.bostaZamanlayiciTemizle();
+    this.bekleyenleriReddet(new Error('dikte servisi kapatıldı'));
+    if (this.isci) this.isciOldur(this.isci);
+    this.kapanis = Promise.all(this.isciler.values()).then(() => {});
+    return this.kapanis;
+  }
+
+  private cikistaIsciKapat = (): void => {
+    for (const proc of this.isciler.keys()) {
+      const pid = yasayanIsciPid(proc);
+      if (pid === undefined) continue;
+      if (process.platform === 'win32') {
+        spawnSync('taskkill', taskkillArgumanlari(pid), { windowsHide: true });
+      } else {
+        proc.kill('SIGKILL');
+      }
+    }
+  };
+
+  private isciBaslat(): ChildProcess {
+    if (this.isci) return this.isci;
+
+    this.stdoutTampon = '';
+    this.stderrTampon = '';
+
+    const proc = spawn(this.komut, this.argumanlar, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: {
+        ...process.env,
+        PYTHONIOENCODING: 'utf-8',
+      },
+    });
+
+    this.isci = proc;
+    if (this.isciler.size === 0) process.on('exit', this.cikistaIsciKapat);
+    this.isciler.set(proc, undefined);
+    const izlemeyiBirak = () => {
+      this.isciler.delete(proc);
+      if (this.isciler.size === 0) process.off('exit', this.cikistaIsciKapat);
+    };
+    proc.once('exit', izlemeyiBirak);
+    proc.once('close', izlemeyiBirak);
+
+    proc.stdin?.on('error', () => {
+      // Süreç kapanırken EPIPE olursa unhandled error üretmesin.
+    });
+
+    proc.stdout?.on('data', (parca: Buffer | string) => {
+      if (this.isci !== proc) return;
+      this.stdoutIsle(typeof parca === 'string' ? parca : parca.toString('utf8'));
+    });
+
+    proc.stderr?.on('data', (parca: Buffer | string) => {
+      if (this.isci !== proc) return;
+      this.stderrIsle(typeof parca === 'string' ? parca : parca.toString('utf8'));
+    });
+
+    proc.on('error', (err) => {
+      if (this.isci !== proc) return;
+      this.log(`işçi başlatma hatası: ${err.message}`);
+      this.isci = undefined;
+      this.stdoutTampon = '';
+      this.stderrTampon = '';
+      this.bostaZamanlayiciTemizle();
+      this.bekleyenleriReddet(new Error('dikte işçisi başlatılamadı'));
+    });
+
+    proc.on('close', (kod, sinyal) => {
+      if (this.isci !== proc) return;
+      const detay = sinyal ? `sinyal ${sinyal}` : `kod ${kod ?? 'bilinmiyor'}`;
+      this.log(`işçi kapandı (${detay})`);
+      this.isci = undefined;
+      this.stdoutTampon = '';
+      this.stderrTampon = '';
+      this.bostaZamanlayiciTemizle();
+      this.bekleyenleriReddet(new Error('dikte işçisi beklenmedik şekilde kapandı'));
+    });
+
+    return proc;
+  }
+
+  private isciOldur(proc: ChildProcess): void {
+    if (this.isciler.get(proc)) return;
+    if (this.isci === proc) {
+      this.isci = undefined;
+      this.stdoutTampon = '';
+      this.stderrTampon = '';
+    }
+    const pid = yasayanIsciPid(proc);
+    if (pid === undefined) return;
+    const kapanis = new Promise<void>((resolve) => {
+      const tamamla = () => {
+        clearTimeout(zorla);
+        clearTimeout(azami);
+        proc.off('close', tamamla);
+        proc.off('exit', tamamla);
+        resolve();
+      };
+      const dogrudanOldur = () => {
+        if (yasayanIsciPid(proc) !== pid) return;
+        try { process.kill(pid, 'SIGKILL'); }
+        catch { /* Çıkış doğrulanana veya süre dolana kadar bekle. */ }
+      };
+      const zorla = setTimeout(() => {
+        if (yasayanIsciPid(proc) !== pid) return;
+        if (process.platform === 'win32') {
+          execFile('taskkill', taskkillArgumanlari(pid), { windowsHide: true, timeout: 2_000 }, (err) => {
+            if (err) dogrudanOldur();
+          });
+        } else {
+          proc.kill('SIGKILL');
+        }
+      }, ISCI_KAPANMA_SURESI_MS);
+      const azami = setTimeout(() => {
+        this.log(`işçi çıkışı doğrulanamadı (PID ${pid})`);
+        tamamla();
+      }, ISCI_KAPANMA_AZAMI_MS);
+      proc.once('close', tamamla);
+      proc.once('exit', tamamla);
+    });
+    this.isciler.set(proc, kapanis);
+    this.isciKapanisi = kapanis;
+    void kapanis.then(() => {
+      this.isciKapanisi = undefined;
+      this.sonrakiIsiCalistir();
+    });
+    // Python işçisi stdin EOF aldığında komut döngüsünü kapatır.
+    proc.stdin?.end();
+  }
+
+  private sonrakiIsiCalistir(): void {
+    if (this.kapali || this.aktif || this.isciKapanisi) return;
+    const siradaki = this.kuyruk.shift();
+    if (!siradaki) {
+      this.bostaZamanlayiciKur();
+      return;
+    }
+
+    this.bostaZamanlayiciTemizle();
+
+    let proc: ChildProcess;
+    try {
+      proc = this.isciBaslat();
+    } catch {
+      dosyaSil(siradaki.yol);
+      siradaki.reject(new Error('dikte işçisi başlatılamadı'));
+      this.bekleyenleriReddet(new Error('dikte işçisi başlatılamadı'));
+      return;
+    }
+
+    const zamanlayici = setTimeout(() => {
+      if (this.aktif?.id !== siradaki.id) return;
+      const suresiniDolduran = this.aktif;
+      this.aktif = undefined;
+      dosyaSil(suresiniDolduran.yol);
+      suresiniDolduran.reject(new Error('dikte zaman aşımına uğradı'));
+      this.isciOldur(proc);
+      this.sonrakiIsiCalistir();
+    }, this.zamanAsimiMs);
+    zamanlayici.unref?.();
+
+    this.aktif = {
+      ...siradaki,
+      zamanlayici,
+      baslangicMs: Date.now(),
+    };
+
+    const satir = `${JSON.stringify({ id: siradaki.id, yol: siradaki.yol, komut: siradaki.komut })}\n`;
+    if (!proc.stdin || proc.stdin.destroyed) {
+      clearTimeout(zamanlayici);
+      this.aktif = undefined;
+      dosyaSil(siradaki.yol);
+      siradaki.reject(new Error('dikte işçisi yanıt vermiyor'));
+      this.isciOldur(proc);
+      this.bekleyenleriReddet(new Error('dikte işçisi yanıt vermiyor'));
+      return;
+    }
+    proc.stdin.write(satir, 'utf8');
+  }
+
+  private stdoutIsle(parca: string): void {
+    this.stdoutTampon += parca;
+    const satirlar = this.stdoutTampon.split('\n');
+    this.stdoutTampon = satirlar.pop() ?? '';
+
+    for (const ham of satirlar) {
+      const satir = ham.trim();
+      if (!satir) continue;
+      let veri: unknown;
+      try {
+        veri = JSON.parse(satir);
+      } catch {
+        this.log(`geçersiz JSON satırı yoksayıldı: ${satir.slice(0, 120)}`);
+        continue;
+      }
+      if (!objeMi(veri)) continue;
+      const yanitId = veri.id === undefined || veri.id === null ? '' : String(veri.id);
+      if (!this.aktif || yanitId !== this.aktif.id) {
+        continue;
+      }
+
+      const tamamlanan = this.aktif;
+      this.aktif = undefined;
+      clearTimeout(tamamlanan.zamanlayici);
+      dosyaSil(tamamlanan.yol);
+
+      if (typeof veri.hata === 'string' && veri.hata.trim().length > 0) {
+        tamamlanan.reject(new Error(veri.hata.trim()));
+      } else if (typeof veri.metin === 'string') {
+        const sure = typeof veri.sure === 'number' && Number.isFinite(veri.sure)
+          ? veri.sure
+          : Number(((Date.now() - tamamlanan.baslangicMs) / 1000).toFixed(3));
+        tamamlanan.resolve({ metin: veri.metin, sure });
+      } else {
+        tamamlanan.reject(new Error('dikte işçisi geçersiz yanıt döndürdü'));
+      }
+
+      this.sonrakiIsiCalistir();
+    }
+  }
+
+  private stderrIsle(parca: string): void {
+    this.stderrTampon += parca;
+    const satirlar = this.stderrTampon.split('\n');
+    this.stderrTampon = satirlar.pop() ?? '';
+    for (const ham of satirlar) {
+      const satir = ham.trim();
+      if (satir) this.log(satir);
+    }
+  }
+
+  private bekleyenleriReddet(hata: Error): void {
+    if (this.aktif) {
+      const aktif = this.aktif;
+      this.aktif = undefined;
+      clearTimeout(aktif.zamanlayici);
+      dosyaSil(aktif.yol);
+      aktif.reject(hata);
+    }
+    while (this.kuyruk.length > 0) {
+      const is = this.kuyruk.shift()!;
+      dosyaSil(is.yol);
+      is.reject(hata);
+    }
+  }
+
+  private bostaZamanlayiciKur(): void {
+    this.bostaZamanlayiciTemizle();
+    if (this.kapali || !this.isci || this.aktif || this.kuyruk.length > 0) return;
+    if (this.bostaKapatMs <= 0) return;
+
+    this.bostaZamanlayici = setTimeout(() => {
+      this.bostaZamanlayici = undefined;
+      if (!this.aktif && this.kuyruk.length === 0 && this.isci) {
+        this.log('boşta kalma süresi doldu, işçi kapatılıyor');
+        this.isciOldur(this.isci);
+      }
+    }, this.bostaKapatMs);
+    this.bostaZamanlayici.unref?.();
+  }
+
+  private bostaZamanlayiciTemizle(): void {
+    if (this.bostaZamanlayici) {
+      clearTimeout(this.bostaZamanlayici);
+      this.bostaZamanlayici = undefined;
+    }
+  }
+}

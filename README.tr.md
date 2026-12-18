@@ -1,0 +1,153 @@
+<p align="center">
+  <img src="docs/assets/cover.png" alt="Nova — Kişisel Yapay Zekâ Asistanı" width="100%">
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>Türkçe</b></p>
+
+# Nova — Kişisel Yapay Zekâ Asistanı
+
+**Nova, zaten kullandığın yapay zekâ kodlama ajanlarını yöneten, kendi bilgisayarında çalışan sesli bir
+kişisel asistandır. Claude, GPT ve Gemini'den hangisini bağlarsan onlar tek bir ekip olur: Nova'ya ne
+istediğini söylersin, iş doğru ajana gider, sen de çalışmasını izlersin.**
+
+<table>
+  <tr>
+    <td><img src="docs/assets/screens/nova.png" alt="Nova ana ekranı: küre, canlı iş kartları ve komut kutusu"></td>
+    <td><img src="docs/assets/screens/ajanlar.png" alt="Ajanlar: Claude, GPT ve Gemini, oturumları ve işleriyle"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/screens/analiz.png" alt="Analiz: iş sayıları, abonelik limitleri ve iş tablosu"></td>
+    <td><img src="docs/assets/screens/projeler.png" alt="Projeler: proje klasörleri ve aktif işleri"></td>
+  </tr>
+</table>
+
+<sub>Ekran görüntüleri yerleşik demo verisiyle alındı.</sub>
+
+## Ne yapar
+
+- **Sesli asistan.** "Hey Nova" de ve konuş. Nova söylediğini net talimata çevirir; konuşurken sözünü
+  kesebilirsin.
+- **Elindekilerden tek ekip.** İşler Claude Code'a, Codex CLI'a (GPT) ya da Antigravity CLI'a
+  (Gemini) gider; yalnız bağladıklarına. Oturumlar, işler ve sonuçlar canlı güncellenir, her iş
+  durdurulabilir.
+- **Limitler tek bakışta.** Bağlı her aboneliğin 5 saatlik ve haftalık kullanımı.
+- **Bilgisayar yetenekleri.** Günlük işler (uygulama ya da dosya açma, ses, parlaklık, medya,
+  pencereler, ekran görüntüsü, pano, zamanlayıcı, güç) ve uygulama içinde tıklama ve yazma; riskli
+  her şey onay ister — bkz. [güvenlik](#bilgisayar-yetenekleri-ve-güvenlik).
+- **Masaüstü uygulaması.** Tepsi simgesi olan ve uyandırma sözünü arka planda dinleyen Electron penceresi.
+
+Her şey kendi bilgisayarında çalışır. Panel yalnız `127.0.0.1` adresini dinler.
+
+## Adım adım kurulum
+
+Programcı olman gerekmez. Bir terminale birkaç komut yazacaksın; her biri aynen aşağıda.
+
+**1. Ön koşulları kur** (bir kez):
+
+| Program | Neden | Nereden |
+| --- | --- | --- |
+| Node.js 24 ya da yenisi | Nova'yı çalıştırır | <https://nodejs.org> (LTS kurulumu) |
+| Git | Nova'yı indirir | <https://git-scm.com/downloads> |
+| Python 3 (isteğe bağlı) | Yalnız yerel dikte ve uyandırma sözü için | <https://www.python.org/downloads> |
+
+**2. Bir terminal aç.** Windows'ta: Başlat'a bas, `PowerShell` yaz, Enter'a bas.
+
+**3. Nova'yı indir ve başlat:**
+
+```powershell
+git clone https://github.com/BurakMNV/nova.git
+cd nova
+npm ci
+npm start
+```
+
+Bu pencereyi açık bırak. Tarayıcıda <http://127.0.0.1:4545> adresini aç.
+Hiçbir şey bağlamadan önce göz atmak için <http://127.0.0.1:4545/?demo=1> adresini aç.
+
+**4. İsteğe bağlı — masaüstü uygulaması** (ikinci bir terminalde, `nova` klasörünün içinde):
+
+```powershell
+cd uygulama
+npm ci
+npm start
+```
+
+## İlk açılış
+
+Kurulum sihirbazı Claude Code, Codex CLI ve Antigravity (`agy`) veya Gemini CLI'ı arar. Eksik sağlayıcı için kurulum ve giriş adımlarını gösterir.
+
+| Sağlayıcı | Gerekirse kur | Giriş yap |
+| --- | --- | --- |
+| Claude Code | `npm install -g @anthropic-ai/claude-code` | `claude` içinde `/login` çalıştır. |
+| Codex CLI | `npm install -g @openai/codex` | `codex login` çalıştır. |
+| Gemini CLI | `npm install -g @google/gemini-cli` | `gemini` çalıştır ve Google ile giriş yap. Antigravity kullanıyorsan orada oturum aç ve `agy` komutunu `PATH`'e ekle ya da `agyYolu`'nu ayarla. |
+
+Girişten sonra **Tekrar kontrol et** düğmesine bas. İş başlatmak için tek bir bağlı sağlayıcı yeter. **Ayarlar → Kurulum ve bağlantılar** bölümünden sihirbazı yeniden açabilir ve proje klasörünü ekleyebilirsin.
+
+Sesli asistan için bir [Gemini API anahtarı](https://aistudio.google.com/apikey) oluştur ve sihirbazdaki **Sesli asistan** bölümünden kaydet. Nova anahtarı yalnız `127.0.0.1` üzerinden alır ve yerel `.env` dosyasına `GEMINI_API_KEY` olarak yazar.
+
+Bu anahtarı şifre gibi gizli tut: `.env` dosyası `.gitignore` içinde olduğu için depoya girmez; anahtarı issue ya da ekran görüntüsüne yapıştırma.
+
+## Örnek: Blender ile çalışmak
+
+Nova'nın Claude işleri senin Claude Code kurulumunu, kurduğun MCP sunucularıyla birlikte kullanır.
+
+1. [Blender](https://www.blender.org)'ı ve MCP eklentisini kur, Blender MCP sunucusunu Claude Code'a
+   ekle (eklentinin talimatlarını izle) ve Blender'ı açık tut.
+2. Nova'ya şöyle de: *"Oyun projemde bir Claude işi aç, karakteri Blender'da modellemeye devam etsin."*
+
+Claude işi Blender araçlarını görür ve Blender'da çalışır; sen panelden izlersin. Aynı şey bağladığın
+her MCP sunucusu ya da araç için geçerlidir.
+
+## Bilgisayar yetenekleri ve güvenlik
+
+Nova bilgisayarında işlem yapabildiği için önce sormak üzere kuruldu:
+
+- **Riskli işlemlerde onay.** Kapatma, yeniden başlatma, uyku, oturumu kapatma ve bir uygulamayı
+  zorla kapatma onay kartı açar; sen onaylamadan hiçbir şey olmaz. Para harcama, silme, yayınlama ve
+  mesaj gönderme de onay kartından geçer.
+- **Program dosyası yok.** Nova üzerinden `.exe`, `.bat`, `.cmd`, `.ps1`, `.msi`, `.lnk` ve benzeri
+  dosyaları açmak engellidir.
+- **Hassas alanlara dokunulmaz.** Uygulama içinde yazarken parola, kart ve kimlik numarası alanlarına
+  asla yazılmaz, değerleri okunmaz; banka ve ödeme sayfaları onay ister.
+- **İstediğin an durdur.** Nova ekranı kontrol ederken **iki kez Esc**'e bas.
+- **Yalnız yerel.** Panel `127.0.0.1`'e bağlanır ve kuruluma özel bir belirteç kullanır; ağına asla açılmaz.
+
+## Kendine uyarla
+
+`config.example.json` dosyasını `config.json` olarak kopyala ve gerekeni değiştir. `~` ev klasörün demektir.
+
+| Anahtar | Varsayılan | Açıklama |
+| --- | --- | --- |
+| `port` | `4545` | Panelin portu (`1024`–`65535`). |
+| `claudeHome` | `~/.claude` | Claude Code klasörü (oturum kayıtları, skill'ler, komutlar). |
+| `projeKokleri` | `[]` | Proje listesi için bir seviye taranan klasörler. |
+| `allowedRoots` | `[]` | Asistanın göz atıp okuyabileceği ek klasörler (ev klasörün her zaman izinli). |
+| `budgetScript` | `""` | GPT/Gemini kota JSON'u basan isteğe bağlı betik. Boşsa kapalı. |
+| `codexWrapperScript` | `""` | GPT işleri için isteğe bağlı sarıcı. Boşsa doğrudan `codex exec`. |
+| `geminiWrapperScript` | `""` | Gemini işleri için isteğe bağlı sarıcı. Boşsa algılanan CLI çalışır. |
+| `bashYolu` | `""` | Varsayılan Bash yolunu değiştirir (Windows'ta Git Bash). |
+| `agyYolu` | `""` | `PATH` üzerinde değilse Antigravity CLI yolu. |
+| `oturumPencereDk` | `30` | Boştaki Claude Code oturumunun etkin listeden düşme süresi (dakika). |
+| `bitenSaat` | `48` | Biten işin görünür kaldığı süre (saat). |
+| `beyinKasa` | `""` | İsteğe bağlı not kasasının klasörü. Boşsa kapalı. |
+| `beyinPython` | `""` | Not kasası için isteğe bağlı Python yolu. |
+| `calismaModu` | `"yerel"` | Kişisel bilgisayar için `"yerel"`, sesle başlatılan işlerde PIN istemek için `"is"`. |
+| `beyinProjeler` | `{}` | İsteğe bağlı klasör–kasa proje eşlemesi. |
+| `projeGruplari` | `[]` | Özel proje grupları. Boşsa Son kullanılanlar ve Tüm projeler görünür. `id`, `ad` ve isteğe bağlı `kapali`, `oncelik`, `adIcerir`, `adlar`, `yolAlti` alanları kullanılır. |
+| `asistan` | `{"ad":"Nova","kurum":"","ton":"kısa, kendinden emin ve sıcak","ses":"Aoede","izinliYollar":"kullanıcının ev klasörü","ekKurallar":""}` | Ayarlar → Asistan bölümündeki ses, ton ve talimatlar. İzinli yollar alanı erişimi tarif eder. Ek klasörlere erişimi `allowedRoots` ile ver. |
+
+Bilgisayar eylem kataloğu `src/server/bilgisayar-katalog.ts` içinde.
+
+## Geliştirme
+
+```powershell
+npm run verify        # tip denetimi ve testler
+node --test uygulama/ # masaüstü uygulaması testleri
+```
+
+Bkz. [CONTRIBUTING.md](CONTRIBUTING.md). Güvenlik bildirimleri: [SECURITY.md](SECURITY.md).
+
+## Lisans
+
+[GNU AGPL-3.0](LICENSE). Nova'yı kullanabilir, değiştirebilir ve paylaşabilirsin; değiştirilmiş bir sürümü paylaşır ya da ağ üzerinden başkalarına sunarsan kaynak kodunu aynı lisansla açman gerekir.

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nova · Personal AI Assistant</title>
+  <meta name="description" content="Nova is a local, voice-driven personal AI assistant that directs your Claude, GPT and Gemini coding agents.">
+  <meta name="theme-color" content="#060913">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Nova · Personal AI Assistant">
+  <meta property="og:description" content="Nova is a local, voice-driven panel that lets one person direct Claude, GPT and Gemini coding agents.">
+  <meta property="og:image" content="assets/social-preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Nova · Personal AI Assistant">
+  <meta name="twitter:description" content="Nova is a local, voice-driven panel that lets one person direct Claude, GPT and Gemini coding agents.">
+  <meta name="twitter:image" content="assets/social-preview.png">
+
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='34%25' cy='28%25' r='70%25'%3E%3Cstop offset='0%25' stop-color='%239fd0ff'/%3E%3Cstop offset='45%25' stop-color='%233b6cff'/%3E%3Cstop offset='100%25' stop-color='%234c2ba8'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='26' fill='url(%23g)' stroke='%23d9b77e' stroke-width='3'/%3E%3C/svg%3E">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <main id="main">
+    <!-- 1. Hero -->
+    <section id="hero" class="section section-hero" data-reveal>
+      <canvas class="wave-canvas wave-canvas--hero" data-wave="hero" aria-hidden="true"></canvas>
+      <div class="section-inner hero-inner">
+        <p class="eyebrow" data-reveal-item>PERSONAL AI ASSISTANT &middot; OPEN SOURCE</p>
+        <h1 class="headline" data-reveal-item>
+          <span class="line-light">What if intelligence</span>
+          <span class="line-bold">could do more?</span>
+        </h1>
+        <p class="hero-sub" data-reveal-item>
+          Nova is a local, voice-driven panel that lets one person direct a team of coding agents.
+        </p>
+        <div class="actions" data-reveal-item>
+          <a class="btn btn-primary" href="../README.md" data-repo-link target="_blank" rel="noopener noreferrer">View on GitHub</a>
+          <a class="btn btn-ghost" href="#install">Install</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Voice / Nova Orb -->
+    <section id="nova" class="section section-nova" data-reveal>
+      <div class="section-inner nova-inner">
+        <div class="nova-stage">
+          <div class="orb-wrap" data-reveal-item>
+            <div class="orb-glow" aria-hidden="true"></div>
+            <img class="orb-img" src="assets/nova-orb.png" alt="Nova blue crystal orb with gold light" width="900" height="900">
+            <div class="orb-highlight" aria-hidden="true"></div>
+          </div>
+
+          <div class="nova-voice" data-reveal-item>
+            <h2 class="headline headline--voice">
+              <span class="line-light">Hey</span>
+              <span class="line-bold">Nova</span>
+            </h2>
+            <canvas class="voice-wave" id="voice-wave" width="320" height="76" aria-hidden="true"></canvas>
+          </div>
+        </div>
+
+        <div class="nova-prompt" data-reveal-item>
+          <h3 class="headline headline--sub">
+            <span class="line-light">Tell me</span>
+            <span class="line-bold">what you need.</span>
+          </h3>
+          <p class="section-sub">
+            Say the wake word, speak naturally. Nova turns it into clear instructions for your agents.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Panel in Laptop -->
+    <section id="panel" class="section section-panel" data-reveal>
+      <div class="section-inner panel-inner">
+        <h2 class="headline" data-reveal-item>
+          <span class="line-light">One panel.</span>
+          <span class="line-bold">Every agent in view.</span>
+        </h2>
+
+        <div class="laptop" data-reveal-item>
+          <div class="laptop-lid">
+            <div class="laptop-camera" aria-hidden="true"></div>
+            <div class="laptop-screen">
+              <img src="assets/screens/nova.png" alt="Nova home screen: the orb, live job cards and the command box" width="1440" height="900" loading="lazy">
+            </div>
+          </div>
+          <div class="laptop-hinge" aria-hidden="true"></div>
+          <div class="laptop-base" aria-hidden="true"></div>
+        </div>
+
+        <dl class="facts" data-reveal-item>
+          <div class="fact">
+            <dt>Live</dt>
+            <dd>Sessions and jobs update as they run.</dd>
+          </div>
+          <div class="fact">
+            <dt>Limits</dt>
+            <dd>Usage for every subscription, at a glance.</dd>
+          </div>
+          <div class="fact">
+            <dt>Control</dt>
+            <dd>Stop any job with one click.</dd>
+          </div>
+        </dl>
+
+        <div class="shots" data-reveal-item>
+          <figure><img src="assets/screens/ajanlar.png" alt="Agents view: Claude, GPT and Gemini with their sessions and jobs" width="1440" height="900" loading="lazy"><figcaption>Agents</figcaption></figure>
+          <figure><img src="assets/screens/analiz.png" alt="Analysis view: job counts, subscription limits and the job table" width="1440" height="900" loading="lazy"><figcaption>Analysis</figcaption></figure>
+          <figure><img src="assets/screens/projeler.png" alt="Projects view: project folders and their active jobs" width="1440" height="900" loading="lazy"><figcaption>Projects</figcaption></figure>
+        </div>
+        <p class="shots-note" data-reveal-item>Real screens, shown with the built-in demo data.</p>
+      </div>
+    </section>
+
+    <!-- 4. Three Agents -->
+    <section id="agents" class="section section-agents" data-reveal>
+      <div class="section-inner agents-inner">
+        <h2 class="headline" data-reveal-item>
+          <span class="line-light">Three agents.</span>
+          <span class="line-bold">One conversation.</span>
+        </h2>
+
+        <div class="agents-track" role="list">
+          <article class="glass-card agent-card" role="listitem" data-reveal-item>
+            <h3 class="agent-name">Claude</h3>
+            <p class="agent-role">Plans, decides, reviews.</p>
+          </article>
+          <article class="glass-card agent-card" role="listitem" data-reveal-item>
+            <h3 class="agent-name">GPT</h3>
+            <p class="agent-role">Writes and tests code.</p>
+          </article>
+          <article class="glass-card agent-card" role="listitem" data-reveal-item>
+            <h3 class="agent-name">Gemini</h3>
+            <p class="agent-role">Writes code, watches, listens.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. A Real Job -->
+    <section id="example" class="section section-example" data-reveal>
+      <div class="section-inner example-inner">
+        <p class="eyebrow" data-reveal-item>A REAL JOB</p>
+        <h2 class="headline" data-reveal-item>
+          <span class="line-light">Find the bug.</span>
+          <span class="line-bold">Fix it. Ship it.</span>
+        </h2>
+
+        <ol class="job-steps" aria-label="Job progress" data-reveal-item>
+          <li class="job-step is-active" data-step="1">Find</li>
+          <li class="job-step-dot" aria-hidden="true">&middot;</li>
+          <li class="job-step" data-step="2">Fix</li>
+          <li class="job-step-dot" aria-hidden="true">&middot;</li>
+          <li class="job-step" data-step="3">Review</li>
+        </ol>
+
+        <div class="glass-card code-card" id="job-card" data-reveal-item>
+          <div class="code-card__header">
+            <div class="code-card__left">
+              <span class="win-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
+              <span class="code-card__file">shipping.js</span>
+            </div>
+            <span class="code-card__tab">Checkout / Preview</span>
+          </div>
+
+          <div class="code-card__body" role="region" aria-label="shipping.js code diff">
+            <div class="code-line">
+              <span class="ln" aria-hidden="true">22</span>
+              <span class="lc"><span class="tok-kw">function</span> <span class="tok-fn">shipping</span>(total) {</span>
+            </div>
+            <div class="code-line">
+              <span class="ln" aria-hidden="true">23</span>
+              <span class="lc"><span class="tok-cm">  // Free shipping from $50</span></span>
+            </div>
+            <div class="code-line code-line--focus" id="code-focus-line">
+              <span class="ln" aria-hidden="true">24</span>
+              <span class="lc">  <span class="tok-kw">return</span> total <span class="op-wrap" id="code-op"><span class="op-old">&gt;</span><span class="op-new" aria-hidden="true">&gt;=</span></span> <span class="tok-num">50</span> ? <span class="tok-num">0</span> : <span class="tok-num">5</span>;</span>
+            </div>
+            <div class="code-line">
+              <span class="ln" aria-hidden="true">25</span>
+              <span class="lc">}</span>
+            </div>
+            <div class="code-line">
+              <span class="ln" aria-hidden="true">26</span>
+              <span class="lc">&nbsp;</span>
+            </div>
+          </div>
+
+          <div class="code-card__test" id="code-test-row">
+            <span class="test-call">shipping(50)</span>
+            <span class="test-sep" aria-hidden="true">&middot;</span>
+            <span class="test-expected">Expected $0</span>
+            <span class="test-sep" aria-hidden="true">&middot;</span>
+            <span class="test-received" id="test-received">Received $5</span>
+            <span class="test-status is-fail" id="test-status">1 failed</span>
+          </div>
+
+          <span class="sr-only">
+            Final state: line 24 changes from return total &gt; 50 ? 0 : 5 to return total &gt;= 50 ? 0 : 5.
+            Test shipping(50): Expected $0, Received $0, 1 passed. Ready for review.
+          </span>
+        </div>
+
+        <div class="job-footer" data-reveal-item>
+          <div class="review-pill" id="review-pill" aria-hidden="true">
+            <span>Ready for review</span>
+            <span class="review-arrow" aria-hidden="true">&rarr;</span>
+          </div>
+          <p class="job-caption" id="job-caption" aria-live="polite">&nbsp;</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Local & Private -->
+    <section id="local" class="section section-local" data-reveal>
+      <div class="section-inner local-inner">
+        <h2 class="headline" data-reveal-item>
+          <span class="line-light">Runs on your machine.</span>
+          <span class="line-bold">Answers to you.</span>
+        </h2>
+
+        <ul class="local-list" data-reveal-item>
+          <li>Listens on <code>127.0.0.1</code> only &mdash; never exposed to the network.</li>
+          <li>Your keys stay in your own config file.</li>
+          <li>Asks before it shuts down, deletes, pays, publishes or sends anything.</li>
+          <li>Will not run program files. Press <kbd>Esc</kbd> twice to stop it controlling your screen.</li>
+          <li>AGPL-3.0 licensed. Read every line.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 7. Final CTA & Footer -->
+    <section id="final" class="section section-final" data-reveal>
+      <canvas class="wave-canvas wave-canvas--final" data-wave="final" aria-hidden="true"></canvas>
+      <div class="section-inner final-inner">
+        <h2 class="headline" data-reveal-item>
+          <span class="line-light">Open source.</span>
+          <span class="line-bold">Open to you.</span>
+        </h2>
+        <p class="section-sub" data-reveal-item>
+          Bring an idea, a fix, a translation. Pull requests welcome.
+        </p>
+
+        <div class="final-actions" id="install" data-reveal-item>
+          <a class="btn btn-primary" href="../README.md" data-repo-link target="_blank" rel="noopener noreferrer">Star on GitHub</a>
+
+          <div class="glass-card clone-chip">
+            <code class="clone-cmd">git clone &lt;repository-url&gt;</code>
+            <button type="button" class="copy-btn" aria-label="Copy git clone command">Copy</button>
+          </div>
+        </div>
+        <p class="install-note" data-reveal-item>
+          Then <code>npm ci</code> and <code>npm start</code>, and open <code>127.0.0.1:4545</code>.
+          Nothing connected yet? Add <code>?demo=1</code> to look around. Needs Node.js 24 and Windows 10 or 11.
+        </p>
+      </div>
+
+      <footer class="site-footer">
+        <div class="footer-inner">
+          <span>AGPL-3.0 &middot; Nova contributors</span>
+          <nav class="footer-links" aria-label="Repository links">
+            <a href="../README.md" data-repo-link target="_blank" rel="noopener noreferrer">GitHub</a>
+            <span aria-hidden="true">&middot;</span>
+            <a href="../CONTRIBUTING.md" data-repo-link data-repo-path="/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a>
+          </nav>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <script src="main.js" defer></script>
+</body>
+</html>

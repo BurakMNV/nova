@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="cekirdek" cx=".4" cy=".34" r=".67">
+      <stop stop-color="#fff0bb"/>
+      <stop offset=".2" stop-color="#ff941f"/>
+      <stop offset=".63" stop-color="#802904"/>
+      <stop offset=".93" stop-color="#ffbd55"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#180f0b"/>
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <circle cx="32" cy="32" r="25" stroke="#ffad50" stroke-dasharray="42 10.36" transform="rotate(15 32 32)"/>
+    <circle cx="32" cy="32" r="18.5" stroke="#c46631" stroke-dasharray="2 6.3"/>
+  </g>
+  <circle cx="32" cy="32" r="13" fill="url(#cekirdek)"/>
+  <circle cx="57" cy="32" r="3.5" fill="#fff2ca"/>
+</svg>

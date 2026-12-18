@@ -1,0 +1,26 @@
+{
+  "port": 4545,
+  "claudeHome": "~/.claude",
+  "projeKokleri": [],
+  "allowedRoots": [],
+  "budgetScript": "",
+  "codexWrapperScript": "",
+  "geminiWrapperScript": "",
+  "bashYolu": "",
+  "agyYolu": "",
+  "oturumPencereDk": 30,
+  "bitenSaat": 48,
+  "beyinKasa": "",
+  "beyinPython": "",
+  "calismaModu": "yerel",
+  "beyinProjeler": {},
+  "projeGruplari": [],
+  "asistan": {
+    "ad": "Nova",
+    "kurum": "",
+    "ton": "kısa, kendinden emin ve sıcak",
+    "ses": "Aoede",
+    "izinliYollar": "kullanıcının ev klasörü",
+    "ekKurallar": ""
+  }
+}

@@ -1,0 +1,6 @@
+[
+  { "id": "musteri", "ad": "Web projeleri", "oncelik": 3, "adIcerir": [".com.tr", ".com", ".net", ".org"], "yolAlti": ["C:/Work/clients"] },
+  { "id": "kendi", "ad": "Kendi işlerimiz", "oncelik": 2, "adlar": ["example.org"] },
+  { "id": "video", "ad": "Video ve görsel", "oncelik": 1, "yolAlti": ["C:/Work/media"] },
+  { "id": "arsiv", "ad": "Arşiv", "kapali": true, "oncelik": 0, "adIcerir": ["(kapalı)", "(eski)", "silinecek", "deneme"] }
+]

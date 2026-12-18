@@ -1,0 +1,85 @@
+/* kurulum — sihirbaz ve Ayarlar → Asistan (iki görünümde de çalışır) */
+.kurulum {
+  --kurulum-zemin: var(--cam-zemin-menu, rgba(24, 20, 18, 0.94));
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 16px;
+  background: var(--kurulum-zemin);
+  backdrop-filter: blur(22px) saturate(160%);
+  color: #f3f5fa;
+  font: 15px/1.45 inherit;
+  font-family: inherit;
+  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.6);
+  animation: kurulum-gir 240ms ease-out;
+}
+.kurulum::backdrop { background: rgba(2, 6, 16, 0.55); }
+@keyframes kurulum-gir { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.kurulum h2 { margin: 0 0 4px; font-size: 24px; line-height: 1.2; outline: none; }
+.kurulum-alt { margin: 0 0 16px; color: #c8d0e0; }
+.kurulum-liste { display: grid; gap: 12px; }
+.kurulum-satir { padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; background: rgba(255, 255, 255, 0.04); min-width: 0; }
+.kurulum-ust { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.kurulum-aciklama, .kurulum-satir p { margin: 6px 0; color: #c8d0e0; font-size: 13px; }
+.kurulum a { color: #9cc8ff; text-underline-offset: 3px; }
+.kurulum-rozet { padding: 2px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; border: 1px solid currentColor; }
+.kurulum-rozet.bagli { color: #7fe3c3; }
+.kurulum-rozet.giris { color: #ffd38a; }
+.kurulum-rozet.yok, .kurulum-rozet.\? { color: #ffb0a8; }
+.kurulum-secim { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.kurulum button, .kurulum a.kurulum-ikincil, .kurulum a.kurulum-birincil, .kurulum input, .kurulum select, .kurulum textarea {
+  box-sizing: border-box; min-height: 44px; min-width: 44px; border-radius: 10px; font: inherit; color: inherit;
+}
+.kurulum-secim button, .kurulum-ikincil {
+  padding: 8px 14px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+}
+.kurulum-secim button[aria-pressed="true"] { background: rgba(120, 175, 255, 0.24); border-color: rgba(150, 200, 255, 0.7); }
+.kurulum-birincil { padding: 8px 16px; border: 1px solid transparent; background: #3d7bff; color: #fff !important; cursor: pointer; font-weight: 600; }
+.kurulum-birincil:disabled { opacity: 0.6; cursor: progress; }
+.kurulum button:focus-visible, .kurulum a:focus-visible, .kurulum input:focus-visible, .kurulum select:focus-visible, .kurulum textarea:focus-visible, .kurulum-istem:focus-visible {
+  outline: 2px solid #9cc8ff; outline-offset: 2px;
+}
+.kurulum-komut { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+.kurulum-komut code {
+  flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.35);
+  font: 13px/1.5 ui-monospace, Consolas, monospace; overflow-x: auto; white-space: nowrap; user-select: all;
+}
+.kurulum input, .kurulum select, .kurulum textarea {
+  flex: 1; min-width: 0; width: 100%; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(0, 0, 0, 0.3);
+}
+.kurulum select option { color: #111; }
+.kurulum textarea { resize: vertical; min-height: 110px; }
+.kurulum-anahtar label, .kurulum-alan label { display: block; margin: 6px 0 4px; font-size: 13px; color: #dfe5f0; }
+.kurulum-form { display: grid; gap: 4px; }
+.kurulum-sayac { justify-self: end; color: #c8d0e0; font-size: 12px; }
+.kurulum-sonuc { min-height: 1.2em; }
+.kurulum-istem {
+  max-height: 40dvh; overflow: auto; white-space: pre-wrap; word-break: break-word; padding: 12px; margin: 12px 0 0;
+  border-radius: 10px; background: rgba(0, 0, 0, 0.35); font: 12px/1.5 ui-monospace, Consolas, monospace;
+}
+.kurulum-alt-dugmeler {
+  display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px;
+  /* Alt çubuk dialogun içinde sabit; içerik onun üstünde kayar. Dolgu kadar aşağı taşar ki kenarla birleşsin. */
+  position: sticky; bottom: -24px; margin-bottom: -24px; padding: 12px 0 24px;
+  /* Cam zemin yarı saydam: altına koyu taban, kayan içerik düğmelerin arkasından görünmesin. */
+  background: linear-gradient(var(--kurulum-zemin), var(--kurulum-zemin)), #0b0d14; box-shadow: 0 -12px 16px -12px rgba(0, 0, 0, 0.5); z-index: 1;
+}
+.kurulum-uyari {
+  display: block; margin: 0 auto 8px; min-height: 44px; padding: 8px 16px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255, 211, 138, 0.6); background: rgba(40, 30, 10, 0.6); color: #ffd38a; font: inherit;
+}
+@media (max-width: 480px) {
+  .kurulum { padding: 16px; }
+  .kurulum-alt-dugmeler { bottom: -16px; margin-bottom: -16px; padding-bottom: 16px; }
+  .kurulum-komut { flex-wrap: wrap; }
+  .kurulum-komut > * { flex-basis: 100%; }
+  .kurulum-alt-dugmeler > * { flex: 1 1 auto; }
+}
+.kurulum p > a { display: inline-flex; align-items: center; min-height: 44px; }
+#ayarlar button#kurulum-ac, #ayarlar button#asistan-ac { min-height: 44px; }
+/* Devir/iş kartı hedefleri ≥44 px (dokunmatik ve fare) */
+:is(#balonlar, #balon-serbest) .balon button { min-height: 44px; min-width: 44px; }

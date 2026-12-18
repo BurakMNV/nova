@@ -1,0 +1,155 @@
+<p align="center">
+  <img src="docs/assets/cover.png" alt="Nova — Personal AI Assistant" width="100%">
+</p>
+
+<p align="center"><b>English</b> · <a href="README.tr.md">Türkçe</a></p>
+
+# Nova — Personal AI Assistant
+
+**Nova is a local, voice-driven personal AI assistant that runs the AI coding agents you already use.
+Whichever of Claude, GPT and Gemini you connect becomes one team: tell Nova what you need, and the
+work goes to the right agent while you watch it run.**
+
+<table>
+  <tr>
+    <td><img src="docs/assets/screens/nova.png" alt="Nova home: the orb, live job cards and the command box"></td>
+    <td><img src="docs/assets/screens/ajanlar.png" alt="Agents view: Claude, GPT and Gemini with their sessions and jobs"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/screens/analiz.png" alt="Analysis view: job counts, subscription limits and the job table"></td>
+    <td><img src="docs/assets/screens/projeler.png" alt="Projects view: project folders and their active jobs"></td>
+  </tr>
+</table>
+
+<sub>Screenshots use the built-in demo data. The interface is in Turkish today.</sub>
+
+## What it does
+
+- **Voice assistant.** Say "Hey Nova" and talk. Nova turns what you say into clear instructions,
+  and you can interrupt it while it speaks.
+- **One team from what you have.** Jobs go to Claude Code, the Codex CLI (GPT) or the Antigravity
+  CLI (Gemini) — only the ones you have connected. Sessions, jobs and results update live, and any
+  job can be stopped.
+- **Limits at a glance.** 5-hour and weekly usage for each connected subscription.
+- **Computer abilities.** Everyday actions (open an app or file, volume, brightness, media, windows,
+  screenshots, clipboard, timers, power) and in-app clicking and typing, with approval for anything
+  risky — see [safety](#computer-abilities-and-safety).
+- **Desktop app.** An Electron window with a tray icon and background listening for the wake word.
+
+Everything runs on your own computer. The panel listens on `127.0.0.1` only.
+
+## Install, step by step
+
+You do not need to be a programmer. You will type a few commands into a terminal; each one is
+shown exactly.
+
+**1. Install the prerequisites** (once):
+
+| Program | Why | Where |
+| --- | --- | --- |
+| Node.js 24 or newer | Runs Nova | <https://nodejs.org> (LTS installer) |
+| Git | Downloads Nova | <https://git-scm.com/downloads> |
+| Python 3 (optional) | Only for local dictation and the wake word | <https://www.python.org/downloads> |
+
+**2. Open a terminal.** On Windows: press Start, type `PowerShell`, press Enter.
+
+**3. Download and start Nova:**
+
+```powershell
+git clone https://github.com/BurakMNV/nova.git
+cd nova
+npm ci
+npm start
+```
+
+Leave this window open. Open <http://127.0.0.1:4545> in your browser.
+To look around before connecting anything, open <http://127.0.0.1:4545/?demo=1>.
+
+**4. Optional — the desktop app** (in a second terminal, inside the `nova` folder):
+
+```powershell
+cd uygulama
+npm ci
+npm start
+```
+
+## First launch
+
+The setup wizard checks for Claude Code, Codex CLI and Antigravity (`agy`) or Gemini CLI. If a provider is missing, the wizard shows its install and sign-in steps.
+
+| Provider | Install if needed | Sign in |
+| --- | --- | --- |
+| Claude Code | `npm install -g @anthropic-ai/claude-code` | Open `claude` and run `/login`. |
+| Codex CLI | `npm install -g @openai/codex` | Run `codex login`. |
+| Gemini CLI | `npm install -g @google/gemini-cli` | Run `gemini` and sign in with Google. If you use Antigravity, sign in there and make `agy` available on `PATH` or set `agyYolu`. |
+
+Select **Check again** after signing in. One connected provider is enough to run jobs. You can reopen the wizard from **Settings → Setup and connections** and add your project folder there.
+
+For voice, create a [Gemini API key](https://aistudio.google.com/apikey) and save it in the wizard’s **Voice assistant** section. Nova accepts the key only from `127.0.0.1` and writes it as `GEMINI_API_KEY` in the local `.env` file.
+
+Keep this key secret, like a password: `.env` is in `.gitignore`, so it never enters the repository; do not paste it into issues or screenshots.
+
+## Example: working with Blender
+
+Nova's Claude jobs use your own Claude Code setup, including the MCP servers you installed.
+
+1. Install [Blender](https://www.blender.org) and its MCP add-on, then add the Blender MCP server to
+   Claude Code (follow the add-on's instructions) and keep Blender open.
+2. Say to Nova: *"Open a Claude job in my game project and continue modelling the character in Blender."*
+
+The Claude job sees the Blender tools and works in Blender; you follow it on the panel. The same
+works for any MCP server or tool you have connected.
+
+## Computer abilities and safety
+
+Nova can act on your computer, so it is built to ask first:
+
+- **Approval for risky actions.** Shutting down, restarting, sleeping, signing out and force-closing
+  an app show an approval card; nothing happens until you confirm. Spending money, deleting,
+  publishing and sending messages also go through an approval card.
+- **No program files.** Opening `.exe`, `.bat`, `.cmd`, `.ps1`, `.msi`, `.lnk` and similar files
+  through Nova is blocked.
+- **Sensitive fields stay untouched.** In-app typing never writes into or reads password, card or
+  ID-number fields; banking and payment pages need approval.
+- **Stop at any time.** While Nova is controlling the screen, press **Esc twice** to stop it.
+- **Local only.** The panel binds to `127.0.0.1` and uses a per-install token; it is never exposed to
+  your network.
+
+## Make it yours
+
+Copy `config.example.json` to `config.json` and change what you need. `~` means your home folder.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `port` | `4545` | Port of the panel (`1024`–`65535`). |
+| `claudeHome` | `~/.claude` | Claude Code folder (session logs, skills, commands). |
+| `projeKokleri` | `[]` | Folders scanned one level deep for the project list. |
+| `allowedRoots` | `[]` | Extra folders the assistant may browse and read (your home folder is always allowed). |
+| `budgetScript` | `""` | Optional script that prints GPT/Gemini quota JSON. Off when empty. |
+| `codexWrapperScript` | `""` | Optional wrapper for GPT jobs. Empty means plain `codex exec`. |
+| `geminiWrapperScript` | `""` | Optional wrapper for Gemini jobs. Empty uses a detected CLI. |
+| `bashYolu` | `""` | Override the platform’s Bash path (Git Bash on Windows). |
+| `agyYolu` | `""` | Path to the Antigravity CLI if it is not on `PATH`. |
+| `oturumPencereDk` | `30` | Minutes before an idle Claude Code session leaves the active list. |
+| `bitenSaat` | `48` | Hours a finished job stays visible. |
+| `beyinKasa` | `""` | Optional notes-vault folder. Off when empty. |
+| `beyinPython` | `""` | Optional Python path for the notes vault. |
+| `calismaModu` | `"yerel"` | `"yerel"` for a personal computer, `"is"` to require a PIN for voice-started jobs. |
+| `beyinProjeler` | `{}` | Optional folder-to-vault project mapping. |
+| `projeGruplari` | `[]` | Custom project groups. Empty shows Recent and All projects. Groups use `id`, `ad` and optional `kapali`, `oncelik`, `adIcerir`, `adlar` and `yolAlti` rules. |
+| `asistan` | `{"ad":"Nova","kurum":"","ton":"kısa, kendinden emin ve sıcak","ses":"Aoede","izinliYollar":"kullanıcının ev klasörü","ekKurallar":""}` | Voice, tone and instructions in Settings → Assistant. The allowed-paths label describes access. Use `allowedRoots` to grant access to additional folders. |
+
+The computer action catalogue is in `src/server/bilgisayar-katalog.ts`.
+
+## Development
+
+```powershell
+npm run verify        # type check and tests
+node --test uygulama/ # desktop app tests
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
+
+## License
+
+[GNU AGPL-3.0](LICENSE). You may use, change and share Nova; if you share a changed version, or run it for others over a network, you must publish your source under the same license.

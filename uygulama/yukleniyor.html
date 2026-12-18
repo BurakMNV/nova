@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr" data-tema="kobalt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' file:; font-src 'self' file:">
+  <title>Nova — Başlatılıyor</title>
+  <link rel="stylesheet" href="yukleniyor.css">
+  <link rel="stylesheet" href="../public/alice-brand.css">
+  <script src="yukleniyor.js" defer></script>
+</head>
+<body>
+  <div class="uzay" aria-hidden="true">
+    <div class="fon"></div><div class="bulut bulut-sicak"></div><div class="bulut bulut-soguk"></div>
+    <svg class="izler" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="iz-isi" x1="0" x2="1" y1="1" y2="0">
+          <stop stop-color="#ffbb8c" stop-opacity="0"/>
+          <stop offset=".34" stop-color="#ffbb8c"/>
+          <stop offset=".62" stop-color="#ffe9cd"/>
+          <stop offset=".84" stop-color="#c0a6ff"/>
+          <stop offset="1" stop-color="#a089ea" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="iz-buz">
+          <stop stop-color="#8777d3" stop-opacity="0"/>
+          <stop offset=".45" stop-color="#d5beff"/>
+          <stop offset="1" stop-color="#f3c2ad" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="iz-kobalt" x1="0" x2="1" y1="1" y2="0">
+          <stop stop-color="#4f8dff" stop-opacity="0"/>
+          <stop offset=".34" stop-color="#4f8dff"/>
+          <stop offset=".62" stop-color="#9fd4ff"/>
+          <stop offset=".84" stop-color="#ffd9a0"/>
+          <stop offset="1" stop-color="#4f8dff" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="iz-kobalt-buz">
+          <stop stop-color="#4f8dff" stop-opacity="0"/>
+          <stop offset=".45" stop-color="#9fd4ff"/>
+          <stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <path class="iz-golge" d="M-100 702C266 727 423 592 654 502S1192 354 1520 117"/>
+      <path class="iz-cizgi" d="M-100 702C266 727 423 592 654 502S1192 354 1520 117"/>
+      <path class="iz-cizgi iz-cizgi-iki" d="M-100 736C284 733 458 624 674 529S1227 375 1540 140"/>
+      <path pathLength="1" class="iz-akim" d="M-100 702C266 727 423 592 654 502S1192 354 1520 117"/>
+    </svg>
+  </div>
+  <main class="acilis" aria-labelledby="baslik">
+    <div class="alice-sahne" aria-hidden="true">
+      <span class="yorunge yorunge-bir"></span>
+      <span class="yorunge yorunge-iki"></span>
+      <span class="yorunge yorunge-uc"></span>
+      <div class="alice-kabuk"><img src="../public/kobalt/nova-v2.webp" alt="" class="alice"></div>
+    </div>
+    <div class="imza">
+      <h1 id="baslik" class="orchestra-wordmark" aria-label="Nova">Nova</h1>
+      <p id="alt-imza" class="alt-imza">Personal AI Assistant</p>
+    </div>
+    <div id="durum" class="durum" role="status" aria-live="polite">
+      <span class="durum-isigi" aria-hidden="true"></span>
+      <p id="mesaj">Başlatılıyor</p>
+      <span class="dalga" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    </div>
+    <p class="yenile" id="yenile" hidden><kbd>Ctrl</kbd> <kbd>R</kbd> ile yeniden deneyebilirsin.</p>
+  </main>
+</body>
+</html>

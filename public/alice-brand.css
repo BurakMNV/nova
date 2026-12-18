@@ -1,0 +1,9 @@
+/* Shared by the splash and the live Nova panel. Layout can scale independently. */
+@font-face{font-family:"Nova Wordmark";src:url("./pearl/PlusJakartaSans.woff2") format("woff2");font-weight:200 800;font-display:swap}
+#baslik.orchestra-wordmark,#cekirdek .merkez strong.orchestra-wordmark,
+.inci .uygulama #cekirdek .merkez strong.orchestra-wordmark{
+  font-family:var(--yazi,"Nova Wordmark","Segoe UI Variable",system-ui,sans-serif);
+  font-weight:300;letter-spacing:-.02em;line-height:1.08;color:#f4f8ff;
+  text-shadow:0 2px 12px #02081480;text-transform:none;white-space:nowrap;
+}
+.inci body{--alice-imlec:default;--alice-sec:pointer}

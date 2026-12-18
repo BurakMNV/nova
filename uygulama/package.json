@@ -1,0 +1,14 @@
+{
+  "name": "nova-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nova desktop shell (Electron)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "ikon": "electron ikon-uret.js"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}
