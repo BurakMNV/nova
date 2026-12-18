@@ -8,7 +8,7 @@
     document.querySelectorAll('[data-repo-link]').forEach((link) => {
       link.setAttribute('href', repoUrl + (link.dataset.repoPath || ''));
     });
-    document.querySelector('.clone-cmd').textContent = 'git clone ' + repoUrl;
+    document.querySelector('.clone-cmd').textContent = 'git clone ' + repoUrl + '.git; cd nova; powershell -ExecutionPolicy Bypass -File scripts\\install.ps1';
   }
 
   /* 2. Scroll reveal (always on, 90ms stagger, threshold 0.25, once) */

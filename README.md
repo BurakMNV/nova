@@ -38,10 +38,9 @@ work goes to the right agent while you watch it run.**
 
 Everything runs on your own computer. The panel listens on `127.0.0.1` only.
 
-## Install, step by step
+## Install
 
-You do not need to be a programmer. You will type a few commands into a terminal; each one is
-shown exactly.
+Nova is a Windows desktop app. You do not need to be a programmer.
 
 **1. Install the prerequisites** (once):
 
@@ -51,27 +50,21 @@ shown exactly.
 | Git | Downloads Nova | <https://git-scm.com/downloads> |
 | Python 3 (optional) | Only for local dictation and the wake word | <https://www.python.org/downloads> |
 
-**2. Open a terminal.** On Windows: press Start, type `PowerShell`, press Enter.
-
-**3. Download and start Nova:**
+**2. Install Nova.** Press Start, type `PowerShell`, press Enter, then paste:
 
 ```powershell
-git clone https://github.com/BurakMNV/nova.git
-cd nova
-npm ci
-npm start
+git clone https://github.com/BurakMNV/nova.git; cd nova; powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Leave this window open. Open <http://127.0.0.1:4545> in your browser.
-To look around before connecting anything, open <http://127.0.0.1:4545/?demo=1>.
+This installs everything, adds a **Nova** shortcut to your desktop and Start menu, and opens the app.
+From then on, open Nova from that shortcut.
 
-**4. Optional — the desktop app** (in a second terminal, inside the `nova` folder):
+**Or let your AI agent do it.** Paste this into Claude Code, Codex or Gemini CLI:
 
-```powershell
-cd uygulama
-npm ci
-npm start
-```
+> Install Nova from https://github.com/BurakMNV/nova as a Windows desktop app. Follow AGENTS.md in the repository.
+
+To look around without installing the app, run `npm ci` and `npm start` in the `nova` folder and open
+<http://127.0.0.1:4545/?demo=1> in your browser (demo data).
 
 ## First launch
 

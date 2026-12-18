@@ -38,39 +38,33 @@ istediğini söylersin, iş doğru ajana gider, sen de çalışmasını izlersin
 
 Her şey kendi bilgisayarında çalışır. Panel yalnız `127.0.0.1` adresini dinler.
 
-## Adım adım kurulum
+## Kurulum
 
-Programcı olman gerekmez. Bir terminale birkaç komut yazacaksın; her biri aynen aşağıda.
+Nova bir Windows masaüstü uygulaması. Programcı olman gerekmiyor.
 
-**1. Ön koşulları kur** (bir kez):
+**1. Gerekli programları kur** (bir kez):
 
 | Program | Neden | Nereden |
 | --- | --- | --- |
-| Node.js 24 ya da yenisi | Nova'yı çalıştırır | <https://nodejs.org> (LTS kurulumu) |
+| Node.js 24 ya da üstü | Nova'yı çalıştırır | <https://nodejs.org> (LTS kurulumu) |
 | Git | Nova'yı indirir | <https://git-scm.com/downloads> |
 | Python 3 (isteğe bağlı) | Yalnız yerel dikte ve uyandırma sözü için | <https://www.python.org/downloads> |
 
-**2. Bir terminal aç.** Windows'ta: Başlat'a bas, `PowerShell` yaz, Enter'a bas.
-
-**3. Nova'yı indir ve başlat:**
+**2. Nova'yı kur.** Başlat'a bas, `PowerShell` yaz, Enter'a bas ve şunu yapıştır:
 
 ```powershell
-git clone https://github.com/BurakMNV/nova.git
-cd nova
-npm ci
-npm start
+git clone https://github.com/BurakMNV/nova.git; cd nova; powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Bu pencereyi açık bırak. Tarayıcıda <http://127.0.0.1:4545> adresini aç.
-Hiçbir şey bağlamadan önce göz atmak için <http://127.0.0.1:4545/?demo=1> adresini aç.
+Bu her şeyi kurar, masaüstüne ve Başlat menüsüne **Nova** kısayolu ekler ve uygulamayı açar.
+Bundan sonra Nova'yı o kısayoldan aç.
 
-**4. İsteğe bağlı — masaüstü uygulaması** (ikinci bir terminalde, `nova` klasörünün içinde):
+**Ya da yapay zekâ ajanına yaptır.** Claude Code, Codex ya da Gemini CLI'ya şunu yapıştır:
 
-```powershell
-cd uygulama
-npm ci
-npm start
-```
+> Install Nova from https://github.com/BurakMNV/nova as a Windows desktop app. Follow AGENTS.md in the repository.
+
+Uygulamayı kurmadan göz atmak için `nova` klasöründe `npm ci` ve `npm start` çalıştır, tarayıcıda
+<http://127.0.0.1:4545/?demo=1> adresini aç (demo verisi).
 
 ## İlk açılış
 
