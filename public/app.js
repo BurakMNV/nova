@@ -36,9 +36,9 @@ const bekleyenSimgeleri = { soru: '?', izin: '⚑', plan: '☰', harici: '◷', 
 const UYARI_GIZLI = 'orkestra.uyariGizli';
 const UYARI_SURESI = 2 * 60 * 60000;
 const DURDUR_ONAY_MS = 3000;
-const saatBicimi = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const saatSaniyeBicimi = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-const tarihBicimi = new Intl.DateTimeFormat('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+const saatBicimi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const saatSaniyeBicimi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const tarihBicimi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
 const hareket = window.orkestraHareket;
 document.addEventListener('dragstart', (olay) => {
   if (olay.target?.closest?.('.alice-marka')) olay.preventDefault();
@@ -573,7 +573,7 @@ async function dikteyiCoz(kayit, parcalar) {
   const sesiCoz = async () => {
     const ses = new Blob(parcalar, { type: parcalar[0]?.type || kaydedici.mimeType });
     if (!ses.size) throw new Error('Ses kaydedilemedi');
-    const { metin } = await istek('/api/dikte', ses);
+    const { metin } = await istek(globalThis.novaDil?.kod === 'en' ? '/api/dikte?dil=en' : '/api/dikte', ses);
     return metin;
   };
   dugme.setAttribute('aria-busy', 'true');
@@ -1840,7 +1840,7 @@ function limitOlcumuYamala(olcum, pencere, kadran, haftalik) {
 
 const limitler = Object.fromEntries(Object.keys(ajanlar).map((ajan) => [ajan, limitOlustur(ajan)]));
 
-const limitSifirBicimi = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+const limitSifirBicimi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
 // Ortak kota havuzu: her abonelik bir havuz; en çok kalan önce. Sunucudaki kotaHavuzu ile aynı kural.
 function havuzOzetiYaz() {
   const el = $('havuz-ozet');
@@ -2685,8 +2685,8 @@ let panoEskiAcik = false;
 let panoProjeArama = '';
 let panoProjeGrup = 'hepsi';
 const PANO_ESKI_SINIR = 60;
-const panoGunSaat = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const panoGunAdi = new Intl.DateTimeFormat('tr-TR', { weekday: 'short' });
+const panoGunSaat = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const panoGunAdi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { weekday: 'short' });
 
 // Durum her geldiğinde pano yeniden çizilir; odak ve imleç aynı öğeye geri konur.
 function panoYaz(pano, parca) {

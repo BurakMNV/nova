@@ -728,8 +728,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     }
     try {
       if (window.speechSynthesis && !oturum) {
-        const soz = new SpeechSynthesisUtterance(metin);
-        soz.lang = 'tr-TR';
+        const soz = new SpeechSynthesisUtterance(globalThis.novaDil?.cevir(metin) ?? metin);
+        soz.lang = globalThis.novaDil?.yerel ?? 'tr-TR';
         window.speechSynthesis.speak(soz);
       }
     } catch { /* Sesli okuma isteğe bağlı. */ }
@@ -785,8 +785,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     } else {
       try {
         if (window.speechSynthesis) {
-          const soz = new SpeechSynthesisUtterance(yazi);
-          soz.lang = 'tr-TR';
+          const soz = new SpeechSynthesisUtterance(globalThis.novaDil?.cevir(yazi) ?? yazi);
+          soz.lang = globalThis.novaDil?.yerel ?? 'tr-TR';
           window.speechSynthesis.speak(soz);
         }
       } catch { /* Sesli okuma isteğe bağlı. */ }
@@ -1477,7 +1477,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       mesgul = true;
       try {
 
-        const { metin } = await istek('/api/dikte?komut=nova', dosya, { signal });
+        const { metin } = await istek(globalThis.novaDil?.kod === 'en' ? '/api/dikte?komut=nova&dil=en' : '/api/dikte?komut=nova', dosya, { signal });
         if (signal.aborted) return;
         yerelYeniden = 0;
         if (kapanacak(metin, bitis)) tamamenKapat();
@@ -2534,7 +2534,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       if (Ses && navigator.mediaDevices?.getUserMedia && typeof AudioWorkletNode !== 'undefined') {
         kayit.ses = sesAl();
       }
-      const { belirtec, model, bitis } = await istek('/api/alice/oturum', { asistanAdi: ASISTAN_ADI() }, { signal: kayit.istekIptal.signal });
+      const { belirtec, model, bitis } = await istek('/api/alice/oturum', { asistanAdi: ASISTAN_ADI(), dil: globalThis.novaDil?.kod }, { signal: kayit.istekIptal.signal });
       if (oturum !== kayit) return;
       yerelMod = false;
       kayit.bitis = Date.parse(bitis);
@@ -2687,7 +2687,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   if (Tanima && !yerelKullan && !demo) {
     let kapanacak = kapanmaDenetimi();
     tanima = new Tanima();
-    tanima.lang = 'tr-TR';
+    tanima.lang = globalThis.novaDil?.yerel ?? 'tr-TR';
     tanima.continuous = true;
     tanima.interimResults = true;
     tanima.maxAlternatives = 3;

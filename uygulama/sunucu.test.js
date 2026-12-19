@@ -564,7 +564,7 @@ describe('main.js ve yukleniyor.html sozlesme kontrolleri', () => {
     const html = fs.readFileSync(path.join(__dirname, 'yukleniyor.html'), 'utf8');
     const script = fs.readFileSync(path.join(__dirname, 'yukleniyor.js'), 'utf8');
     assert.match(html, /<script\s+src="yukleniyor\.js"\s+defer>/);
-    assert.match(script, /\['node-yok',\s*'Node\.js bulunamadı/);
+    assert.match(script, /\['node-yok',\s*t\('Node\.js bulunamadı[^']*', 'Node\.js not found/);
   });
 });
 

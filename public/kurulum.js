@@ -1,6 +1,6 @@
 // Kurulum sihirbazı (TR/EN) ve Ayarlar → Asistan. Komut çalıştırmaz: kurulum/giriş komutunu
 // kullanıcı kendi terminalinde çalıştırır; API anahtarı yalnız sunucuya gider, ekranda gösterilmez.
-const EN = !/^tr\b/i.test(navigator.language || 'tr');
+const EN = globalThis.novaDil ? globalThis.novaDil.kod === 'en' : !/^tr\b/i.test(navigator.language || 'tr');
 const t = (tr, en) => (EN ? en : tr);
 const token = document.querySelector('meta[name="orkestra-token"]')?.content || '';
 const demo = new URLSearchParams(location.search).has('demo');

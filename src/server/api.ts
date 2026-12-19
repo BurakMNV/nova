@@ -227,8 +227,8 @@ export interface ApiBagimlilik {
   projeOlustur?: (ad: string) => string;
   projeEklendi?: (yol: string) => void;
   dikteIsit?: () => void;
-  dikteEt?: (ses: Buffer, contentType?: string, komut?: 'alice' | 'nova') => Promise<{ metin: string; sure: number }>;
-  aliceOturumAc?: (secenek?: { asistanAdi?: 'Nova' }) => Promise<AliceOturumYanit>;
+  dikteEt?: (ses: Buffer, contentType?: string, komut?: 'alice' | 'nova', dil?: 'tr' | 'en') => Promise<{ metin: string; sure: number }>;
+  aliceOturumAc?: (secenek?: { asistanAdi?: 'Nova'; dil?: 'tr' | 'en' }) => Promise<AliceOturumYanit>;
   aliceOnaylari?: AliceOnayMerkezi;
   aliceGunluk?: AliceGunlukBag;
   beyinOku?: (soru: string, proje?: string) => Promise<string>;
@@ -1163,7 +1163,8 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       return reply.code(503).send({ hata: 'Nova servisi kullanılamıyor' });
     }
     try {
-      return await bag.aliceOturumAc({ asistanAdi: 'Nova' });
+      const dil = (req.body as { dil?: unknown } | undefined)?.dil === 'en' ? 'en' : 'tr';
+      return await bag.aliceOturumAc({ asistanAdi: 'Nova', dil });
     } catch (err) {
       if (err instanceof AliceHatasi) {
         return reply.code(err.durumKodu).send({ hata: err.message });
@@ -1600,7 +1601,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     return { ok: true };
   });
 
-  app.post<{ Querystring: { komut?: unknown } }>('/api/dikte', { bodyLimit: DIKTE_LIMIT_BAYT }, async (req, reply) => {
+  app.post<{ Querystring: { komut?: unknown; dil?: unknown } }>('/api/dikte', { bodyLimit: DIKTE_LIMIT_BAYT }, async (req, reply) => {
     if (!bag.dikteEt) {
       return reply.code(500).send({ hata: 'dikte servisi kullanılamıyor' });
     }
@@ -1614,7 +1615,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         : undefined;
       const komut = req.query.komut === 'alice' || req.query.komut === 'nova' ? req.query.komut : undefined;
       const baslangic = Date.now();
-      const sonuc = await bag.dikteEt(ses, contentType, komut);
+      const sonuc = await bag.dikteEt(ses, contentType, komut, req.query.dil === 'en' ? 'en' : 'tr');
       // Uyandırma tanısı: yalnız yerelde, son 50 kayıt, metin 80 karakterle sınırlı.
       if (komut) uyandirmaGunluguYaz({ t: new Date().toISOString(), komut, ms: Date.now() - baslangic, bayt: ses.length, metin: String((sonuc as { metin?: unknown })?.metin ?? '').slice(0, 80) });
       return sonuc;

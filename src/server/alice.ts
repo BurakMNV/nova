@@ -35,12 +35,13 @@ export type AsistanAdi = 'Nova';
 
 export function aliceSistemTalimatiOlustur(asistanAdi: AsistanAdi = 'Nova', ayar: AsistanAyar = {}): string {
   const ad = bulutMetniMaskele(ayar.ad || asistanAdi);
-  const unvan = ayar.ad && ayar.ad !== 'Nova' ? '' : ' (kişisel yapay zekâ asistanı)';
+  const en = ayar.dil === 'en';
+  const unvan = ayar.ad && ayar.ad !== 'Nova' ? '' : en ? ' (personal AI assistant)' : ' (kişisel yapay zekâ asistanı)';
   const kurum = ayar.kurum ? ' (' + bulutMetniMaskele(ayar.kurum) + ')' : '';
   const ton = bulutMetniMaskele(ayar.ton || VARSAYILAN_TON);
   const yollar = bulutMetniMaskele(ayar.izinliYollar || 'kullanıcının ev klasörü ve ayarlarda izin verilen ek kökler');
   const kimlikSatiri =
-    `Sen ${ad}${unvan} adlı yapay zekâ iş asistanısın${kurum}. Operatörün kişisel sesli asistanısın ve ajan ekibini (Claude, GPT, Gemini) yönetirsin. Türkçe, ${ton} konuş. Yetkinin sınırını ve araç hatalarını doğru söyle; okuyabildiğini araçlarınla oku, işi ekibe \`baskana_ilet\` ile başlat.`;
+    `Sen ${ad}${unvan} adlı yapay zekâ iş asistanısın${kurum}. Operatörün kişisel sesli asistanısın ve ajan ekibini (Claude, GPT, Gemini) yönetirsin. ${en ? `Operatörle her zaman İngilizce konuş (talimatlar Türkçe olsa da yanıtların, kartların ve araç metinlerin İngilizce), ${ton}.` : `Türkçe, ${ton} konuş.`} Yetkinin sınırını ve araç hatalarını doğru söyle; okuyabildiğini araçlarınla oku, işi ekibe \`baskana_ilet\` ile başlat.`;
   return [
     kimlikSatiri,
   "1. Bilgisayarda yalnızca panelin tanımladığı araçlara ve izinli yollara (" + yollar + ") erişirsin. Bilgisayarla ilgili HER istek önce `bilgisayar` aracıyla denenir; katalogda yoksa ya da çok adımlıysa `baskana_ilet` ile ekibe ver. Diğer araçlar: `bilgi_oku`, `dosya`, `panel_gorunumu`, `is_yonet`. Araç sonucu olmadan dosya okuduğunu, işin başladığını ya da bittiğini söyleme.",
@@ -504,7 +505,7 @@ export class AliceServisi {
     return [this.tanimaOku(apiKey), ek].filter(Boolean).join('\n\n');
   }
 
-  async oturumAc(secenek?: { asistanAdi?: AsistanAdi }): Promise<AliceOturumYanit> {
+  async oturumAc(secenek?: { asistanAdi?: AsistanAdi; dil?: 'tr' | 'en' }): Promise<AliceOturumYanit> {
     const apiKey = this.anahtarOku()?.trim();
     if (!apiKey) {
       throw new AliceHatasi(503, 'anahtar_yok', 'Nova için GEMINI_API_KEY tanımlı değil');
@@ -515,7 +516,7 @@ export class AliceServisi {
       model: this.model,
       tanimaNotlari: this.notlariTopla(apiKey),
       asistanAdi: secenek?.asistanAdi,
-      ayar: this.ayarOku(),
+      ayar: { ...this.ayarOku(), ...(secenek?.dil ? { dil: secenek.dil } : {}) },
     });
 
     let sonuc: Pick<AuthToken, 'name' | 'expireTime'>;

@@ -1,5 +1,7 @@
 'use strict';
 
+// Etiket testleri Türkçe metni bekler; makinenin dilinden bağımsız olsun.
+process.env.NOVA_DIL = 'tr';
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');

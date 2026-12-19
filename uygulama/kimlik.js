@@ -3,6 +3,7 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { t } = require('./dil.js');
 
 const NOVA_AUMID = 'Nova.Panel';
 const ALICE_AUMID = NOVA_AUMID;
@@ -38,25 +39,25 @@ function kimlikBelirle(argv = [], { appDataYolu = '', varsayilanUserData = '' } 
 }
 
 function tepsiCikisEtiketi({ uyandirmaAcik = false, ortak = false } = {}) {
-  const temel = ortak ? 'Pencereden çık' : 'Tamamen çık';
-  return uyandirmaAcik ? `${temel} · Mikrofonu kapat` : temel;
+  const temel = ortak ? t('Pencereden çık', 'Close window') : t('Tamamen çık', 'Quit');
+  return uyandirmaAcik ? `${temel} · ${t('Mikrofonu kapat', 'Turn off microphone')}` : temel;
 }
 
 function tepsiSablonu({ orchestra = false, uyandirmaAcik = false, ortak = false, ac, yenidenDene, cik }) {
   if (orchestra) {
     return [
-      { label: "Nova'yı aç", click: ac },
+      { label: t("Nova'yı aç", 'Open Nova'), click: ac },
       ...(uyandirmaAcik ? [
-        { label: 'Dinleme açık · Hey Nova', enabled: false },
-        { label: 'Dinlemeyi yeniden dene', click: yenidenDene },
+        { label: t('Dinleme açık · Hey Nova', 'Listening · Hey Nova'), enabled: false },
+        { label: t('Dinlemeyi yeniden dene', 'Retry listening'), click: yenidenDene },
       ] : []),
       { type: 'separator' },
-      { label: uyandirmaAcik ? "Nova'dan çık · Mikrofonu kapat" : "Nova'dan çık", click: cik },
+      { label: uyandirmaAcik ? t("Nova'dan çık · Mikrofonu kapat", 'Quit Nova · Turn off microphone') : t("Nova'dan çık", 'Quit Nova'), click: cik },
     ];
   }
   return [
-    { label: "Nova'yı aç", click: ac },
-    ...(uyandirmaAcik ? [{ label: 'Dinlemeyi yeniden dene', click: yenidenDene }] : []),
+    { label: t("Nova'yı aç", 'Open Nova'), click: ac },
+    ...(uyandirmaAcik ? [{ label: t('Dinlemeyi yeniden dene', 'Retry listening'), click: yenidenDene }] : []),
     { type: 'separator' },
     { label: tepsiCikisEtiketi({ uyandirmaAcik, ortak }), click: cik },
   ];

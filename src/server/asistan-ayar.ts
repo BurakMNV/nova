@@ -16,6 +16,8 @@ export const AsistanAyarSema = z.object({
   ekKurallar: z.string().max(2000).optional(),
   /** İstemde "izinli yollar" ifadesi; boşsa "kullanıcı klasörleri". */
   izinliYollar: z.string().trim().max(120).optional(),
+  /** Konuşma dili; arayüzün dil seçimi oturum açılırken gönderir. */
+  dil: z.enum(['tr', 'en']).optional(),
 });
 export type AsistanAyar = z.infer<typeof AsistanAyarSema>;
 

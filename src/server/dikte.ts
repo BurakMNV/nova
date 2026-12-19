@@ -35,6 +35,7 @@ interface BekleyenIs {
   id: string;
   yol: string;
   komut: DikteKomut | undefined;
+  dil: 'tr' | 'en';
   resolve: (sonuc: DikteSonuc) => void;
   reject: (hata: Error) => void;
 }
@@ -125,7 +126,7 @@ export class DikteServisi {
     this.bostaZamanlayiciKur();
   }
 
-  cevir(ses: Buffer, contentType?: string, komut?: DikteKomut): Promise<DikteSonuc> {
+  cevir(ses: Buffer, contentType?: string, komut?: DikteKomut, dil: 'tr' | 'en' = 'tr'): Promise<DikteSonuc> {
     if (this.kapali) {
       return Promise.reject(new Error('dikte servisi kapalı'));
     }
@@ -140,7 +141,7 @@ export class DikteServisi {
 
     return new Promise<DikteSonuc>((resolve, reject) => {
       const id = String(++this.sonId);
-      this.kuyruk.push({ id, yol, komut, resolve, reject });
+      this.kuyruk.push({ id, yol, komut, dil, resolve, reject });
       this.sonrakiIsiCalistir();
     });
   }
@@ -316,7 +317,7 @@ export class DikteServisi {
       baslangicMs: Date.now(),
     };
 
-    const satir = `${JSON.stringify({ id: siradaki.id, yol: siradaki.yol, komut: siradaki.komut })}\n`;
+    const satir = `${JSON.stringify({ id: siradaki.id, yol: siradaki.yol, komut: siradaki.komut, dil: siradaki.dil })}\n`;
     if (!proc.stdin || proc.stdin.destroyed) {
       clearTimeout(zamanlayici);
       this.aktif = undefined;

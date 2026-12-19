@@ -21,7 +21,7 @@ istediğini söylersin, iş doğru ajana gider, sen de çalışmasını izlersin
   </tr>
 </table>
 
-<sub>Ekran görüntüleri yerleşik demo verisiyle alındı.</sub>
+<sub>Ekran görüntüleri yerleşik demo verisiyle alındı. Arayüz İngilizce ya da Türkçe: Nova sistem dilini izler, Ayarlar → Dil’den değiştirebilirsin.</sub>
 
 ## Ne yapar
 

@@ -318,7 +318,7 @@ apiKaydet(app, {
     return yol;
   },
   dikteIsit: () => dikte.isit(),
-  dikteEt: (ses, contentType, komut) => dikte.cevir(ses, contentType, komut),
+  dikteEt: (ses, contentType, komut, dil) => dikte.cevir(ses, contentType, komut, dil),
   aliceOturumAc: (secenek) => alice.oturumAc(secenek),
   aliceOnaylari,
   aliceGunluk: {

@@ -21,7 +21,7 @@ work goes to the right agent while you watch it run.**
   </tr>
 </table>
 
-<sub>Screenshots use the built-in demo data. The interface is in Turkish today.</sub>
+<sub>Screenshots use the built-in demo data. The interface is in English or Turkish: Nova follows your system language, and you can switch in Settings → Language.</sub>
 
 ## What it does
 

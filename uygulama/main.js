@@ -28,6 +28,7 @@ const {
   pidTemizle,
   kardesSurecCanliMi,
 } = require('./kimlik.js');
+const { t } = require('./dil.js');
 
 const PANEL_URL = `${HEDEF_KOKEN}/`;
 const YOKLAMA_ARALIK_MS = 500;
@@ -62,14 +63,14 @@ let uyandirmaDosyasi, tepsi, dinleyici, tepside = false, bekleyenUyandirma = 0;
 let uyandirmaTercihi = { arka: false, oturum: false };
 let uyandirmaDurumu = 'off';
 const tepsiMetni = {
-  off: 'Dinleme kapalı · Açmak için çift tıkla',
-  warming: 'Yerel model hazırlanıyor',
-  listening: `Hey ${kimlik.ad} bekleniyor`,
-  retrying: 'Mikrofon bekleniyor · yeniden denenecek',
-  'capture-unavailable': 'Mikrofon açılamadı',
-  'dependency-missing': 'Mikrofon bileşeni eksik',
-  'model-missing': 'Yerel model eksik',
-  wake: `${kimlik.ad} açılıyor`,
+  off: t('Dinleme kapalı · Açmak için çift tıkla', 'Listening off · Double-click to open'),
+  warming: t('Yerel model hazırlanıyor', 'Preparing the local model'),
+  listening: t(`Hey ${kimlik.ad} bekleniyor`, `Waiting for Hey ${kimlik.ad}`),
+  retrying: t('Mikrofon bekleniyor · yeniden denenecek', 'Waiting for the microphone · will retry'),
+  'capture-unavailable': t('Mikrofon açılamadı', 'Could not open the microphone'),
+  'dependency-missing': t('Mikrofon bileşeni eksik', 'Microphone component missing'),
+  'model-missing': t('Yerel model eksik', 'Local model missing'),
+  wake: t(`${kimlik.ad} açılıyor`, `Opening ${kimlik.ad}`),
 };
 function tepsiGuncelle() {
   if (!tepsi) return;
@@ -221,8 +222,8 @@ async function kapatmaOnayiIste(calisanSayisi) {
   const secenekler = {
     type: 'warning',
     title: kimlik.ad,
-    message: `${calisanSayisi} panel işi çalışıyor. Claude uygulamasındaki oturumlar etkilenmez.`,
-    buttons: ['Arka planda sürsün', 'İşleri durdur ve kapat', 'Vazgeç'],
+    message: t(`${calisanSayisi} panel işi çalışıyor. Claude uygulamasındaki oturumlar etkilenmez.`, `${calisanSayisi} panel jobs are running. Sessions in the Claude app are not affected.`),
+    buttons: [t('Arka planda sürsün', 'Keep running in background'), t('İşleri durdur ve kapat', 'Stop jobs and close'), t('Vazgeç', 'Cancel')],
     defaultId: 0,
     cancelId: 2,
     noLink: true,
@@ -240,9 +241,9 @@ async function durmayanIsleriBildir(durmayanlar) {
   const secenekler = {
     type: 'info',
     title: kimlik.ad,
-    message: 'Bazı panel işleri durdurulamadı.',
+    message: t('Bazı panel işleri durdurulamadı.', 'Some panel jobs could not be stopped.'),
     detail: durmayanlar.map((is) => `• ${is.ad || is.id}`).join('\n'),
-    buttons: ['Tamam'],
+    buttons: [t('Tamam', 'OK')],
     defaultId: 0,
     noLink: true,
   };
@@ -522,7 +523,7 @@ function pencereOlustur() {
     event.preventDefault();
     if (process.platform === 'win32') {
       if (!paneliTepsiyeAl(pencere) && !kapanisSuruyor) {
-        void dialog.showMessageBox(pencere, { type: 'warning', title: kimlik.ad, message: 'Sistem tepsisi açılamadı; pencere açık kaldı.' });
+        void dialog.showMessageBox(pencere, { type: 'warning', title: kimlik.ad, message: t('Sistem tepsisi açılamadı; pencere açık kaldı.', 'Could not open the system tray; the window stayed open.') });
       }
       return;
     }
@@ -660,8 +661,8 @@ if (kilitAlindi) {
         tepsiGuncelle();
         if (tepsi && ['model-missing','dependency-missing'].includes(s)) {
           tepsi.displayBalloon({
-            title: `Hey ${kimlik.ad} beklemeye alınamadı`,
-            content: `${tepsiMetni[s]}. ${tepsiAdEk} tepsiden açabilirsin.`,
+            title: t(`Hey ${kimlik.ad} beklemeye alınamadı`, `Could not start Hey ${kimlik.ad}`),
+            content: t(`${tepsiMetni[s]}. ${tepsiAdEk} tepsiden açabilirsin.`, `${tepsiMetni[s]}. You can open Nova from the tray.`),
           });
         }
       },

@@ -2,7 +2,7 @@ const kok = 'C:\\Work\\';
 const projeOrnekleri = [
   ['cafe-menu', 'Kafe Menüsü', 'kendi', 0],
   ['studio-site', 'Stüdyo Sitesi', 'musteri', -1440],
-  ['orkestra', 'Orkestra', 'kendi'],
+  ['booking-app', 'Randevu Uygulaması', 'kendi'],
   ['garden-site', 'Bahçe Sitesi', 'musteri'],
   ['urun-tanitimi', 'Ürün Tanıtımı', 'video'],
   ['kisa-videolar', 'Kısa Videolar', 'video'],
@@ -32,7 +32,7 @@ const yetenekler = {
     { id: 'plan', ad: 'Plan' },
   ],
   skiller: [
-    { ad: 'orkestra', aciklama: 'İşi GPT ve Gemini şeritlerine dağıt.', kaynak: 'kullanici' },
+    { ad: 'ekip', aciklama: 'İşi GPT ve Gemini şeritlerine dağıt.', kaynak: 'kullanici' },
     { ad: 'test-ustasi', aciklama: 'Kabul ölçütlerini test et ve sonucu doğrula.', kaynak: 'kullanici' },
     { ad: 'impeccable', aciklama: 'Arayüzü erişilebilirlik ve tasarım açısından incele.', kaynak: 'kullanici' },
     { ad: 'yardim', aciklama: 'Kullanılabilir komutları göster.', kaynak: 'komut' },
@@ -41,7 +41,7 @@ const yetenekler = {
 const ornekDosyalar = {
   'cafe-menu': ['README.md', 'src/app/menu/page.tsx', 'src/components/menu/UrunKarti.tsx', 'src/lib/menu.ts', 'test/menu.test.ts'],
   'studio-site': ['README.md', 'src/components/Galeri.tsx', 'src/pages/index.tsx', 'src/style.css'],
-  orkestra: ['README.md', 'docs/CLAUDE-CODE-MODU.md', 'public/app.js', 'public/style.css', 'src/server/index.ts', 'src/shared/model.ts'],
+  'booking-app': ['README.md', 'docs/CLAUDE-CODE-MODU.md', 'public/app.js', 'public/style.css', 'src/server/index.ts', 'src/shared/model.ts'],
 };
 const desktopKimligi = (proje) => 'masaustu-' + proje.split('\\').at(-1);
 const calismalar = new WeakMap();

@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const saat = new Intl.DateTimeFormat('tr-TR',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'});
+const saat = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'});
 const istanbul = ms => new Date(ms + 10800000).toISOString().slice(0,16);
 const an = tarih => Date.parse(tarih + '+03:00');
 

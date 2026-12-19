@@ -10,6 +10,8 @@
   <link rel="icon" href="/s/nova.png">
   <link rel="icon" type="image/svg+xml" href="/s/nova.svg">
   <link rel="preload" href="/s/fonts/nova-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/s/dil-en.js"></script>
+  <script src="/s/dil.js"></script>
   <script src="/s/hareket.js"></script>
   <script>(()=>{const t=window.orkestraHareket;if(!t)return;const h=(location.hash||'').replace(/^#/,'').trim().toLowerCase();let d=['ajanlar','projeler','analiz','sohbet'].includes(h);const s=new EventTarget();Object.defineProperty(s,'matches',{get:()=>t.matches||d});const b=()=>s.dispatchEvent(new Event('change'));t.addEventListener('change',b);t.addEventListener('oyun',()=>s.dispatchEvent(new Event('oyun')));window.orkestraHareket=s;window.orkestraSahneDuraklat=v=>{const y=Boolean(v);if(y===d)return;d=y;b();};})();</script>
   <link rel="stylesheet" href="/s/style.css">
@@ -88,6 +90,8 @@
           <p id="oyun-modu-not" class="dagit-not">Oyun oynarken Nova çizimi durdurur; işler ve dinleme kesilmez.</p>
           <label for="donus">Yörünge hızı</label>
           <select id="donus"><option value="0.5">Yavaş</option><option value="1" selected>Normal</option><option value="2">Hızlı</option></select>
+          <label for="dil">Dil</label>
+          <select id="dil"><option value="tr">Türkçe</option><option value="en">English</option></select>
         </section>
         <div id="alice-ust" class="alice-ust">
           <span id="alice-ust-durum" class="alice-ust-durum" role="status" data-durum="uyku">Nova · Uyku</span>

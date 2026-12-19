@@ -2,8 +2,8 @@ import { hamCiktiMi, hamCiktiOzeti } from './hamcikti.js';
 
 const OLAY_GRUBU = 48;
 const GORSEL_TIPLERI = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
-const usd = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
-const sayi = new Intl.NumberFormat('tr-TR');
+const usd = new Intl.NumberFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
+const sayi = new Intl.NumberFormat(globalThis.novaDil?.yerel ?? 'tr-TR');
 
 function el(etiket, sinif, metin) {
   const oge = document.createElement(etiket);

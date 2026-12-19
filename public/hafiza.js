@@ -2,7 +2,7 @@
 // kasadaki son iş olayları tek pencerede. Not ekleme ve silme buradan yapılır;
 // silme iki adımlıdır (ilk basış "Eminim, sil" olur, 4 sn içinde ikinci basış siler).
 const $ = (id) => document.getElementById(id);
-const zaman = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
+const zaman = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { dateStyle: 'medium', timeStyle: 'short' });
 const tarihYaz = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? zaman.format(t) : ''; };
 
 export function hafizaKur({ istek, demo }) {

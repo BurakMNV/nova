@@ -2,7 +2,7 @@
 import { miknatisla, yerOku } from './yerlesim.js';
 import { hamCiktiMi, hamCiktiOzeti } from './hamcikti.js';
 const sorunlar = new Set(['hata', 'ihlal', 'yarida']);
-const sayi = new Intl.NumberFormat('tr-TR', { maximumSignificantDigits: 6 });
+const sayi = new Intl.NumberFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { maximumSignificantDigits: 6 });
 const hedefler = new Set(['isler', 'ayarlar', 'merkez', 'gorevler']);
 const temizYazi = (s, n) => typeof s === 'string' && s.trim() && s.length <= n;
 

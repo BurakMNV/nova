@@ -43,10 +43,14 @@ NOVA_PROMPT = "Hey Nova, Orkestra. Nova kapan."
 CUDA_HATA_ANAHTARLARI = ("cuda", "cublas", "cudnn", "cudart", "nvrtc", "dll")
 
 
-def prompt_sec(komut: Any) -> str:
+NOVA_PROMPT_EN = "Hey Nova. Nova, close."
+INITIAL_PROMPT_EN = "Claude, Codex, GPT, Gemini, Antigravity, Nova, commit, deploy, panel."
+
+
+def prompt_sec(komut: Any, dil: str = "tr") -> str:
     if komut in ("nova", "alice"):
-        return NOVA_PROMPT
-    return INITIAL_PROMPT
+        return NOVA_PROMPT_EN if dil == "en" else NOVA_PROMPT
+    return INITIAL_PROMPT_EN if dil == "en" else INITIAL_PROMPT
 
 
 def model_kaynagi() -> str:
@@ -115,10 +119,10 @@ def sesi_coz(yol: str) -> "np.ndarray":
     return np.frombuffer(cikti.stdout, dtype=np.float32)
 
 
-def cevir(model: WhisperModel, yol: str, prompt: str = INITIAL_PROMPT) -> str:
+def cevir(model: WhisperModel, yol: str, prompt: str = INITIAL_PROMPT, dil: str = "tr") -> str:
     segments, _info = model.transcribe(
         sesi_coz(yol),
-        language="tr",
+        language=dil,
         vad_filter=True,
         beam_size=5,
         initial_prompt=prompt,
@@ -153,17 +157,18 @@ def main() -> int:
                 continue
 
             # Aynı işçi normal dikte ile kısa Nova komutlarını sırayla işler.
-            prompt = prompt_sec(veri.get("komut"))
+            dil = "en" if veri.get("dil") == "en" else "tr"
+            prompt = prompt_sec(veri.get("komut"), dil)
             t0 = time.perf_counter()
             try:
-                metin = cevir(model, yol, prompt)
+                metin = cevir(model, yol, prompt, dil)
             except Exception as exc:
                 if cihaz == "cuda" and cuda_hatasi_mi(exc):
                     neden = " ".join(str(exc).split()) or "cuda çalışma hatası"
                     model = cpu_model_yukle(f"cuda çalışma hatası: {neden}")
                     cihaz = "cpu"
                     t0 = time.perf_counter()
-                    metin = cevir(model, yol, prompt)
+                    metin = cevir(model, yol, prompt, dil)
                 else:
                     raise
 
