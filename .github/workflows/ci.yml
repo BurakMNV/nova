@@ -21,3 +21,15 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx vitest run
+      - name: Test desktop shell
+        if: runner.os == 'Windows'
+        run: node --test "uygulama/*.test.js"
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.14'
+      - name: Test wake worker without microphone or model
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install --only-binary=:all: numpy==2.4.2
+          python -m unittest discover -s test -p alice_wake_worker_test.py

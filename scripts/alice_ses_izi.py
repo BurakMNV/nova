@@ -39,8 +39,12 @@ class Speaker:
 
 def wake_allowed(samples, voiced_blocks, speaker=None):
     """Read the opt-in switch for every wake; verifier failures deny that wake."""
-    if not REQUIRED.exists():
+    try:
+        REQUIRED.stat()
+    except FileNotFoundError:
         return True
+    except OSError:
+        return False
     if voiced_blocks < 25:
         return False
     try:

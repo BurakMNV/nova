@@ -222,6 +222,8 @@ describe('Yedek şerit', () => {
 
   it('Codex stderr: briefte geçen "quota" kota sayılmaz, brief kayda geçmez, gerçek hata kalır', async () => {
     unlinkSync(codexWrapper);
+    writeFileSync(path.join(kok, process.platform === 'win32' ? 'codex.exe' : 'codex'), '');
+    vi.stubEnv('PATH', kok);
     const cocuk = Object.assign(new EventEmitter(), {
       pid: 4321, exitCode: null, signalCode: null, stderr: new PassThrough(), stdin: new PassThrough(),
     });

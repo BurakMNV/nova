@@ -83,7 +83,7 @@ describe('işçi bloğu ve bağlam', () => {
     writeFileSync(path.join(k, 'notlar.md'), 'x');
     writeFileSync(path.join(k, '.env'), 'X=1');
     const s = baglamDogrula([path.join(k, 'notlar.md'), k, 'https://ornek.com/a', path.join(k, '.env'), 'goreli.md',
-      path.join(k, 'yok.md'), path.join(k, 'id_rsa'), 'C:\\Home\\a\\.ssh\\config']);
+      path.join(k, 'yok.md'), path.join(k, 'id_rsa'), path.join(k, '.ssh', 'config')]);
     expect(s.gecerli).toEqual([path.join(k, 'notlar.md'), k, 'https://ornek.com/a']);
     expect(s.reddedilen.map((r) => r.neden)).toEqual(['gizli bilgi içerebilir', 'tam yol gerekli', 'bulunamadı', 'gizli bilgi içerebilir', 'gizli bilgi içerebilir']);
     expect(baglamBlogu(s.gecerli).split('\n')[0]).toBe('Bağlam: önce bunları oku');
