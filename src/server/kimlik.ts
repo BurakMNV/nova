@@ -10,8 +10,7 @@ import path from 'node:path';
  * - Ses izi KVKK'ya göre biyometrik veridir: açık rıza tarihi olmadan ve şifreleme anahtarı
  *   (sesli asistan dosyası, 32 bayt hex/base64) olmadan kaydedilmez. AES-256-GCM ile şifrelenir,
  *   yalnız bu bilgisayarda (`sesli asistan dosyası`) durur.
- * - Sesten vektör çıkaran model henüz yok (ör. ECAPA-TDNN, Python işçisi). `SesIziCikarici`
- *   arayüzü onun yeri. Gerçek mikrofon denemesi Windows'ta operatör tarafından yapılır.
+ * - İsteğe bağlı yerel uyandırma eşlemesi WeSpeaker modelini kullanır.
  */
 
 export class KimlikHatasi extends Error {
@@ -28,12 +27,12 @@ export interface Operator {
   ad: string;
   rol: string;
   kod?: { tuz: string; ozet: string };
-  sesIzi?: SifreliVeri & { rizaTarihi: string; boyut: number };
+  sesIzi?: SifreliVeri & { rizaTarihi: string; boyut: number; model?: string };
 }
 
 interface DepoDosyasi { operatorler: Operator[] }
 
-/** Ses örneğinden sabit boyutlu vektör üretir. Uygulaması (model) sonraki adımda eklenecek. */
+/** Ses örneğinden sabit boyutlu vektör üretir. Yerel model uygulamaları bu sözleşmeyi kullanabilir. */
 export interface SesIziCikarici {
   cikar(ses: Buffer, ornekleme: number): Promise<number[]>;
 }
@@ -54,6 +53,7 @@ export const KOD_OTURUM_BOSTA_MS = 12 * 60 * 60 * 1000;
  */
 export type CalismaModu = 'yerel' | 'is';
 export const SES_ESIK_VARSAYILAN = 0.75;
+export const SES_MODELI = 'wespeaker-voxceleb-resnet34-LM-v1';
 
 const kodOzet = (kod: string, tuz: Buffer) => scryptSync(kod.normalize('NFKC'), tuz, 32);
 
@@ -152,6 +152,10 @@ export class KimlikDeposu {
     return this.oku().operatorler.map((o) => ({ ad: o.ad, rol: o.rol, kodVar: Boolean(o.kod), sesIziVar: Boolean(o.sesIzi) }));
   }
 
+  sesModeliVar(model: string): boolean {
+    return this.oku().operatorler.some((o) => o.sesIzi?.model === model);
+  }
+
   kodBelirle(ad: string, kod: string): void {
     if (!/^\d+$/.test(kod) && !/^[\p{L}\p{N}]+$/u.test(kod)) throw new KimlikHatasi(400, 'Kod yalnız harf ve rakam içerebilir.');
     if (kod.length < KOD_EN_AZ || kod.length > KOD_EN_COK) throw new KimlikHatasi(400, `Kod ${KOD_EN_AZ}-${KOD_EN_COK} karakter olmalı.`);
@@ -205,7 +209,7 @@ export class KimlikDeposu {
   }
 
   /** Ses izini kaydeder. Açık rıza ve şifreleme anahtarı olmadan reddeder. */
-  sesIziKaydet(ad: string, vektor: readonly number[], secenek: { rizaTarihi?: string; anahtar?: Buffer }): void {
+  sesIziKaydet(ad: string, vektor: readonly number[], secenek: { rizaTarihi?: string; anahtar?: Buffer; model?: string }): void {
     if (!secenek.rizaTarihi || Number.isNaN(Date.parse(secenek.rizaTarihi))) {
       throw new KimlikHatasi(400, 'Ses izi için operatörün açık rıza tarihi gerekli (KVKK, biyometrik veri).');
     }
@@ -219,7 +223,7 @@ export class KimlikDeposu {
     const operator = this.bul(veri, ad);
     if (!operator) throw new KimlikHatasi(404, 'Operatör bulunamadı.');
     const acik = Buffer.from(new Float32Array(vektor).buffer);
-    operator.sesIzi = { ...sifrele(acik, secenek.anahtar), rizaTarihi: secenek.rizaTarihi, boyut: vektor.length };
+    operator.sesIzi = { ...sifrele(acik, secenek.anahtar), rizaTarihi: secenek.rizaTarihi, boyut: vektor.length, ...(secenek.model ? { model: secenek.model } : {}) };
     this.yaz(veri);
   }
 
@@ -233,10 +237,10 @@ export class KimlikDeposu {
   }
 
   /** Konuşanı kayıtlı ses izleriyle karşılaştırır. Eşik altında "bilinmiyor" döner. */
-  konusaniTani(vektor: readonly number[], anahtar: Buffer, esik = SES_ESIK_VARSAYILAN): { ad?: string; skor: number } {
+  konusaniTani(vektor: readonly number[], anahtar: Buffer, esik = SES_ESIK_VARSAYILAN, model?: string): { ad?: string; skor: number } {
     let enIyi: { ad?: string; skor: number } = { skor: 0 };
     for (const operator of this.oku().operatorler) {
-      if (!operator.sesIzi || operator.sesIzi.boyut !== vektor.length) continue;
+      if (!operator.sesIzi || operator.sesIzi.boyut !== vektor.length || (model !== undefined && operator.sesIzi.model !== model)) continue;
       const acik = coz(operator.sesIzi, anahtar);
       const kayitli = Array.from(new Float32Array(Uint8Array.from(acik).buffer));
       const skor = kosinusBenzerligi(vektor, kayitli);

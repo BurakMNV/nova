@@ -70,7 +70,7 @@ function uyandirmaAyariniUygulaYordami({ istek, mevcut, dosya, loginAyarla, plat
 
 function dinleyiciOlustur({ kok, uyandi, durum, spawnFn=spawn, komut=process.env.ORKESTRA_PYTHON || 'python', uyandirmaSozu='nova' }) {
   let cocuk=null, tekrar, deneme=0;
-  const durumlar=new Set(['warming','listening','wake','capture-unavailable','model-missing','dependency-missing']);
+  const durumlar=new Set(['warming','listening','wake','capture-unavailable','model-missing','dependency-missing','speaker-rejected']);
   const durdur=()=>{
     clearTimeout(tekrar); tekrar=undefined; deneme=0;
     const proc=cocuk;cocuk=null;if (!proc) return;

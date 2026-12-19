@@ -1,4 +1,5 @@
 import { kareButcesi } from './kare.js';
+import { orbTarget, orbInterpolate } from './orb-state.js';
 
 /* Nova · Personal AI Assistant — Tek Geçişli Yüksek Çözünürlüklü (HD) WebGL2 Sahnesi
    - Tek WebGL2 bağlamı (sıfır çift-tuval kasma): ./kobalt/astral-v3.webp
@@ -22,6 +23,8 @@ uniform sampler2D plate;
 uniform float t, aspect, zoom, voice, speaking, listen, pulse, shock, hover, celebrate;
 uniform vec2 center, mouse;
 uniform float radius;
+uniform vec3 stateColor;
+uniform float stateGlow, stateRipple, statePhase;
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -192,6 +195,7 @@ void main() {
   vec3 hue = mix(royalBlue, cyanIce, 0.54 + 0.32 * cos(angle * 2.0 + a * 1.4));
   hue = mix(hue, lilac, 0.20 * (0.5 + 0.5 * sin(angle * 3.0 - a * 1.3)));
   hue = mix(hue, amber, 0.36 * smoothstep(0.15, 0.9, cos(angle + 0.75)));
+  hue = mix(hue, stateColor, 0.25 + 0.45 * stateGlow);
   if (celebrate > 0.005) hue = mix(hue, emerald, celebrate * 0.55);
 
   float idleBreath = 0.20 + 0.06 * sin(t * 1.15);
@@ -205,6 +209,11 @@ void main() {
 
   vec3 rimHue = mix(hue, champagne, 0.50 * smoothstep(0.0, 0.8, cos(angle + 0.75)));
   col += hue * (strength * volumetricShafts + softAura + idleRipple + (0.14 * speaking + 0.08 * listen) * ripple + shockRing);
+  // Procedural contour follows the voice state and audio envelope.
+  float contour = 1.025 + stateRipple * 0.055 * sin(angle * 7.0 - statePhase);
+  contour += voice * 0.035 * sin(angle * 11.0 + statePhase * 1.7);
+  float edge = exp(-abs(d - contour) * 34.0);
+  col += stateColor * edge * stateGlow * (0.13 + stateRipple * 0.26);
   col += rimHue * tightRim;
   col += mix(cyanIce, vec3(0.92, 0.97, 1.0), 0.55) * (diagBeam + horizFlare);
   col += emerald * celRing;
@@ -268,7 +277,7 @@ export function startKobaltStage(root, orb, motion) {
   if (!stageProg) return;
   gl.useProgram(stageProg);
   const u = Object.fromEntries(
-    ['t', 'aspect', 'zoom', 'voice', 'speaking', 'listen', 'pulse', 'shock', 'hover', 'celebrate', 'center', 'radius', 'mouse']
+    ['t', 'aspect', 'zoom', 'voice', 'speaking', 'listen', 'pulse', 'shock', 'hover', 'celebrate', 'stateColor', 'stateGlow', 'stateRipple', 'statePhase', 'center', 'radius', 'mouse']
       .map((k) => [k, gl.getUniformLocation(stageProg, k)]),
   );
 
@@ -277,6 +286,7 @@ export function startKobaltStage(root, orb, motion) {
   let timer;
   let tx = 0, ty = 0, x = 0, y = 0, quality = 1, slow = 0, fast = 0;
   let lastLevel;
+  let orbVisual = orbTarget('uyku'), orbPhase = 0;
 
   function resize() {
     const box = root.getBoundingClientRect();
@@ -319,7 +329,7 @@ export function startKobaltStage(root, orb, motion) {
     frame = 0;
     if (!ready || document.hidden || motion.matches) return;
     const state = orb.parentElement?.dataset.ses || 'uyku';
-    const fps = state === 'konusuyor' || state === 'dinliyor' || ink > 0.24 || shock > 0.4 || celebrate > 0.2 ? 60 : 18;
+    const fps = state === 'konusuyor' || state === 'dinliyor' || state === 'dusunuyor' || state === 'calisiyor' || ink > 0.24 || shock > 0.4 || celebrate > 0.2 ? 60 : 18;
     if (!butce.hazir(now, fps)) {
       schedule(now);
       return;
@@ -329,6 +339,8 @@ export function startKobaltStage(root, orb, motion) {
     last = now;
     const dt = Math.min(interval, 50) * 0.001;
     elapsed += dt;
+    orbVisual = orbInterpolate(orbVisual, orbTarget(state), dt);
+    orbPhase += dt * orbVisual.speed * 3;
 
     slow = interval > 1000 / fps + 14 ? slow + 1 : Math.max(0, slow - 1);
     fast = interval < 1000 / fps + 6 ? fast + 1 : 0;
@@ -362,6 +374,10 @@ export function startKobaltStage(root, orb, motion) {
     gl.uniform1f(u.shock, shock);
     gl.uniform1f(u.hover, hover);
     gl.uniform1f(u.celebrate, celebrate);
+    gl.uniform3fv(u.stateColor, orbVisual.color);
+    gl.uniform1f(u.stateGlow, orbVisual.glow);
+    gl.uniform1f(u.stateRipple, orbVisual.ripple);
+    gl.uniform1f(u.statePhase, orbPhase);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!layer.classList.contains('ready')) layer.classList.add('ready');
     schedule(now);

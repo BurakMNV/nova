@@ -183,6 +183,12 @@ describe('kimlik: operatörler, gizli kod ve ses izi', () => {
     expect(readFileSync(dosya, 'utf8')).not.toContain(String(alex[0]).slice(0, 8));
     expect(depo.konusaniTani(alex.map((x) => x * 1.01), anahtar).ad).toBe('Alex');
     expect(depo.konusaniTani(ece, anahtar).ad).toBe('Ece');
+    expect(depo.konusaniTani(ece, anahtar, 0.75, 'model-v1').ad).toBeUndefined();
+    expect(depo.sesModeliVar('model-v1')).toBe(false);
+    depo.sesIziKaydet('Ece', ece, { rizaTarihi: '2026-12-14', anahtar, model: 'model-v1' });
+    expect(depo.sesModeliVar('model-v1')).toBe(true);
+    expect(depo.konusaniTani(ece, anahtar, 0.75, 'model-v1').ad).toBe('Ece');
+    expect(depo.konusaniTani(ece, anahtar, 0.75, 'different-model').ad).toBeUndefined();
     expect(depo.konusaniTani(alex.map((x, i) => (i % 2 ? x : -x)), anahtar).ad).toBeUndefined();
     expect(depo.sesIziSil('Alex')).toBe(true);
     expect(depo.liste().find((o) => o.ad === 'Alex')?.sesIziVar).toBe(false);
