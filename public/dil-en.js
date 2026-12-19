@@ -1413,6 +1413,7 @@ window.NOVA_EN = {
 "UI otomasyonu çalıştırılamadı.":"Could not run UI automation.",
 "UI otomasyonu zaman aşımına uğradı ({0} sn).":"UI automation timed out ({0} s).",
 "UI otomasyonundan geçersiz JSON yanıt geldi.":"UI automation returned invalid JSON.",
+"Düşünüyor":"Thinking",
 "Uyandırma kapalı · Açmak için küreye dokun":"Wake word off · Tap the orb to turn it on",
 "Uyandırma:":"Wake word:",
 "Uyandırma: açık":"Wake word: on",

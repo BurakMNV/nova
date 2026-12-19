@@ -8,6 +8,7 @@ import sys
 from collections import deque
 from pathlib import Path
 from threading import Event, Thread
+from alice_ses_izi import wake_allowed
 
 ROOT = Path(__file__).resolve().parent.parent
 DEPS = ROOT / "data" / "wake-python-deps"
@@ -79,7 +80,7 @@ def main():
             samples = np.frombuffer(pcm, dtype=np.float32)
             blocks = (samples[i:i + 320] for i in range(0, len(samples), 320))
             voiced = sum(float(np.sqrt(np.mean(x*x))) > .005 for x in blocks)
-            if wake_candidate(samples, voiced, tanir, np):
+            if wake_candidate(samples, voiced, tanir, np) and wake_allowed(samples, voiced):
                 emit("wake")
                 return 0
             emit("no-wake")
@@ -138,8 +139,17 @@ def main():
                 count = voiced
                 speech, quiet, voiced = [], 0, 0
                 if wake_candidate(samples, count, tanir, np):
-                    emit("wake")
-                    return 0
+                    if wake_allowed(samples, count):
+                        emit("wake")
+                        return 0
+                    emit("speaker-rejected")
+                    # Discard buffered audio accumulated while matching.
+                    while not frames.empty():
+                        try:
+                            frames.get_nowait()
+                        except queue.Empty:
+                            break
+                    pre.clear()
         return 0
     except Exception:
         # No recognizer transcript, audio path, device name or credentials are logged.

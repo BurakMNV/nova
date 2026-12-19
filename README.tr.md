@@ -145,3 +145,27 @@ Bkz. [CONTRIBUTING.md](CONTRIBUTING.md). Güvenlik bildirimleri: [SECURITY.md](S
 ## Lisans
 
 [GNU AGPL-3.0](LICENSE). Nova'yı kullanabilir, değiştirebilir ve paylaşabilirsin; değiştirilmiş bir sürümü paylaşır ya da ağ üzerinden başkalarına sunarsan kaynak kodunu aynı lisansla açman gerekir.
+
+### Arka plan uyandırmada isteğe bağlı yerel ses eşlemesi
+
+Kayıt sırasında mikrofonu serbest bırakmak için Nova'yı kapat. Uyandırma işçisinin kullandığı
+Python ortamında, yerel uyandırma bağımlılıklarını hazırladıktan sonra şu komutları çalıştır:
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts/alice-ses-kur.ps1
+npm run kimlik -- ekle Adin sahip
+npm run kimlik -- anahtar
+npm run kimlik -- ses-kaydet Adin --acik-riza
+npm run kimlik -- ses-koruma ac
+~~~
+
+Mevcut operatör varsa onun adını kullan. Açık rızayla üç ses örneği bellekte işlenir ve
+ses izi yerel operatör deposunda şifreli saklanır. Eşlemeyi kapatmak için
+npm run kimlik -- ses-koruma kapat, kaydı silmek için npm run kimlik -- ses-sil Adin.
+
+Model, WeSpeaker projesinin [WeSpeaker ResNet34-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM)
+modelidir ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
+için üstveri eklenmiş sürüm indirilir, SHA-256 özeti doğrulanır.
+Filtre etkinse model hatasında veya eşleşme yoksa uyandırma gerçekleşmez. Kısa sesler reddedilebilir.
+Yalnız tepsideki arka plan uyandırmaya uygulanır. Elle açılış ve sonraki canlı konuşmayı kapsamaz,
+ses kaydıyla taklidi engelleme garantisi yoktur. PIN ve işlem onayları geçerlidir.

@@ -1034,6 +1034,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     const ad = ASISTAN_ADI();
     if (yazi === 'Durdurdum') return { etkin: false, kod: 'durduruldu', metin: ad + ' · Durdurdum' };
     if (ILERLEME_METINLERI.has(yazi)) return { etkin: true, kod: 'calisiyor', metin: ad + ' · ' + yazi + '…' };
+    if (yazi === 'Düşünüyor') return { etkin: true, kod: 'dusunuyor', metin: ad + ' · Düşünüyor' };
     if (yazi === 'dinliyor') return { etkin: true, kod: 'dinliyor', metin: ad + ' · Dinliyor' };
     if (yazi === 'konuşuyor') return { etkin: true, kod: 'konusuyor', metin: ad + ' · Konuşuyor' };
     if (yazi === 'asistana iletti') return { etkin: true, kod: 'iletti', metin: ad + ' · İletti' };
@@ -1893,7 +1894,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       genlikYayinla('alice', Math.sqrt(kareler / kayit.ornekler.length));
       kayit.sonEtkinlik = an;
     } else genlikYayinla('alice', 0);
-    durumuYaz(konusuyor ? 'konuşuyor' : kayit.calisan || (an < kayit.iletildiBitis ? 'asistana iletti' : 'dinliyor'));
+    const dusunuyor = kayit.modelTuruSuruyor || (kayit.tur?.yanitSuruyor && !kayit.tur.kesildi);
+    durumuYaz(konusuyor ? 'konuşuyor' : kayit.calisan || (an < kayit.iletildiBitis ? 'asistana iletti' : dusunuyor ? 'Düşünüyor' : 'dinliyor'));
   }
 
   async function araciCalistir(kayit, tur, grupAdi, grupArgs = {}, cagriId, ekSignal) {
@@ -2341,11 +2343,21 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       pilot.baslat(aracIlerlemesi(ilkPilot.name, ilkPilot.args) || 'Uygulama kontrolü');
     }
     try {
-      for (const { id, name, args } of cagrilar) {
+      for (const { id, name, args, willContinue, partialArgs } of cagrilar) {
         if (oturum !== kayit || kayit.iptalAraclar.has(id)) continue;
+        if (willContinue || partialArgs?.length) continue;
+        // Live can retransmit a completed call. Never repeat its UI effect.
+        if (tur && id) {
+          tur.islenenCagrilar ??= new Set();
+          if (tur.islenenCagrilar.has(id)) continue;
+          tur.islenenCagrilar.add(id);
+        }
+        const pilotAdimi = name === 'bilgisayar' && PILOT_UI_EYLEMLERI.has(args?.eylem);
         let response;
         if (pilotGerekli && pilot.iptalEdildi()) {
           response = { ok: false, iptal: true, mesaj: 'Durdurdum.' };
+        } else if (pilotAdimi && tur?.pilotEngel) {
+          response = { ok: false, iptal: true, mesaj: 'Önceki bilgisayar adımı durdu; yeni talimat gerekli.' };
         } else if (turGecerli(kayit, tur)) {
           const metin = aracIlerlemesi(name, args);
           if (metin) ilerlemeYaz(kayit, tur, metin);
@@ -2357,8 +2369,21 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
               : { hata: sorun instanceof TypeError ? 'Panel işlemi tamamlanamadı.' : sorun.message };
           }
         }
+        if (pilotAdimi && tur && (pilot.iptalEdildi() || response?.ok === false ||
+            response?.hata || response?.onayBekliyor || response?.onayGerekli || !response)) {
+          tur.pilotEngel = true;
+        }
         aracGunluguKaydet(name, args, response);
-        functionResponses.push({ id, name, response: bulutVerisiniMaskele(response) });
+        const yanit = { id, name, response: bulutVerisiniMaskele(response) };
+        // Complete and validated UI calls are acknowledged as soon as they finish.
+        // The action queue stays serial. Unknown/partial tool args never execute.
+        if (pilotAdimi && response?.ok === true && !tur?.pilotEngel && turGecerli(kayit, tur) &&
+            !kayit.iptalAraclar.has(id) && canliGonder(kayit, { toolResponse: { functionResponses: [yanit] } })) {
+          kayit.modelTuruSuruyor = true;
+          kayit.sonEtkinlik = performance.now();
+        } else {
+          functionResponses.push(yanit);
+        }
       }
     } finally {
       const pilotDurduruldu = pilotGerekli && pilot.iptalEdildi();

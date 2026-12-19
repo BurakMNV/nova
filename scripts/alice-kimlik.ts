@@ -7,14 +7,22 @@
 //   npm run kimlik -- ses-sil Alex     (kayıtlı ses izini siler)
 //   npm run kimlik -- anahtar          (şifreleme anahtarı yoksa üretip .env'e yazar; anahtar ekrana yazılmaz)
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, chmodSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { ROOT } from '../src/server/config.ts';
-import { KimlikDeposu, KimlikHatasi } from '../src/server/kimlik.ts';
+import { KimlikDeposu, KimlikHatasi, kimlikAnahtariOku, SES_MODELI } from '../src/server/kimlik.ts';
 
 const depo = new KimlikDeposu(path.join(ROOT, 'data', 'alice-operatorler.json'));
 const [komut, ad, ...kalan] = process.argv.slice(2);
+const korumaDosyasi = path.join(ROOT, 'data', 'wake-speaker-required');
+const anahtarOku = () => {
+  try { process.loadEnvFile(path.join(ROOT, '.env')); } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  return kimlikAnahtariOku();
+};
 
 function gizliSor(soru: string): Promise<string> {
   return new Promise((coz) => {
@@ -47,6 +55,33 @@ try {
     case 'sil':
       console.log(ad && depo.operatorSil(ad) ? `${ad} silindi.` : 'Operatör bulunamadı.');
       break;
+    case 'ses-kaydet': {
+      if (!ad || !depo.liste().some((o) => o.ad === ad)) throw new KimlikHatasi(400, 'Kayıtlı operatör adı gerekli.');
+      if (!kalan.includes('--acik-riza')) throw new KimlikHatasi(400, 'Ses izi kaydı için açık rıza gerekli: --acik-riza');
+      const anahtar = anahtarOku();
+      if (!anahtar) throw new KimlikHatasi(400, 'Önce npm run kimlik -- anahtar çalıştırın.');
+      const sonuc = spawnSync(process.env.ORKESTRA_PYTHON || 'python', [path.join(ROOT, 'scripts', 'alice_ses_izi.py')], {
+        cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 120_000,
+        windowsHide: true, maxBuffer: 64_000,
+      });
+      if (sonuc.status !== 0) throw new KimlikHatasi(400, 'Yerel ses kaydı başarısız.');
+      const vektor = JSON.parse(sonuc.stdout);
+      depo.sesIziKaydet(ad, vektor, { anahtar, rizaTarihi: new Date().toISOString(), model: SES_MODELI });
+      console.log('Ses izi şifreli kaydedildi.');
+      break;
+    }
+    case 'ses-koruma': {
+      if (ad === 'ac') {
+        if (!anahtarOku() || !depo.sesModeliVar(SES_MODELI)) throw new KimlikHatasi(400, 'Önce ses izi kaydedin.');
+        mkdirSync(path.dirname(korumaDosyasi), { recursive: true });
+        writeFileSync(korumaDosyasi, 'required', { mode: 0o600 });
+        console.log('Arka plan uyandırmada ses eşlemesi gerekli.');
+      } else if (ad === 'kapat') {
+        rmSync(korumaDosyasi, { force: true });
+        console.log('Arka plan ses eşlemesi kapalı.');
+      } else throw new KimlikHatasi(400, 'ses-koruma ac veya kapat');
+      break;
+    }
     case 'ses-sil':
       console.log(ad && depo.sesIziSil(ad) ? 'Ses izi silindi.' : 'Kayıtlı ses izi yok.');
       break;
@@ -64,7 +99,7 @@ try {
       break;
     }
     default:
-      console.log('Komutlar: liste | ekle <ad> [rol] | kod <ad> | sil <ad> | ses-sil <ad> | anahtar');
+      console.log('Komutlar: liste | ekle <ad> [rol] | kod <ad> | sil <ad> | ses-sil <ad> | ses-kaydet <ad> --acik-riza | ses-koruma ac/kapat | anahtar');
   }
 } catch (hata) {
   console.error(hata instanceof Error ? hata.message : String(hata));

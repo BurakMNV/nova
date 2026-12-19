@@ -146,3 +146,30 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY
 ## License
 
 [GNU AGPL-3.0](LICENSE). You may use, change and share Nova; if you share a changed version, or run it for others over a network, you must publish your source under the same license.
+
+### Optional local voice matching for background wake
+
+Nova can optionally match the speaker before a background "Hey Nova" wake opens the
+window. Quit Nova while enrolling (to free the microphone). In the same Python environment
+used by the background wake worker, first install its wake dependencies, then run:
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File scripts/alice-ses-kur.ps1
+npm run kimlik -- ekle YourName sahip
+npm run kimlik -- anahtar
+npm run kimlik -- ses-kaydet YourName --acik-riza
+npm run kimlik -- ses-koruma ac
+~~~
+
+Enrollment captures three samples in memory with explicit consent. The voiceprint is
+encrypted in the local operator store. Disable matching with
+npm run kimlik -- ses-koruma kapat and delete a stored voiceprint with
+npm run kimlik -- ses-sil YourName. Use your existing operator name if already enrolled.
+
+The optional WeSpeaker model is provided by the WeSpeaker project, [model card](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM),
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), packaged with
+metadata for [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models).
+The installation verifies the artifact SHA-256. Recognition uses the local model and an
+encrypted template, and fails closed on errors when enabled. Short utterances may be rejected.
+This is a background wake filter only, with no replay/liveness guarantee. Manual opening and
+subsequent live audio are outside its scope. Existing approval and PIN rules still apply.

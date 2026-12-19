@@ -1,4 +1,5 @@
 import { yerlesimKur } from './yerlesim.js';
+import { orbTarget } from './orb-state.js';
 const $ = id => document.getElementById(id);
 const app = document.querySelector('.uygulama');
 const motion = window.orkestraHareket;
@@ -123,7 +124,11 @@ for (const id of ['onay-kartlari','alice-tarayici','uyari-seridi']) {
   }).observe(el,{attributes:true,attributeFilter:['hidden']});
 }
 function voice(state){
-  $('cekirdek').dataset.ses=state;
+  const core = $('cekirdek');
+  core.dataset.ses=state;
+  const target = orbTarget(state);
+  core.style.setProperty('--orb-rgb', target.color.map(c=>Math.round(c*255)).join(' '));
+  core.style.setProperty('--orb-glow', target.glow);
   const label = $('alice-ust-konus').textContent;
   const brand = 'Nova';
   orb.querySelector('span').textContent=label;

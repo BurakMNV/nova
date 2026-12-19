@@ -70,6 +70,7 @@ const tepsiMetni = {
   'capture-unavailable': t('Mikrofon açılamadı', 'Could not open the microphone'),
   'dependency-missing': t('Mikrofon bileşeni eksik', 'Microphone component missing'),
   'model-missing': t('Yerel model eksik', 'Local model missing'),
+  'speaker-rejected': t('Ses eşleşmedi · Hey Nova bekleniyor', 'Voice did not match · Waiting for Hey Nova'),
   wake: t(`${kimlik.ad} açılıyor`, `Opening ${kimlik.ad}`),
 };
 function tepsiGuncelle() {
