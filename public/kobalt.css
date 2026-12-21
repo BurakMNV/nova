@@ -2255,3 +2255,6 @@ html.kobalt[data-sekme-paneli] #cekirdek .alice-kure::after {
 html[data-hareket=az].inci.kobalt .uygulama #cekirdek .alice-kure {
   transition: none;
 }
+
+/* Açılan menü sahnenin üstünde okunur: arkadaki yazı içinden görünmez. */
+html .proje-secim .proje-panel, html .dok .kutu-liste { background: #0a1430 !important; }

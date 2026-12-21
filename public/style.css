@@ -996,13 +996,7 @@ html[data-hareket="az"] {
   color: var(--muted);
   font: 12.5px var(--mono);
 }
-.sohbet-dusunuyor-isik {
-  position: absolute;
-  inset: 0;
-  color: var(--hud-sicak);
-  text-shadow: 0 0 6px var(--hud-ana);
-  animation: sohbet-parilti 1.7s linear infinite;
-}
+.sohbet-dusunuyor span { animation: nabiz 1.8s ease-in-out infinite; }
 .sohbet-yeni {
   position: absolute;
   z-index: 1;
@@ -1014,12 +1008,6 @@ html[data-hareket="az"] {
 }
 .sohbet-olay-yeni { animation: sohbet-giris .3s var(--hiz) backwards; }
 @keyframes sohbet-giris { from { transform: translateY(8px); opacity: 0; } }
-@keyframes sohbet-parilti {
-  from { clip-path: inset(0 100% 0 0); opacity: 0; }
-  18%, 82% { opacity: 1; }
-  40% { clip-path: inset(0 42% 0 26%); }
-  to { clip-path: inset(0 0 0 100%); opacity: 0; }
-}
 
 .sol > .oturumlar::before, .sol > .oturumlar::after { display: none; }
 .oturumlar-liste { display: grid; max-height: 230px; gap: 3px; overflow: auto; }
@@ -1123,7 +1111,7 @@ html[data-hareket="az"] {
   .kutu-cipler { flex-wrap: nowrap; }
 }
 html[data-hareket="az"] :is(.sohbet-olay-yeni, .sohbet-arac-nokta) { animation: none; }
-html[data-hareket="az"] .sohbet-dusunuyor-isik { display: none; animation: none; }
+html[data-hareket="az"] .sohbet-dusunuyor span { animation: none; }
 
 /* ---- sesli mod (GPT, başkan özelliği 10 Ara) */
 .sesli-kontroller { display: flex; gap: 8px; }
