@@ -34,7 +34,6 @@ function kimlikBelirle(argv = [], { appDataYolu = '', varsayilanUserData = '' } 
     pidDosyasi: path.join(novaUserData, PID_DOSYA_ADI),
     kardesPidDosyasi: path.join(kardesUserDataYolu, PID_DOSYA_ADI),
     uyandirmaEtkin: true,
-    uyandirmaSozu: 'nova',
   };
 }
 

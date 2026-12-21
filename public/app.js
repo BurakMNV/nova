@@ -9,7 +9,7 @@ import { isAdi, raporOzeti, sadeBaslik, sohbetKur, tanilamaOzeti } from './sohbe
 import { kutuKur } from './kutu.js';
 import { oturumlarKur } from './oturumlar.js';
 import { solBolumleriKur } from './solbolum.js';
-import { aliceKur, gizliDesenleriTemizle } from './alice.js';
+import { aliceKur, gizliDesenleriTemizle, wavYap } from './alice.js';
 import { hamCiktiMi, hamCiktiOzeti } from './hamcikti.js';
 
 const $ = (id) => document.getElementById(id);
@@ -566,6 +566,12 @@ function dikteEkle(giris, yazi) {
   giris.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+/** Tarayıcının kaydını yerel dikte servisinin okuduğu 16 kHz WAV'a çevirir. */
+async function dikteWav(kayit) {
+  const cozulen = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await kayit.arrayBuffer());
+  return wavYap([Int16Array.from(cozulen.getChannelData(0), (ornek) => Math.max(-1, Math.min(1, ornek)) * 32767)]);
+}
+
 async function dikteyiCoz(kayit, parcalar) {
   if (aktifDikte !== kayit) return;
   dikteyiBirak(kayit);
@@ -573,7 +579,7 @@ async function dikteyiCoz(kayit, parcalar) {
   const sesiCoz = async () => {
     const ses = new Blob(parcalar, { type: parcalar[0]?.type || kaydedici.mimeType });
     if (!ses.size) throw new Error('Ses kaydedilemedi');
-    const { metin } = await istek(globalThis.novaDil?.kod === 'en' ? '/api/dikte?dil=en' : '/api/dikte', ses);
+    const { metin } = await istek(globalThis.novaDil?.kod === 'en' ? '/api/dikte?dil=en' : '/api/dikte', demo ? ses : await dikteWav(ses));
     return metin;
   };
   dugme.setAttribute('aria-busy', 'true');

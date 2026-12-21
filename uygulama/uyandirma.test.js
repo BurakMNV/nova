@@ -1,8 +1,6 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {EventEmitter}=require('node:events');
-const {PassThrough}=require('node:stream');
 const os=require('node:os');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -13,7 +11,6 @@ const {
   komutDogrula,
   loginOgeleriOlustur,
   uyandirmaAyariniUygulaYordami,
-  dinleyiciOlustur,
 } = require('./uyandirma.js');
 test('new Windows profiles keep openAtLogin off by default unless confirmed; saved choices are preserved',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'alice-wake-test-'));
@@ -49,64 +46,13 @@ test('startup registration failure is not shown as enabled',()=>{
  }finally{fs.rmdirSync(dir);}
 });
 
-test('offline listener runs hidden, handles split messages and only wakes once; stopping ignores late events',()=>{
- let wakes=0;
- const procs=[],states=[];
- const listener=dinleyiciOlustur({kok:__dirname,uyandi:()=>wakes++,durum:s=>states.push(s),spawnFn:(cmd,args,opts)=>{
-  assert.equal(opts.windowsHide,true);
-  assert.equal(opts.env.HF_HUB_OFFLINE,'1');
-  assert.equal(args[0],'-u');
-  const p=new EventEmitter();p.stdout=new PassThrough();p.stdin=new PassThrough();p.kill=()=>{p.killed=true};
-  procs.push(p);return p;
- }});
- listener.baslat();listener.baslat();assert.equal(procs.length,1);
- procs[0].stdout.write('{"state":"liste');
- procs[0].stdout.write('ning"}\n{"state":"wake"}\n{"state":"wake"}\n');
- assert.deepEqual(states,['warming','listening','wake']);assert.equal(wakes,1);assert.equal(procs[0].killed,true);
- listener.baslat();
- listener.durdur();
- procs[1].stdout.write('{"state":"wake"}\n');assert.equal(wakes,1);
-});
-test('missing microphone/model does not invoke startup',()=>{
- let p,w=0;const seen=[];
- const ret=dinleyiciOlustur({kok:__dirname,uyandi:()=>w++,durum:s=>seen.push(s),spawnFn:()=>{
-   p=new EventEmitter();p.stdout=new PassThrough();p.stdin=new PassThrough();p.kill=()=>{};
-   return p;
- }});
- ret.baslat();p.stdout.write('{"state":"model-missing"}\n');p.emit('exit',1);
- assert.equal(w,0);assert.deepEqual(seen,['warming','model-missing']);
-});
 test('first paint is stable and native standby does not expose IPC to a new origin',()=>{
  const m=fs.readFileSync(path.join(__dirname,'main.js'),'utf8');
  assert.match(m,/show: false/);
  assert.match(m,/once\('ready-to-show'/);
  assert.match(m,/if \(tepside\) return;/);
- assert.match(m,/ipcMain\.handle\('orkestra:wake-consume',[\s\S]{0,120}panelIpcYetkiliMi/);
- assert.match(m,/bekleyenUyandirma = 0/);
-});
-
-test('late stdout after exit wakes, device loss retries and explicit exit cancels retries', t => {
-  t.mock.timers.enable({apis:['setTimeout']});
-  const procs=[], states=[];
-  let wakes=0;
-  const listener=dinleyiciOlustur({kok:__dirname,uyandi:()=>wakes++,durum:s=>states.push(s),spawnFn:()=>{
-    const p=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stdin:new PassThrough(),kill(){}});
-    procs.push(p);return p;
-  }});
-  listener.baslat();
-  procs[0].emit('exit',0);
-  procs[0].stdout.write('{"state":"wake"}\n');
-  procs[0].emit('close',0);
-  assert.equal(wakes,1);
-  listener.baslat();
-  procs[1].emit('close',1);
-  assert.equal(states.at(-1),'retrying');
-  t.mock.timers.tick(2000);
-  assert.equal(procs.length,3);
-  procs[2].emit('close',1);
-  listener.durdur();
-  t.mock.timers.tick(60000);
-  assert.equal(procs.length,3);
+ assert.match(m,/const uyandirmaGoster = [^\n]*\n\s*if \(panelIpcYetkiliMi/);
+ assert.match(m,/const uyandirmaDurumuYaz = [^\n]*\n\s*if \(!panelIpcYetkiliMi/);
 });
 
 test('Nova arka plan dinleme ayarla({arka:true}) ve oturum açılışı Nova ile çakışmadan çalışır', () => {
@@ -183,22 +129,4 @@ test('Nova arka plan dinleme ayarla({arka:true}) ve oturum açılışı Nova ile
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test('dinleyiciOlustur varsayılan ve Nova için --wake-word nova ile işçiyi başlatır', () => {
-  const cagrilanArglar = [];
-  const spawnFn = (_cmd, args) => {
-    cagrilanArglar.push(args);
-    return Object.assign(new EventEmitter(), { stdout: new PassThrough(), stdin: new PassThrough(), kill() {} });
-  };
-  const novaDinle = dinleyiciOlustur({ kok: __dirname, uyandirmaSozu: 'nova', uyandi: () => {}, durum: () => {}, spawnFn });
-  const varsayilanDinle = dinleyiciOlustur({ kok: __dirname, uyandi: () => {}, durum: () => {}, spawnFn });
-  novaDinle.baslat();
-  varsayilanDinle.baslat();
-  novaDinle.durdur();
-  varsayilanDinle.durdur();
-
-  assert.equal(cagrilanArglar.length, 2);
-  assert.deepEqual(cagrilanArglar[0].slice(-2), ['--wake-word', 'nova']);
-  assert.deepEqual(cagrilanArglar[1].slice(-2), ['--wake-word', 'nova']);
 });

@@ -18,7 +18,7 @@ import { BostaIzleyici } from './bosta.ts';
 import { bashYolu, loadConfig, ROOT, VERI_KOKU, windowsAracYolu } from './config.ts';
 import { Merkez, merkezApi } from './merkez.ts';
 import { projeYoluDogrula, mevcutKlasorMu, projeKlasoruAc } from './proje.ts';
-import { DikteServisi } from './dikte.ts';
+import { DikteServisi, sesIziUygunMu } from './dikte.ts';
 import { DurumMerkezi } from './durum.ts';
 import { DefterKaynagi } from './kaynaklar/defter.ts';
 import { projeDosyalariAra } from './kaynaklar/dosyalar.ts';
@@ -318,6 +318,7 @@ apiKaydet(app, {
     return yol;
   },
   dikteIsit: () => dikte.isit(),
+  sesIzni: (ses) => sesIziUygunMu(DATA_DIR, ses),
   dikteEt: (ses, contentType, komut, dil) => dikte.cevir(ses, contentType, komut, dil),
   aliceOturumAc: (secenek) => alice.oturumAc(secenek),
   aliceOnaylari,

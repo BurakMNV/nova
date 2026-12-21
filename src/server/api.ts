@@ -227,6 +227,8 @@ export interface ApiBagimlilik {
   projeOlustur?: (ad: string) => string;
   projeEklendi?: (yol: string) => void;
   dikteIsit?: () => void;
+  /** Tepside dinlerken: ses izi koruması açıksa konuşan kayıtlı mı? */
+  sesIzni?: (ses: Buffer) => Promise<boolean>;
   dikteEt?: (ses: Buffer, contentType?: string, komut?: 'alice' | 'nova', dil?: 'tr' | 'en') => Promise<{ metin: string; sure: number }>;
   aliceOturumAc?: (secenek?: { asistanAdi?: 'Nova'; dil?: 'tr' | 'en' }) => Promise<AliceOturumYanit>;
   aliceOnaylari?: AliceOnayMerkezi;
@@ -1601,7 +1603,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     return { ok: true };
   });
 
-  app.post<{ Querystring: { komut?: unknown; dil?: unknown } }>('/api/dikte', { bodyLimit: DIKTE_LIMIT_BAYT }, async (req, reply) => {
+  app.post<{ Querystring: { komut?: unknown; dil?: unknown; arka?: unknown } }>('/api/dikte', { bodyLimit: DIKTE_LIMIT_BAYT }, async (req, reply) => {
     if (!bag.dikteEt) {
       return reply.code(500).send({ hata: 'dikte servisi kullanılamıyor' });
     }
@@ -1615,7 +1617,8 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         : undefined;
       const komut = req.query.komut === 'alice' || req.query.komut === 'nova' ? req.query.komut : undefined;
       const baslangic = Date.now();
-      const sonuc = await bag.dikteEt(ses, contentType, komut, req.query.dil === 'en' ? 'en' : 'tr');
+      let sonuc = await bag.dikteEt(ses, contentType, komut, req.query.dil === 'en' ? 'en' : 'tr');
+      if (req.query.arka === '1' && sonuc.metin && bag.sesIzni && !(await bag.sesIzni(ses))) sonuc = { ...sonuc, metin: '' };
       // Uyandırma tanısı: yalnız yerelde, son 50 kayıt, metin 80 karakterle sınırlı.
       if (komut) uyandirmaGunluguYaz({ t: new Date().toISOString(), komut, ms: Date.now() - baslangic, bayt: ses.length, metin: String((sonuc as { metin?: unknown })?.metin ?? '').slice(0, 80) });
       return sonuc;

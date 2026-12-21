@@ -11,7 +11,6 @@ const {
   komutDogrula,
   loginOgeleriOlustur,
   uyandirmaAyariniUygulaYordami,
-  dinleyiciOlustur,
 } = require('./uyandirma.js');
 const {
   HEDEF_KOKEN,
@@ -67,56 +66,54 @@ const BEKLE_MODU = process.argv.includes('--uyandirma-bekle');
 const kardesAcikMi = () => kardesSurecCanliMi(kimlik.kardesPidDosyasi, {
   beklenenOrchestra: !kimlik.orchestra,
 });
-let uyandirmaDosyasi, tepsi, dinleyici, tepside = false, bekleyenUyandirma = 0;
+let uyandirmaDosyasi, tepsi, tepside = false;
 let uyandirmaTercihi = { arka: false, oturum: false };
 let uyandirmaDurumu = 'off';
 const tepsiMetni = {
   off: t('Dinleme kapalı · Açmak için çift tıkla', 'Listening off · Double-click to open'),
-  warming: t('Yerel model hazırlanıyor', 'Preparing the local model'),
   listening: t(`Hey ${kimlik.ad} bekleniyor`, `Waiting for Hey ${kimlik.ad}`),
   retrying: t('Mikrofon bekleniyor · yeniden denenecek', 'Waiting for the microphone · will retry'),
   'capture-unavailable': t('Mikrofon açılamadı', 'Could not open the microphone'),
-  'dependency-missing': t('Mikrofon bileşeni eksik', 'Microphone component missing'),
-  'model-missing': t('Yerel model eksik', 'Local model missing'),
-  'speaker-rejected': t('Ses eşleşmedi · Hey Nova bekleniyor', 'Voice did not match · Waiting for Hey Nova'),
-  wake: t(`${kimlik.ad} açılıyor`, `Opening ${kimlik.ad}`),
 };
 function tepsiGuncelle() {
   if (!tepsi) return;
-  try { tepsi.setToolTip(tepsiIpucu({ orchestra: kimlik.orchestra, uyandirmaDurumu, tepsiMetni })); } catch {}
+  try {
+    tepsi.setToolTip(tepsiIpucu({ orchestra: kimlik.orchestra, uyandirmaDurumu, tepsiMetni }));
+    tepsi.setContextMenu(Menu.buildFromTemplate(tepsiSablonu({
+      orchestra: kimlik.orchestra,
+      uyandirmaAcik: uyandirmaTercihi.arka && uyandirmaDurumu !== 'off',
+      ortak: Boolean(sunucu?.ortakMi?.()),
+      ac: () => tepsidenAc(),
+      yenidenDene: () => sayfayaTepsideBildir(true),
+      cik: () => void kapanisAkisi(),
+    })));
+  } catch {}
 }
-function tepsidenAc(sesli = false) {
+function sayfayaTepsideBildir(gizli) {
+  if (anaPencere && !anaPencere.isDestroyed()) anaPencere.webContents.send('orkestra:tepside', gizli);
+}
+function tepsidenAc() {
   if (kapanisSuruyor || kapanisBitti) return;
   tepside = false;
-  dinleyici?.durdur();
   if (tepsi) { tepsi.destroy(); tepsi = undefined; }
-  if (sesli) bekleyenUyandirma = Date.now();
-  uyandirmaDurumu = 'off';
   if (!anaPencere || anaPencere.isDestroyed()) { pencereOlustur(); return; }
   if (anaPencere.isMinimized()) anaPencere.restore();
   anaPencere.show();
   anaPencere.focus();
+  sayfayaTepsideBildir(false);
 }
-function tepsiyeAl(dinlemeyiBaslat = true) {
+function tepsiyeAl() {
   if (process.platform !== 'win32' || DUMAN_MODU || kapanisSuruyor || kapanisBitti) return false;
   try {
     tepsi = tepsi || new Tray(NOVA_IKON_YOL);
     tepsi.removeAllListeners('double-click');
     tepsi.on('double-click', () => tepsidenAc());
-    tepsi.setContextMenu(Menu.buildFromTemplate(tepsiSablonu({
-      orchestra: kimlik.orchestra,
-      uyandirmaAcik: uyandirmaTercihi.arka,
-      ortak: Boolean(sunucu?.ortakMi?.()),
-      ac: () => tepsidenAc(),
-      yenidenDene: () => { dinleyici?.durdur(); dinleyici?.baslat(); },
-      cik: () => void kapanisAkisi(),
-    })));
     tepside = true;
+    if (!uyandirmaTercihi.arka) uyandirmaDurumu = 'off';
     tepsiGuncelle();
-    if (dinlemeyiBaslat && uyandirmaTercihi.arka) dinleyici?.baslat();
+    sayfayaTepsideBildir(true);
     return true;
   } catch {
-    dinleyici?.durdur();
     if (tepsi) { tepsi.destroy(); tepsi = undefined; }
     tepside = false;
     return false;
@@ -129,9 +126,8 @@ function paneliTepsiyeAl(pencere) {
     const metric = pid ? app.getAppMetrics?.().find((m) => m.pid === pid) : null;
     bellekKb = metric?.memory?.workingSetSize || 0;
   } catch {}
-  return pencereyiTepsiyeGonder(pencere, () => tepsiyeAl(false), () => {
-    if (uyandirmaTercihi.arka) dinleyici?.baslat();
-  }, { bellekKb });
+  // "Hey Nova"yı gizli sayfa bekler; dinleme açıkken pencere bellek için de olsa yok edilmez.
+  return pencereyiTepsiyeGonder(pencere, tepsiyeAl, { bellekKb: uyandirmaTercihi.arka ? 0 : bellekKb });
 }
 function uyandirmaLoginAyarla(acik) {
   app.setLoginItemSettings(loginOgeleriOlustur({
@@ -283,13 +279,11 @@ async function kapanisAkisi() {
       return;
     }
     yoklamayiDurdur();
-    dinleyici?.durdur();
     if (tepsi) { tepsi.destroy(); tepsi = undefined; }
     pidTemizle(kimlik.pidDosyasi, process.pid);
     kapanisBitti = true;
     app.exit(0);
   } catch {
-    dinleyici?.durdur();
     if (sunucu) sunucu.acilTemizleSenkron();
     pidTemizle(kimlik.pidDosyasi, process.pid);
     kapanisBitti = true;
@@ -491,6 +485,8 @@ function pencereOlustur() {
     useContentSize: true,
     // Windows ilk yerleşim ve ilk kompozit hazır olmadan pencereyi göstermesin.
     show: false,
+    // Doğrudan tepside açılırken sayfa gizli olduğunu bilsin; yoksa görünmeyen animasyonları çizer.
+    paintWhenInitiallyHidden: !tepside,
     backgroundColor: '#040c1d',
     autoHideMenuBar: true,
     icon: pencereIkonu(),
@@ -515,28 +511,31 @@ function pencereOlustur() {
   });
   ipcMain.handle('orkestra:wake-prefs', (event, ayar) => {
     if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
-    if (ayar === null) return { ...uyandirmaTercihi, durum: uyandirmaDurumu };
+    if (ayar === null) return { ...uyandirmaTercihi, durum: uyandirmaDurumu, tepside };
     return uyandirmaAyariniUygula(ayar);
   });
   ipcMain.handle('orkestra:tray-close', (event) => {
     if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
     // Let the IPC reply reach the renderer before its window is destroyed.
-    if (!tepsiyeAl(false)) return false;
-    setImmediate(() => pencereyiTepsiyeGonder(pencere, () => tepside && !kapanisSuruyor, () => {
-      if (uyandirmaTercihi.arka) dinleyici?.baslat();
-    }));
+    if (!tepsiyeAl()) return false;
+    setImmediate(() => pencereyiTepsiyeGonder(pencere, () => tepside && !kapanisSuruyor));
     return true;
   });
-  ipcMain.handle('orkestra:wake-consume', (event) => {
-    if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
-    const an = bekleyenUyandirma;
-    bekleyenUyandirma = 0;
-    return Boolean(an && Date.now() - an < YOKLAMA_SURE_MS + 1000);
-  });
+  const uyandirmaGoster = (event) => {
+    if (panelIpcYetkiliMi(event, pencere) && (tepside || pencere.isMinimized())) tepsidenAc();
+  };
+  const uyandirmaDurumuYaz = (event, durum) => {
+    if (!panelIpcYetkiliMi(event, pencere) || !Object.hasOwn(tepsiMetni, durum)) return;
+    uyandirmaDurumu = durum;
+    tepsiGuncelle();
+  };
+  ipcMain.on('orkestra:wake-show', uyandirmaGoster);
+  ipcMain.on('orkestra:wake-state', uyandirmaDurumuYaz);
   pencere.once('closed', () => {
     ipcMain.removeHandler('orkestra:display');
     ipcMain.removeHandler('orkestra:wake-prefs');
-    ipcMain.removeHandler('orkestra:wake-consume');
+    ipcMain.off('orkestra:wake-show', uyandirmaGoster);
+    ipcMain.off('orkestra:wake-state', uyandirmaDurumuYaz);
     ipcMain.removeHandler('orkestra:tray-close');
   });
   if (!DUMAN_MODU) pencere.once('ready-to-show', () => {
@@ -651,14 +650,12 @@ if (kilitAlindi) {
   });
 
   app.on('will-quit', () => {
-    dinleyici?.durdur();
     yoklamayiDurdur();
     if (sunucu) sunucu.acilTemizleSenkron();
     if (!DUMAN_MODU) pidTemizle(kimlik.pidDosyasi, process.pid);
   });
 
   process.on('exit', () => {
-    dinleyici?.durdur();
     if (sunucu) sunucu.acilTemizleSenkron();
     if (!DUMAN_MODU) pidTemizle(kimlik.pidDosyasi, process.pid);
   });
@@ -679,24 +676,8 @@ if (kilitAlindi) {
       : process.platform === 'win32' && !BEKLE_MODU
         ? ilkWindowsTercihiniKur(uyandirmaDosyasi, uyandirmaLoginAyarla)
         : tercihOku(uyandirmaDosyasi);
-    const tepsiAdEk = 'Nova’yı';
-    if (!DUMAN_MODU) dinleyici = dinleyiciOlustur({
-      kok: KOK,
-      uyandirmaSozu: kimlik.uyandirmaSozu,
-      uyandi: () => { if (tepside) tepsidenAc(true); },
-      durum: (s) => {
-        uyandirmaDurumu = s;
-        tepsiGuncelle();
-        if (tepsi && ['model-missing','dependency-missing'].includes(s)) {
-          tepsi.displayBalloon({
-            title: t(`Hey ${kimlik.ad} beklemeye alınamadı`, `Could not start Hey ${kimlik.ad}`),
-            content: t(`${tepsiMetni[s]}. ${tepsiAdEk} tepsiden açabilirsin.`, `${tepsiMetni[s]}. You can open Nova from the tray.`),
-          });
-        }
-      },
-    });
     if (BEKLE_MODU && !DUMAN_MODU) {
-      if (uyandirmaTercihi.arka && uyandirmaTercihi.oturum && tepsiyeAl()) return;
+      if (uyandirmaTercihi.arka && uyandirmaTercihi.oturum && tepsiyeAl()) { pencereOlustur(); return; }
       kapanisBitti = true;
       app.exit(0);
       return;

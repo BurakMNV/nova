@@ -51,7 +51,10 @@ Node.js içinde gelir, kurulum bitince Nova kendiliğinden açılır.
   kurulum dosyasında yer almaz.
 - Ayarların ve verilerin `%APPDATA%\Nova` klasöründe durur; güncellemede ve kaldırmada silinmez. Güncellemek için yeni
   kurulum dosyasını çalıştır.
-- Yerel dikte ve arka planda "Hey Nova" için yine Python 3 gerekir. Ses eşleştirme kaynaktan kurulum ister.
+- Ses için Python da ekran kartı da gerekmez. İlk açılışta motor ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT) ve "Hey Nova"
+  modeli iner, yaklaşık 70 MB; ilk diktede dikte modeli iner, yaklaşık 190 MB. Ses bilgisayarında yazıya çevrilir.
+  Nova isterse [Microsoft Visual C++ bileşenini](https://aka.ms/vs/17/release/vc_redist.x64.exe) kur.
+- Pencere kapalıyken "Hey Nova", **Ayarlar → Hey Nova** bölümünden açana kadar kapalıdır. İsteğe bağlı ses eşleştirme kaynaktan kurulum ve Python 3 ister.
 
 ### Kaynaktan kurulum
 
@@ -61,7 +64,6 @@ Node.js içinde gelir, kurulum bitince Nova kendiliğinden açılır.
 | --- | --- | --- |
 | Node.js 24 ya da üstü | Nova'yı çalıştırır | <https://nodejs.org> (LTS kurulumu) |
 | Git | Nova'yı indirir | <https://git-scm.com/downloads> |
-| Python 3 (isteğe bağlı) | Yalnız yerel dikte ve uyandırma sözü için | <https://www.python.org/downloads> |
 
 **2. Nova'yı kur.** Başlat'a bas, `PowerShell` yaz, Enter'a bas ve şunu yapıştır:
 
@@ -144,6 +146,9 @@ Nova bilgisayarında işlem yapabildiği için önce sormak üzere kuruldu:
 | `projeGruplari` | `[]` | Özel proje grupları. Boşsa Son kullanılanlar ve Tüm projeler görünür. `id`, `ad` ve isteğe bağlı `kapali`, `oncelik`, `adIcerir`, `adlar`, `yolAlti` alanları kullanılır. |
 | `asistan` | `{"ad":"Nova","kurum":"","ton":"kısa, kendinden emin ve sıcak","ses":"Aoede","izinliYollar":"kullanıcının ev klasörü","ekKurallar":""}` | Ayarlar → Asistan bölümündeki ses, ton ve talimatlar. İzinli yollar alanı erişimi tarif eder. Ek klasörlere erişimi `allowedRoots` ile ver. |
 
+Daha doğru ama daha yavaş dikte: ortam değişkeni olarak `ORKESTRA_DIKTE_MODEL=large-v3-turbo-q5_0` ver (bir kez 574 MB iner).
+Windows dışında whisper.cpp'yi kendin kur; `whisper-server` `PATH` üzerinde olmalı.
+
 Bilgisayar eylem kataloğu `src/server/bilgisayar-katalog.ts` içinde.
 
 ## Geliştirme
@@ -161,8 +166,8 @@ Bkz. [CONTRIBUTING.md](CONTRIBUTING.md). Güvenlik bildirimleri: [SECURITY.md](S
 
 ### Arka plan uyandırmada isteğe bağlı yerel ses eşlemesi
 
-Kayıt sırasında mikrofonu serbest bırakmak için Nova'yı kapat. Uyandırma işçisinin kullandığı
-Python ortamında, yerel uyandırma bağımlılıklarını hazırladıktan sonra şu komutları çalıştır:
+Kayıt sırasında mikrofonu serbest bırakmak için Nova'yı kapat. Python 3 isteyen
+tek ses özelliği budur. Şu komutları çalıştır:
 
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts/alice-ses-kur.ps1

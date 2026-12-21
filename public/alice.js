@@ -101,6 +101,26 @@ function anahtarKotaHatasi({ status, code, message, reason } = {}) {
       .test([status, message, reason].join(' '));
 }
 
+/** 16 kHz mono PCM16 parçalarını yerel dikte servisinin okuduğu WAV'a sarar. */
+export function wavYap(parcalar) {
+  const boyut = parcalar.reduce((toplam, parca) => toplam + parca.byteLength, 0);
+  const baslik = new DataView(new ArrayBuffer(44));
+  baslik.setUint32(0, 0x52494646); // RIFF
+  baslik.setUint32(4, 36 + boyut, true);
+  baslik.setUint32(8, 0x57415645); // WAVE
+  baslik.setUint32(12, 0x666d7420); // fmt
+  baslik.setUint32(16, 16, true);
+  baslik.setUint16(20, 1, true);
+  baslik.setUint16(22, 1, true);
+  baslik.setUint32(24, SES_HIZI, true);
+  baslik.setUint32(28, SES_HIZI * 2, true);
+  baslik.setUint16(32, 2, true);
+  baslik.setUint16(34, 16, true);
+  baslik.setUint32(36, 0x64617461); // data
+  baslik.setUint32(40, boyut, true);
+  return new Blob([baslik, ...parcalar], { type: 'audio/wav' });
+}
+
 export function sozuNormallestir(soz) {
   return String(soz).replace(/[İI]/gu, 'i').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
     .replace(/\p{P}/gu, ' ').replace(/\s+/gu, ' ').trim();
@@ -905,6 +925,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   let sonTanimaHatasi, tanimaSaglikZamani;
   let sonUyandirma = -Infinity;
   let yerelYeniden = 0;
+  let tepside = false;
   const masaustuUyandirma = window.orkestraUyandirma;
   let sonAliceDurum = { etkin: false, durum: 'uyku' };
   const sonGenlik = { alice: 0, operator: 0 };
@@ -1441,31 +1462,12 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     void baslat(true);
   }
 
-  // 16 kHz mono PCM16, mevcut yerel dikte servisine uygun WAV başlığı.
-  function uyandirmaSesi(kareler) {
-    const boyut = kareler.length * 640;
-    const baslik = new DataView(new ArrayBuffer(44));
-    baslik.setUint32(0, 0x52494646); // RIFF
-    baslik.setUint32(4, 36 + boyut, true);
-    baslik.setUint32(8, 0x57415645); // WAVE
-    baslik.setUint32(12, 0x666d7420); // fmt
-    baslik.setUint32(16, 16, true);
-    baslik.setUint16(20, 1, true);
-    baslik.setUint16(22, 1, true);
-    baslik.setUint32(24, SES_HIZI, true);
-    baslik.setUint32(28, SES_HIZI * 2, true);
-    baslik.setUint16(32, 2, true);
-    baslik.setUint16(34, 16, true);
-    baslik.setUint32(36, 0x64617461); // data
-    baslik.setUint32(40, boyut, true);
-    return new Blob([baslik, ...kareler], { type: 'audio/wav' });
-  }
-
   function tanimaEngeliniGoster(metin) {
     tanimaEngelli = true;
     uyandirmayiDurdur();
     uyandirmayiYaz();
     durumuYaz(metin);
+    masaustuUyandirma?.durum('capture-unavailable');
   }
 
   // Tek mikrofon, iki kullanım. Uykuda uyandırma ve kapatma, görüşmede yalnız
@@ -1478,12 +1480,15 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       mesgul = true;
       try {
 
-        const { metin } = await istek(globalThis.novaDil?.kod === 'en' ? '/api/dikte?komut=nova&dil=en' : '/api/dikte?komut=nova', dosya, { signal });
+        const { metin } = await istek('/api/dikte?komut=nova' + (globalThis.novaDil?.kod === 'en' ? '&dil=en' : '') + (tepside ? '&arka=1' : ''), dosya, { signal });
         if (signal.aborted) return;
         yerelYeniden = 0;
         if (kapanacak(metin, bitis)) tamamenKapat();
         else if (!uykuda && sozKesmeSozuMu(metin)) onKes?.();
-        else if (uykuda && uyandirmaSozuMu(metin) && !uyandirmadaYerelKomut(metin)) uyandir();
+        else if (uykuda && uyandirmaSozuMu(metin)) {
+          masaustuUyandirma?.goster();
+          if (!uyandirmadaYerelKomut(metin)) uyandir();
+        }
       } catch {
         if (!signal.aborted && uykuda) {
           if (++yerelYeniden > 3) tanimaEngeliniGoster('Yerel uyandırma çalışmadı — Konuş düğmesine bas');
@@ -1514,9 +1519,12 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       }
       else sessiz++;
       if (sessiz < 20 && kareler.length < 150) return;
-      const dosya = sesli >= 7 && uyandirmaSesi(kareler);
-      kareler = [];
-      sesli = sessiz = 0;
+      const dosya = sesli >= 7 && wavYap(kareler);
+      // Kesintisiz seste (müzik, oyun) 3 sn sınırı sözü ortadan bölebilir; son saniye sonraki parçaya da girer.
+      const surer = sessiz < 20;
+      kareler = surer ? kareler.slice(-50) : [];
+      sesli = surer ? 7 : 0;
+      sessiz = 0;
       if (!dosya) return;
       const parca = { dosya, bitis: performance.now() };
       if (mesgul) bekleyen = parca;
@@ -1543,9 +1551,22 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       kayit.kaynak.connect(kayit.dugum);
       const dinle = yerelKomutDinleyici(signal, true);
       kayit.dugum.port.onmessage = ({ data }) => dinle(data);
+      tanimaHataSayisi = 0;
+      masaustuUyandirma?.durum('listening');
+      // Kulaklık çıkarılınca iz susar ama hata vermez; yeni aygıtla baştan dinle.
+      akis.getAudioTracks()[0].onended = () => { if (!signal.aborted) yerelYenidenDinle(); };
     } catch (hata) {
-      if (!signal.aborted) tanimaEngeliniGoster(hata?.name === 'NotAllowedError' ? MIKROFON_IZNI : UYKU_TANIMASIZ);
+      if (signal.aborted) return;
+      if (hata?.name === 'NotAllowedError') tanimaEngeliniGoster(MIKROFON_IZNI);
+      else if (++tanimaHataSayisi > 5) tanimaEngeliniGoster(UYKU_TANIMASIZ);
+      else yerelYenidenDinle();
     }
+  }
+
+  function yerelYenidenDinle() {
+    uyandirmayiDurdur();
+    masaustuUyandirma?.durum('retrying');
+    tanimaZamani = setTimeout(() => { tanimaZamani = undefined; uyandirmayiBaslat(); }, tanimaYenidenBekleme('audio-capture'));
   }
 
   function uyandirmayiBaslat() {
@@ -1711,7 +1732,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
 
   function tamamenKapat() {
     uyandirmaAcik = false;
-    void masaustuUyandirma?.ayarla({ arka:false }).then(masaustuAyarlarYaz).catch(() => {});
+    masaustuUyandirma?.durum('off');
     try { sessionStorage.setItem('orkestra-alice-uyandirma', 'kapali'); } catch { /* İsteğe bağlı. */ }
     uyandirmayiDurdur();
     uyandirmayiYaz();
@@ -2797,6 +2818,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       uyandirmayiBaslat();
     } else {
       uyandirmayiDurdur();
+      masaustuUyandirma?.durum('off');
       if (!oturum && !baglanmaZamani) durumuYaz(KAPANDI);
     }
   });
@@ -2845,6 +2867,21 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   durumuYaz(!demo && !uyandirmaAcik ? KAPANDI : uykuMetni());
   window.addEventListener('pageshow', () => { sayfaEtkin = true; uyandirmayiBaslat(); });
   window.addEventListener('pagehide', () => { sayfaEtkin = false; uyandirmayiDurdur(); kapat(); });
+  /** Tepsideyken sayfa gizli yaşar ve "Hey Nova"yı o bekler; arka plan izni yoksa mikrofon bırakılır. */
+  async function tepsiDegisti(gizli) {
+    tepside = gizli;
+    if (gizli) {
+      sayfaEtkin = false;
+      if (oturum) kapat();
+      uyandirmayiDurdur();
+      const ayar = await masaustuUyandirma.oku().catch(() => null);
+      if (!tepside || !ayar?.arka) return;
+      tanimaEngelli = false;
+      yerelYeniden = tanimaHataSayisi = 0;
+    }
+    sayfaEtkin = true;
+    uyandirmayiBaslat();
+  }
   function masaustuAyarlarYaz(ayar) {
     const grup = $('uyandirma-masaustu');
     if (!grup || !ayar) return;
@@ -2883,19 +2920,16 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
         } finally { if (alan === 'arka') kontrol.disabled = false; }
       });
     }
-    void masaustuUyandirma.oku().then(masaustuAyarlarYaz).catch(() => {});
+    void masaustuUyandirma.oku().then((ayar) => {
+      masaustuAyarlarYaz(ayar);
+      if (ayar.tepside) void tepsiDegisti(true); // Windows açılışında sayfa doğrudan tepside yüklenir.
+    }).catch(() => {});
   }
   if (!demo) sesAl();
   if (masaustuUyandirma && !demo) {
-    void masaustuUyandirma.uyanmaAl().then(ac => {
-      if (ac) {
-        // This was triggered by the explicitly enabled local tray mic. It is a single event.
-        sonUyandirma = performance.now();
-        return baslat(true);
-      }
-      uyandirmayiBaslat();
-    }).catch(uyandirmayiBaslat);
-  } else uyandirmayiBaslat();
+    masaustuUyandirma.tepsideDinle(tepsiDegisti);
+  }
+  uyandirmayiBaslat();
 
   function demoKancasiniKur() {
     window.__aliceDemoDurum = (yeniDurum) => {

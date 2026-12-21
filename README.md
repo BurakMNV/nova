@@ -50,7 +50,10 @@ Node.js is included, and Nova opens by itself when the install ends.
 - The first launch downloads the Claude connection (Anthropic's Agent SDK, about 175 MB) from npm. It has its own license,
   so it is not part of the installer.
 - Your settings and data live in `%APPDATA%\Nova` and survive updates and uninstalls. To update, run the newer installer.
-- Local dictation and the background "Hey Nova" still need Python 3; see below. Voice matching needs the source install.
+- Voice needs no Python and no graphics card. The first launch downloads the engine ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT)
+  and the "Hey Nova" model, about 70 MB; your first dictation downloads its own model, about 190 MB. Audio is transcribed on your computer.
+  If Nova asks for it, install the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- "Hey Nova" with the window closed is off until you turn it on in **Settings → Hey Nova**. Optional voice matching needs the source install and Python 3.
 
 ### Install from source
 
@@ -60,7 +63,6 @@ Node.js is included, and Nova opens by itself when the install ends.
 | --- | --- | --- |
 | Node.js 24 or newer | Runs Nova | <https://nodejs.org> (LTS installer) |
 | Git | Downloads Nova | <https://git-scm.com/downloads> |
-| Python 3 (optional) | Only for local dictation and the wake word | <https://www.python.org/downloads> |
 
 **2. Install Nova.** Press Start, type `PowerShell`, press Enter, then paste:
 
@@ -144,6 +146,9 @@ Copy `config.example.json` to `config.json` and change what you need. `~` means 
 | `projeGruplari` | `[]` | Custom project groups. Empty shows Recent and All projects. Groups use `id`, `ad` and optional `kapali`, `oncelik`, `adIcerir`, `adlar` and `yolAlti` rules. |
 | `asistan` | `{"ad":"Nova","kurum":"","ton":"kısa, kendinden emin ve sıcak","ses":"Aoede","izinliYollar":"kullanıcının ev klasörü","ekKurallar":""}` | Voice, tone and instructions in Settings → Assistant. The allowed-paths label describes access. Use `allowedRoots` to grant access to additional folders. |
 
+More accurate but slower dictation: set `ORKESTRA_DIKTE_MODEL=large-v3-turbo-q5_0` in your environment (one-time 574 MB download).
+Outside Windows, install whisper.cpp yourself so that `whisper-server` is on `PATH`.
+
 The computer action catalogue is in `src/server/bilgisayar-katalog.ts`.
 
 ## Development
@@ -162,8 +167,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY
 ### Optional local voice matching for background wake
 
 Nova can optionally match the speaker before a background "Hey Nova" wake opens the
-window. Quit Nova while enrolling (to free the microphone). In the same Python environment
-used by the background wake worker, first install its wake dependencies, then run:
+window. Quit Nova while enrolling (to free the microphone). This is the only voice
+feature that needs Python 3. Run:
 
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File scripts/alice-ses-kur.ps1

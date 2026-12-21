@@ -235,12 +235,13 @@ function globalleriGeriAl() {
 
 function sahteTarayiciKur(secenek?: {
   tanimasiz?: boolean;
-  dikte?: (ses: Blob) => Promise<{ metin: string }>;
+  dikte?: (ses: Blob, yol?: string) => Promise<{ metin: string }>;
   otomatikCalis?: boolean;
   panelDurumu?: () => unknown;
   kartGoster?: (kart: unknown) => boolean;
   ilerlemeGoster?: (hedef: unknown, metin: string) => void;
   baskanaIlet?: () => Promise<unknown>;
+  masaustu?: unknown;
 }) {
   SahteTanima.son = undefined;
   SahteAudioContext.ornekler = [];
@@ -257,6 +258,7 @@ function sahteTarayiciKur(secenek?: {
     AudioContext: OzelAudioContext,
     webkitSpeechRecognition: secenek?.tanimasiz ? undefined : SahteTanima,
     AudioWorkletNode: secenek?.dikte && SahteWorkletNode,
+    orkestraUyandirma: secenek?.masaustu,
   });
   const doc = Object.assign(new SahteHedef(), {
     visibilityState: 'visible',
@@ -311,7 +313,7 @@ function sahteTarayiciKur(secenek?: {
     demo: false,
     istek: async (yol: string, ses: Blob) => {
       if (yol === '/api/dikte/isit') return { ok: true };
-      if (yol === '/api/dikte?komut=nova') return secenek?.dikte?.(ses);
+      if (yol.startsWith('/api/dikte?komut=nova')) return secenek?.dikte?.(ses, yol);
       istekSayisi.adet++;
       return {
         belirtec: 'auth_tokens/test-belirtec',
@@ -468,6 +470,57 @@ describe('Nova canlı oturum bağlamı', () => {
     gelen({toolCall:{functionCalls:[{id:'örnek',name:'baskana_ilet',args:{talimat:'Instagram son videoya reklam çık',ham:'Reklam',yeniIs:true}}]}});
     await vi.advanceTimersByTimeAsync(5);
     expect(baskanaIlet).toHaveBeenCalledOnce();
+  });
+
+  function tepsiKur(arka: boolean) {
+    let tepsi!: (gizli: boolean) => Promise<void>;
+    const masaustu = {
+      oku: vi.fn(async () => ({ arka, oturum: false, durum: 'off', tepside: false })),
+      ayarla: vi.fn(async () => ({ arka: false, oturum: false })),
+      goster: vi.fn(), durum: vi.fn(),
+      tepsideDinle: (isle: typeof tepsi) => { tepsi = isle; },
+    };
+    const dikte = vi.fn(async (_ses: Blob, _yol?: string) => ({ metin: 'Hey Nova.' }));
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const t = sahteTarayiciKur({ dikte, masaustu, tanimasiz: true });
+    const konus = () => cumle((rms) => SahteWorkletNode.ornekler.at(-1)!.port.onmessage?.({ data: { veri: new ArrayBuffer(640), rms } }));
+    return { ...t, masaustu, dikte, konus, tepsi: (gizli: boolean) => tepsi(gizli) };
+  }
+
+  it('tepside "Hey Nova" pencereyi öne getirir ve konuşmayı başlatır', async () => {
+    const { masaustu, dikte, konus, tepsi, istekSayisi } = tepsiKur(true);
+    await vi.advanceTimersByTimeAsync(0);
+    await tepsi(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(masaustu.durum).toHaveBeenLastCalledWith('listening');
+    const once = istekSayisi.adet;
+    konus();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dikte.mock.calls.at(-1)?.[1]).toBe('/api/dikte?komut=nova&arka=1');
+    expect(masaustu.goster).toHaveBeenCalledOnce();
+    expect(istekSayisi.adet).toBe(once + 1);
+  });
+
+  it('arka plan izni yoksa tepside mikrofon bırakılır, pencere açılınca dinleme döner', async () => {
+    const { izDurduruldu, tepsi } = tepsiKur(false);
+    await vi.advanceTimersByTimeAsync(0);
+    const acik = SahteWorkletNode.ornekler.length;
+    await tepsi(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(izDurduruldu).toHaveLength(1);
+    expect(SahteWorkletNode.ornekler).toHaveLength(acik);
+    await tepsi(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(SahteWorkletNode.ornekler).toHaveLength(acik + 1);
+  });
+
+  it('kesintisiz seste 3 sn sınırı sözü bölmez: son saniye sonraki parçaya da girer', async () => {
+    const { dikte } = tepsiKur(true);
+    dikte.mockResolvedValue({ metin: '' });
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 250; i++) SahteWorkletNode.ornekler.at(-1)!.port.onmessage?.({ data: { veri: new ArrayBuffer(640), rms: .09 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dikte.mock.calls.map(([ses]) => ses.size)).toEqual([150 * 640 + 44, 150 * 640 + 44]);
   });
 
   function cumle(mikrofon: (rms: number) => void) {

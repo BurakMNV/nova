@@ -1,19 +1,29 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { ROOT, VARSAYILAN_BEYIN_PYTHON } from './config.ts';
+import { ROOT } from './config.ts';
 
-// Bazı Windows oturumlarında py, kayıt defterinde kurulu Python'u bulamıyor.
-const yerelPython = path.dirname(VARSAYILAN_BEYIN_PYTHON);
-const VARSAYILAN_PYTHON = process.env.ORKESTRA_PYTHON ??
-  (existsSync(path.join(yerelPython, 'Lib', 'site-packages', 'faster_whisper')) &&
-    existsSync(VARSAYILAN_BEYIN_PYTHON) ? VARSAYILAN_BEYIN_PYTHON : 'py');
-const VARSAYILAN_ISCI = path.join(ROOT, 'scripts', 'dikte_isci.py');
+const VARSAYILAN_ISCI = path.join(ROOT, 'scripts', 'dikte-isci.cjs');
 const VARSAYILAN_ZAMAN_ASIMI_MS = 120_000;
 const VARSAYILAN_BOSTA_KAPAT_MS = 10 * 60_000;
 const ISCI_KAPANMA_SURESI_MS = 2_000;
 const ISCI_KAPANMA_AZAMI_MS = 5_000;
+
+/** İsteğe bağlı ses izi koruması (npm run kimlik -- ses-koruma ac): açıksa doğrulanamayan ses uyandırmaz. */
+export async function sesIziUygunMu(dataDir: string, ses: Buffer, komut = process.env.ORKESTRA_PYTHON || 'python'): Promise<boolean> {
+  try {
+    statSync(path.join(dataDir, 'wake-speaker-required'));
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+  return new Promise((coz) => {
+    const proc = execFile(komut, [path.join(ROOT, 'scripts', 'alice_ses_izi.py'), '--dogrula'],
+      { cwd: ROOT, windowsHide: true, timeout: 15_000 }, (err, cikti) => coz(!err && cikti.trim() === 'match'));
+    proc.stdin?.on('error', () => {});
+    proc.stdin?.end(ses);
+  });
+}
 
 export type DikteKomut = 'alice' | 'nova';
 
@@ -81,7 +91,7 @@ function taskkillArgumanlari(pid: number): string[] {
 }
 
 /**
- * Yerel faster-whisper Python işçisini yönetir:
+ * Yerel whisper.cpp işçisini (scripts/dikte-isci.cjs) yönetir:
  * - İlk istekte tembel başlatır
  * - İstekleri sıraya alır (aynı anda tek iş) ve id ile eşleştirir
  * - İstek başına zaman aşımı ve boşta kalınca bellek için otomatik kapanma uygular
@@ -108,8 +118,8 @@ export class DikteServisi {
 
   constructor(secenekler: DikteSecenekler) {
     this.dikteDir = path.join(secenekler.dataDir, 'dikte');
-    this.komut = secenekler.komut ?? VARSAYILAN_PYTHON;
-    this.argumanlar = secenekler.argumanlar ?? [VARSAYILAN_ISCI];
+    this.komut = secenekler.komut ?? process.execPath;
+    this.argumanlar = secenekler.argumanlar ?? [VARSAYILAN_ISCI, path.join(secenekler.dataDir, 'ses')];
     this.zamanAsimiMs = secenekler.zamanAsimiMs ?? VARSAYILAN_ZAMAN_ASIMI_MS;
     this.bostaKapatMs = secenekler.bostaKapatMs ?? VARSAYILAN_BOSTA_KAPAT_MS;
     this.log = secenekler.log ?? ((satir) => console.warn('[dikte]', satir));
@@ -119,7 +129,7 @@ export class DikteServisi {
     return this.isci !== undefined && yasayanIsciPid(this.isci) !== undefined;
   }
 
-  /** Mikrofona basılınca çağrılır: model yüklemesi (~30-45 sn) konuşma sürerken biter. */
+  /** Mikrofona basılınca çağrılır: model, konuşma sürerken yüklenir. */
   isit(): void {
     if (this.kapali || this.isciKapanisi) return;
     this.isciBaslat();
@@ -177,10 +187,6 @@ export class DikteServisi {
     const proc = spawn(this.komut, this.argumanlar, {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-      env: {
-        ...process.env,
-        PYTHONIOENCODING: 'utf-8',
-      },
     });
 
     this.isci = proc;
@@ -276,7 +282,7 @@ export class DikteServisi {
       this.isciKapanisi = undefined;
       this.sonrakiIsiCalistir();
     });
-    // Python işçisi stdin EOF aldığında komut döngüsünü kapatır.
+    // İşçi stdin EOF aldığında komut döngüsünü kapatır.
     proc.stdin?.end();
   }
 

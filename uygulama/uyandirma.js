@@ -1,6 +1,5 @@
 'use strict';
 const { randomUUID } = require('node:crypto');
-const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -67,65 +66,6 @@ function uyandirmaAyariniUygulaYordami({ istek, mevcut, dosya, loginAyarla, plat
   return { tercih: yeni, yanit: { ...yeni, durum } };
 }
 
-function dinleyiciOlustur({ kok, uyandi, durum, spawnFn=spawn, komut=process.env.ORKESTRA_PYTHON || 'python', uyandirmaSozu='nova' }) {
-  let cocuk=null, tekrar, deneme=0;
-  const durumlar=new Set(['warming','listening','wake','capture-unavailable','model-missing','dependency-missing','speaker-rejected']);
-  const durdur=()=>{
-    clearTimeout(tekrar); tekrar=undefined; deneme=0;
-    const proc=cocuk;cocuk=null;if (!proc) return;
-    try { proc.stdin?.end('q'); } catch {}
-    try { proc.kill(); } catch {}
-  };
-  function yenidenDene() {
-    // Kulaklık değişimi, uyku dönüşü ve geçici aygıt kilidi. Kalıcı kurulum
-    // hatalarında model yüklemeyi tekrar tekrar deneme.
-    const gecikme = Math.min(60000, 2000 * 2 ** Math.min(deneme++, 5));
-    tekrar=setTimeout(()=>{ tekrar=undefined; baslat(); },gecikme);
-    tekrar.unref?.();
-    durum('retrying');
-  }
-  function baslat() {
-    if (cocuk || tekrar) return;
-    const script=path.join(kok,'scripts','alice_uyandirma_isci.py');
-    let proc;
-    durum('warming');
-    const soz = uyandirmaSozu === 'nova' || uyandirmaSozu === 'both' ? uyandirmaSozu : 'nova';
-    const scriptArgs = ['-u', script, '--wake-word', soz];
-    try {proc=spawnFn(komut,scriptArgs,{cwd:kok,windowsHide:true,stdio:['pipe','pipe','ignore'],
-                                         env:{...process.env,PYTHONIOENCODING:'utf-8',HF_HUB_OFFLINE:'1'}});}
-    catch {durum('dependency-missing');return;}
-    cocuk=proc;
-    let buf='',son='warming';
-    proc.stdin?.on('error',()=>{});
-    proc.stdout?.on('data',part=>{
-      if(cocuk!==proc)return;
-      buf+=part.toString('utf8');
-      if(buf.length>4096){durdur();durum('capture-unavailable');return;}
-      const lines=buf.split('\n');buf=lines.pop()||'';
-      for(const line of lines){
-        if(cocuk!==proc)break;
-        let s;try{s=JSON.parse(line).state;}catch{continue;}
-        if(!durumlar.has(s))continue;
-        if(s==='listening') deneme=0;
-        son=s;durum(s);
-        if(s==='wake'){durdur();uyandi();break;}
-      }
-    });
-    const bitti=()=>{
-      if(cocuk!==proc)return;
-      cocuk=null;
-      if(!['model-missing','dependency-missing'].includes(son)) yenidenDene();
-    };
-    proc.once('error',err=>{
-      if(cocuk!==proc)return;
-      if(err.code==='ENOENT'){son='dependency-missing';durum(son);}
-      bitti();
-    });
-    // close, exit'ten farklı olarak son stdout (wake) satırından sonra gelir.
-    proc.once('close',bitti);
-  }
-  return { baslat, durdur };
-}
 module.exports = {
   ilkWindowsTercihiniKur,
   tercihOku,
@@ -133,5 +73,4 @@ module.exports = {
   komutDogrula,
   loginOgeleriOlustur,
   uyandirmaAyariniUygulaYordami,
-  dinleyiciOlustur,
 };

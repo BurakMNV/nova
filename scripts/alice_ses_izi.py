@@ -81,7 +81,18 @@ def enroll():
     print(json.dumps((centroid / norm).tolist()))
 
 
+def verify():
+    import numpy as np
+    samples = np.frombuffer(sys.stdin.buffer.read()[44:], dtype="<i2").astype(np.float32) / 32768.
+    blocks = (samples[i:i + 320] for i in range(0, len(samples), 320))
+    voiced = sum(float(np.sqrt(np.mean(x * x))) > .005 for x in blocks)
+    print("match" if wake_allowed(samples, voiced) else "no-match")
+
+
 if __name__ == "__main__":
+    if "--dogrula" in sys.argv:
+        verify()
+        raise SystemExit(0)
     try:
         enroll()
     except Exception:

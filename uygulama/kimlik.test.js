@@ -58,7 +58,6 @@ describe('Nova kimlik ve kilit sözleşmesi', () => {
       assert.equal(k.userDataYolu, path.join(appData, 'Nova'));
       assert.equal(k.kardesUserDataYolu, varsayilan);
       assert.equal(k.uyandirmaEtkin, true);
-      assert.equal(k.uyandirmaSozu, 'nova');
     }
     assert.equal(NOVA_AUMID, 'Nova.Panel');
     assert.equal(ORCHESTRA_AUMID, NOVA_AUMID);
@@ -302,7 +301,6 @@ describe('main.js Orchestra izolasyon sözleşmesi', () => {
   it('second-instance görünüm değiştirmez ve hem Nova hem Nova uyandırma modunu kendi kimliğiyle kurar', () => {
     assert.equal(mainJs.includes('if (yeni !== gorunum)'), false, 'second-instance görünüm değiştirmemeli');
     assert.match(mainJs, /const BEKLE_MODU = process\.argv\.includes\('--uyandirma-bekle'\)/);
-    assert.match(mainJs, /uyandirmaSozu: kimlik\.uyandirmaSozu/);
     assert.equal(mainJs.includes('Arka plan dinleme yalnız Nova uygulamasında kullanılabilir'), false);
     assert.match(mainJs, /loginOgeleriOlustur\(\{[\s\S]{0,120}orchestra: kimlik\.orchestra/);
   });
