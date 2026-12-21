@@ -1373,7 +1373,8 @@ $('uyari-adet').addEventListener('click', () => {
 });
 $('uyari-sor').addEventListener('click', () => {
   if (!gosterilenUyari) return;
-  komutMetin.value = gosterilenUyari.metin + ' — sebebini bul ve düzelt';
+  const cevir = window.novaDil?.cevir ?? String;
+  komutMetin.value = cevir(gosterilenUyari.metin) + ' — ' + cevir('sebebini bul ve düzelt');
   komutMetin.focus();
   komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
 });
@@ -3880,7 +3881,7 @@ if (NOVA_GORUNUM && komut) {
     dugme.className = 'nova-ornek-cip';
     dugme.textContent = etiket;
     dugme.addEventListener('click', () => {
-      komutMetin.value = etiket;
+      komutMetin.value = dugme.textContent;
       komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
       komutMetin.focus();
       cipGorunurluk();

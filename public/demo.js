@@ -109,6 +109,10 @@ export function ornekDurum({ isEforlari = true } = {}) {
     t: tarih(0),
     sayac: { claude: 1, gpt: 2, gemini: 1 },
     projeler: [...projeler],
+    projeGruplari: [
+      { id: 'kendi', ad: 'Kendi işlerim' }, { id: 'musteri', ad: 'Müşteriler' }, { id: 'video', ad: 'Video' },
+      { id: 'diger', ad: 'Diğer' }, { id: 'arsiv', ad: 'Arşiv', kapali: true },
+    ],
     projeKartlari: projeOrnekleri.map(([, ad, grup, son], i) => ({
       yol: projeler[i], ad, grup, ...(son === undefined ? {} : { sonT: tarih(son) }),
     })),

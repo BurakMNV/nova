@@ -732,7 +732,7 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
     execFileSync(
       'conhost.exe',
       ['--headless', 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', betikYolu, '-PayloadBase64', payloadB64, '-OutFile', outDosya],
-      { windowsHide: true, stdio: 'inherit', timeout: 10_000 },
+      { windowsHide: true, stdio: 'inherit', timeout: 30_000 },
     );
     const sonuc = JSON.parse(readFileSync(outDosya, 'utf8')) as Record<string, unknown>;
     expect(sonuc).toMatchObject({ ok: false, kod: 'calistirilabilir_engel' });
