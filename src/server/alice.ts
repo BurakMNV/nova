@@ -13,7 +13,7 @@ import type { AliceOnay } from '../shared/model.ts';
 import type { ModelSecimi } from './modeller.ts';
 // @ts-expect-error Aynı saf temizleyici tarayıcı modülünden de kullanılır.
 import { bulutMetniMaskele as bulutMetniMaskeleHam, gizliDesenleriTemizle, hassasVeriTemizle } from '../../public/alice.js';
-import { ROOT } from './config.ts';
+import { ROOT, VERI_KOKU } from './config.ts';
 import { asistanAyarOku, VARSAYILAN_TON, type AsistanAyar } from './asistan-ayar.ts';
 import { bilgisayarAracTanimiOlustur } from './bilgisayar-katalog.ts';
 
@@ -486,7 +486,7 @@ export class AliceServisi {
       const temizle = (metin: string) => gizliTemizle(bulutMetniMaskele(metin), [apiKey]);
       return tanimaOku
         ? temizle(tanimaOku())
-        : aliceTanimaOku(path.join(ROOT, 'data'), path.join(ROOT, 'docs', 'alice-tanima.ornek.md'), temizle);
+        : aliceTanimaOku(path.join(VERI_KOKU, 'data'), path.join(ROOT, 'docs', 'alice-tanima.ornek.md'), temizle);
     };
     this.ekNotlarOku = secenek.ekNotlarOku ?? (() => '');
     this.ayarOku = secenek.ayarOku ?? (() => asistanAyarOku());

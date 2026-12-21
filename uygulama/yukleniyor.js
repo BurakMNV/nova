@@ -26,6 +26,7 @@ const neden = params.get('neden') || '';
 const nedenler = new Map([
   ['node-yok', t('Node.js bulunamadı. Kurulumu ve PATH ayarını kontrol et.', 'Node.js not found. Check the install and your PATH.')],
   ['tsx-yok', t('Başlatıcı bulunamadı. Uygulama bağımlılıklarını kontrol et.', 'Launcher not found. Check the app dependencies.')],
+  ['sdk-yok', t('Claude bağlantısı indirilemedi. İnternetini kontrol et.', 'Could not download the Claude connection. Check your internet.')],
   ['port-dolu', t('Panelin bağlantı noktasını başka bir uygulama kullanıyor.', 'Another app is using the panel port.')],
 ]);
 if (params.get('hata') === '1' || location.hash === '#hata' || nedenler.has(neden)) {

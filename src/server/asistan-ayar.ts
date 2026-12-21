@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { configGuncelle, ROOT } from './config.ts';
+import { configGuncelle, VERI_KOKU } from './config.ts';
 
 /** Gemini Live hazır sesleri (Live API belgesindeki liste). */
 export const LIVE_SESLERI = [
@@ -26,7 +26,7 @@ export const VARSAYILAN_TON = 'kısa, kendinden emin ve sıcak';
 let onbellek: { dosya: string; mtime: number; ayar: AsistanAyar } | undefined;
 
 /** config.json'daki `asistan` nesnesi; dosya değişince yeniden okunur, bozuksa boş ayar. */
-export function asistanAyarOku(dosya = path.join(ROOT, 'config.json')): AsistanAyar {
+export function asistanAyarOku(dosya = path.join(VERI_KOKU, 'config.json')): AsistanAyar {
   try {
     if (!existsSync(dosya)) return {};
     const mtime = statSync(dosya).mtimeMs;
@@ -42,7 +42,7 @@ export function asistanAyarOku(dosya = path.join(ROOT, 'config.json')): AsistanA
 }
 
 /** Yalnız `asistan` anahtarını günceller; config.json'un diğer alanları korunur. */
-export async function asistanAyarYaz(ayar: AsistanAyar, dosya = path.join(ROOT, 'config.json')): Promise<AsistanAyar> {
+export async function asistanAyarYaz(ayar: AsistanAyar, dosya = path.join(VERI_KOKU, 'config.json')): Promise<AsistanAyar> {
   const temiz = AsistanAyarSema.parse(ayar);
   const bos = Object.fromEntries(Object.entries(temiz).filter(([, v]) => v !== undefined && v !== ''));
   configGuncelle(dosya, (ayarlar) => { ayarlar.asistan = bos; });

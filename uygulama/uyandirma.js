@@ -52,9 +52,8 @@ function loginOgeleriOlustur({ orchestra = false, uygulamaDizini, execPath = pro
   return {
     openAtLogin: Boolean(openAtLogin),
     path: execPath,
-    args: orchestra
-      ? [uygulamaDizini, '--orchestra', '--uyandirma-bekle']
-      : [uygulamaDizini, '--uyandirma-bekle'],
+    // Kurulu uygulamada (Nova.exe) klasör verilmez; electron.exe ise hangi uygulamayı açacağını bilmek ister.
+    args: [uygulamaDizini, orchestra && '--orchestra', '--uyandirma-bekle'].filter(Boolean),
   };
 }
 

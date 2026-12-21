@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { pencereyiTepsiyeGonder } = require('./tepsi.js');
@@ -29,6 +30,7 @@ const {
   kardesSurecCanliMi,
 } = require('./kimlik.js');
 const { t } = require('./dil.js');
+const { sdkHazirla } = require('./sdk.js');
 
 const PANEL_URL = `${HEDEF_KOKEN}/`;
 const YOKLAMA_ARALIK_MS = 500;
@@ -42,7 +44,7 @@ const YUKLENIYOR_URL = pathToFileURL(YUKLENIYOR_YOL).href;
 const IKON_YOL = path.join(__dirname, '..', 'assets', 'nova.ico');
 const NOVA_IKON_YOL = IKON_YOL;
 const kimlik = kimlikBelirle(process.argv, {
-  appDataYolu: app.getPath('appData'),
+  appDataYolu: process.env.NOVA_APPDATA || app.getPath('appData'), // deneme kurulumu ayrı profil kullanır
   varsayilanUserData: app.getPath('userData'),
 });
 app.setName(kimlik.ad);
@@ -51,6 +53,12 @@ if (kimlik.userDataYolu) {
 }
 if (process.platform === 'win32') {
   app.setAppUserModelId(kimlik.appUserModelId);
+}
+const KOK = path.resolve(__dirname, '..');
+// Kurulu uygulamada veri, güncellemede silinen program klasöründe değil profil klasöründe durur.
+if (app.isPackaged) {
+  process.env.NOVA_VERI = path.join(app.getPath('userData'), 'veri');
+  fs.mkdirSync(process.env.NOVA_VERI, { recursive: true });
 }
 const panelAdresi = () => PANEL_URL;
 const pencereIkonu = () => NOVA_IKON_YOL;
@@ -128,7 +136,7 @@ function paneliTepsiyeAl(pencere) {
 function uyandirmaLoginAyarla(acik) {
   app.setLoginItemSettings(loginOgeleriOlustur({
     orchestra: kimlik.orchestra,
-    uygulamaDizini: __dirname,
+    uygulamaDizini: app.isPackaged ? '' : __dirname,
     execPath: process.execPath,
     openAtLogin: acik,
   }));
@@ -159,7 +167,11 @@ let kapanisBitti = false;
 const sunucu = DUMAN_MODU
   ? null
   : sunucuYoneticisiOlustur({
-      repoKok: path.resolve(__dirname, '..'),
+      repoKok: KOK,
+      ...(app.isPackaged ? {
+        dataDir: path.join(process.env.NOVA_VERI, 'data'),
+        nodeYoluBulFn: () => path.join(KOK, 'node', 'node.exe'),
+      } : {}),
       kardesAcikMiFn: kardesAcikMi,
     });
 
@@ -298,6 +310,21 @@ async function baglanVeYukle(pencere) {
       return;
     }
     throw new Error('Duman testi: yerel panel sunucusu hazır değil.');
+  }
+
+  if (app.isPackaged) {
+    await yukleniyorGoster(pencere);
+    try {
+      await sdkHazirla(KOK, (yuzde) => {
+        if (pencere.isDestroyed()) return;
+        const metin = t(`Claude bağlantısı indiriliyor · %${yuzde} (yalnız ilk açılış)`, `Downloading the Claude connection · ${yuzde}% (first launch only)`);
+        pencere.webContents.executeJavaScript(`document.getElementById('mesaj').textContent=${JSON.stringify(metin)}`).catch(() => {});
+      });
+    } catch (err) {
+      process.stderr.write(`Claude SDK: ${err?.message || err}\n`);
+      if (!pencere.isDestroyed() && surum === baglantiSurumu) await yukleniyorGoster(pencere, true, 'sdk-yok');
+      return;
+    }
   }
 
   if (pencere.isDestroyed() || surum !== baglantiSurumu) return;
@@ -654,7 +681,7 @@ if (kilitAlindi) {
         : tercihOku(uyandirmaDosyasi);
     const tepsiAdEk = 'Nova’yı';
     if (!DUMAN_MODU) dinleyici = dinleyiciOlustur({
-      kok: path.resolve(__dirname, '..'),
+      kok: KOK,
       uyandirmaSozu: kimlik.uyandirmaSozu,
       uyandi: () => { if (tepside) tepsidenAc(true); },
       durum: (s) => {

@@ -10,5 +10,78 @@
   },
   "devDependencies": {
     "electron": "^45.7.0"
+  },
+  "author": "BurakMNV",
+  "build": {
+    "appId": "Nova.Panel",
+    "productName": "Nova",
+    "copyright": "AGPL-3.0 · github.com/BurakMNV/nova",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "../dist/kurulum",
+      "buildResources": "kurulum"
+    },
+    "files": [
+      "**/*",
+      "!**/*.test.js",
+      "!ikon-uret.js",
+      "!kurulum"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist/paket/src",
+        "to": "src"
+      },
+      {
+        "from": "../dist/paket/public",
+        "to": "public"
+      },
+      {
+        "from": "../dist/paket/scripts",
+        "to": "scripts"
+      },
+      {
+        "from": "../dist/paket/assets",
+        "to": "assets"
+      },
+      {
+        "from": "../dist/paket/node",
+        "to": "node"
+      },
+      {
+        "from": "../dist/paket/node_modules",
+        "to": "node_modules"
+      },
+      {
+        "from": "../dist/paket/package.json",
+        "to": "package.json"
+      },
+      {
+        "from": "../dist/paket/package-lock.json",
+        "to": "package-lock.json"
+      },
+      {
+        "from": "../dist/paket/config.example.json",
+        "to": "config.example.json"
+      },
+      {
+        "from": "../dist/paket/LICENSE",
+        "to": "LICENSE"
+      }
+    ],
+    "win": {
+      "icon": "../assets/nova.ico",
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Nova-Setup-${version}.${ext}",
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": false,
+      "deleteAppDataOnUninstall": false,
+      "include": "kurulum/ek.nsh"
+    }
   }
 }

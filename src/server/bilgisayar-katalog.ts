@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { Type, type FunctionDeclaration } from '@google/genai';
 import { z } from 'zod';
-import { ROOT } from './config.ts';
+import { ROOT, VERI_KOKU } from './config.ts';
 // @ts-expect-error Tarayıcı modülündeki saf maskeleme yardımcıları.
 import { bulutMetniMaskele, gizliDesenleriTemizle, hassasVeriTemizle } from '../../public/alice.js';
 import { aliceDosyaYoluCoz, aliceKlasorYoluCoz } from './klasor.ts';
@@ -1579,7 +1579,7 @@ export interface AracGunlukKaydi {
  */
 export function aracGunluguneYaz(
   kayit: AracGunlukKaydi,
-  dosyaYolu: string = path.join(ROOT, 'data', 'alice-arac-gunlugu.jsonl'),
+  dosyaYolu: string = path.join(VERI_KOKU, 'data', 'alice-arac-gunlugu.jsonl'),
   azamiBayt: number = ARAC_GUNLUGU_AZAMI_BAYT,
 ): void {
   mkdirSync(path.dirname(dosyaYolu), { recursive: true });

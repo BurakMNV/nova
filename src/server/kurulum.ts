@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { configGuncelle, ROOT, yolAc } from './config.ts';
+import { configGuncelle, VERI_KOKU, yolAc } from './config.ts';
 import { yolAnahtari } from './proje.ts';
 import { asistanAyarOku, asistanAyarYaz, AsistanAyarSema, LIVE_SESLERI } from './asistan-ayar.ts';
 import { sistemIstemiKur, sonIstemOku } from './alice.ts';
@@ -29,7 +29,7 @@ const yerelMi = (ip: string) => ip === '127.0.0.1' || ip === '::ffff:127.0.0.1';
 
 /** Kurulum sihirbazı, Ayarlar → Asistan ve bağlam paketleri. */
 export async function kurulumApi(app: FastifyInstance, secenek: KurulumSecenek = {}): Promise<void> {
-  const kok = secenek.kok ?? ROOT;
+  const kok = secenek.kok ?? VERI_KOKU;
   const durumOku = secenek.durumOku ?? ekipDurumuOku;
   const paketler = new BaglamPaketleri(path.join(secenek.dataDir ?? path.join(kok, 'data'), 'baglam-paketleri.json'));
 

@@ -6,6 +6,8 @@ import path from 'node:path';
 import { z } from 'zod';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** Kullanıcının verisi (data/, config.json, .env). Kurulu uygulamada program klasörü güncellemede silinir; kabuk NOVA_VERI ile ayrı yer verir. */
+export const VERI_KOKU = process.env.NOVA_VERI || ROOT;
 export const VARSAYILAN_BASH = process.platform === 'win32'
   ? 'C:/Program Files/Git/bin/bash.exe'
   : '/bin/bash';
@@ -109,7 +111,7 @@ export function configGuncelle<T>(dosya: string, degistir: (ayar: Record<string,
 }
 
 /** config.json yoksa güvenli varsayılanlarla çalışır (otomatik dosya kopyalamaz). */
-export function loadConfig(file = path.join(ROOT, 'config.json')): Config {
+export function loadConfig(file = path.join(VERI_KOKU, 'config.json')): Config {
   const ham = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   return ConfigSchema.parse(ham);
 }

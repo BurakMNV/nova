@@ -42,6 +42,18 @@ Everything runs on your own computer. The panel listens on `127.0.0.1` only.
 
 Nova is a Windows desktop app. You do not need to be a programmer.
 
+**Download [Nova-Setup.exe](https://github.com/BurakMNV/nova/releases/latest) and double-click it.** It needs Windows 10 or 11 (64-bit) and nothing else:
+Node.js is included, and Nova opens by itself when the install ends.
+
+- The installer is not code-signed yet, so Windows may show "Windows protected your PC". Check that you downloaded it
+  from this repository, then choose **More info → Run anyway**. `SHA256SUMS.txt` on the release page has the checksum.
+- The first launch downloads the Claude connection (Anthropic's Agent SDK, about 175 MB) from npm. It has its own license,
+  so it is not part of the installer.
+- Your settings and data live in `%APPDATA%\Nova` and survive updates and uninstalls. To update, run the newer installer.
+- Local dictation and the background "Hey Nova" still need Python 3; see below. Voice matching needs the source install.
+
+### Install from source
+
 **1. Install the prerequisites** (once):
 
 | Program | Why | Where |

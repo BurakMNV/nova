@@ -42,6 +42,19 @@ Her şey kendi bilgisayarında çalışır. Panel yalnız `127.0.0.1` adresini d
 
 Nova bir Windows masaüstü uygulaması. Programcı olman gerekmiyor.
 
+**[Nova-Setup.exe](https://github.com/BurakMNV/nova/releases/latest) dosyasını indir ve çift tıkla.** Windows 10 ya da 11 (64 bit) yeter, başka program gerekmez:
+Node.js içinde gelir, kurulum bitince Nova kendiliğinden açılır.
+
+- Kurulum dosyası henüz imzalı değil; Windows "Windows kişisel bilgisayarınızı korudu" diyebilir. Dosyayı bu depodan
+  indirdiğinden emin ol, sonra **Ek bilgi → Yine de çalıştır** de. Doğrulama özeti sürüm sayfasındaki `SHA256SUMS.txt` dosyasında.
+- İlk açılışta Claude bağlantısı (Anthropic Agent SDK, yaklaşık 175 MB) npm'den iner. Kendi lisansı olduğu için
+  kurulum dosyasında yer almaz.
+- Ayarların ve verilerin `%APPDATA%\Nova` klasöründe durur; güncellemede ve kaldırmada silinmez. Güncellemek için yeni
+  kurulum dosyasını çalıştır.
+- Yerel dikte ve arka planda "Hey Nova" için yine Python 3 gerekir. Ses eşleştirme kaynaktan kurulum ister.
+
+### Kaynaktan kurulum
+
 **1. Gerekli programları kur** (bir kez):
 
 | Program | Neden | Nereden |

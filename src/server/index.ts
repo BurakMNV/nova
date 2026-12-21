@@ -15,7 +15,7 @@ import { apiKaydet, guvenlikKancasiEkle } from './api.ts';
 import { ekipDurumuOku } from './ekip.ts';
 import { baglamPaketiOkuyucu, kurulumApi } from './kurulum.ts';
 import { BostaIzleyici } from './bosta.ts';
-import { bashYolu, loadConfig, ROOT, windowsAracYolu } from './config.ts';
+import { bashYolu, loadConfig, ROOT, VERI_KOKU, windowsAracYolu } from './config.ts';
 import { Merkez, merkezApi } from './merkez.ts';
 import { projeYoluDogrula, mevcutKlasorMu, projeKlasoruAc } from './proje.ts';
 import { DikteServisi } from './dikte.ts';
@@ -40,7 +40,7 @@ import { BilgisayarKatalogServisi } from './bilgisayar-katalog.ts';
 import { YerelModel, windowsEkranGoruntusu, yerelModelAyariOku } from './yerel-model.ts';
 
 try {
-  process.loadEnvFile(path.join(ROOT, '.env'));
+  process.loadEnvFile(path.join(VERI_KOKU, '.env'));
 } catch (err) {
   if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
 }
@@ -48,8 +48,8 @@ try {
 // Yalnız sunucu ve alt süreçleri. Var olan CLI'lar önceliğini korur.
 if (process.platform === 'win32') process.env.PATH = windowsAracYolu(process.env.PATH ?? '');
 const config = loadConfig();
-const guard = createGuard(config.port, path.join(ROOT, 'data', 'token'));
-const DATA_DIR = path.join(ROOT, 'data');
+const guard = createGuard(config.port, path.join(VERI_KOKU, 'data', 'token'));
+const DATA_DIR = path.join(VERI_KOKU, 'data');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PID_FILE = path.join(DATA_DIR, 'server.pid');
 

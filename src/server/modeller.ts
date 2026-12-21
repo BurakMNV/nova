@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ModelAjani, ModelGrubu, ModelKatalogu, YetenekSecenek } from '../shared/model.ts';
-import { ROOT } from './config.ts';
+import { VERI_KOKU } from './config.ts';
 
 export const VARSAYILAN_MODEL = 'claude-opus-5-5';
 export const GPT_VARSAYILAN = 'gpt-6.2-sol';
@@ -70,7 +70,7 @@ function geminiOnbellegi(metin: string): { modeller: Model[]; guncellendi: numbe
 export function yerelGruplar(): ModelGrubu[] {
   let gemini: Model[] = [];
   try {
-    gemini = geminiOnbellegi(readFileSync(path.join(ROOT, 'data', GEMINI_DOSYA_ADI), 'utf8')).modeller;
+    gemini = geminiOnbellegi(readFileSync(path.join(VERI_KOKU, 'data', GEMINI_DOSYA_ADI), 'utf8')).modeller;
   } catch {
     // Canlı katalog alınana kadar yerel Gemini varsayılanı kullanılabilir.
   }

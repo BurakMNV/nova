@@ -288,6 +288,7 @@ it('30 dakika boşta kaldığında kapanır, sonraki sinyaller dikteyi ve sunucu
   vi.doMock('../src/server/config.ts', async (gercekModul) => ({
     ...await gercekModul<typeof import('../src/server/config.ts')>(),
     ROOT: kok,
+    VERI_KOKU: kok,
     loadConfig: () => ({ port: 4545, claudeHome: kok, budgetScript: 'budget.mjs', projeKokleri: [], oturumPencereDk: 30, bitenSaat: 24 }),
   }));
   const { DefterKaynagi } = await import('../src/server/kaynaklar/defter.ts');

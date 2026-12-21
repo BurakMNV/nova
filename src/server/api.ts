@@ -39,7 +39,7 @@ import { YerelModelHatasi, type EkranGoruntusuAl, type YerelModel } from './yere
 import { beyinOku } from './beyin.ts';
 import { CALISMA_MODLARI, MOD_ADI, kotaHavuzu } from './baskan.ts';
 import { BaskanKaynagi } from './baskan-kaynak.ts';
-import { ROOT } from './config.ts';
+import { VERI_KOKU } from './config.ts';
 import { aliceDosyaOku, aliceDosyaYoluCoz, aliceKlasorListele, aliceKlasorYoluCoz, izinliKokleriCoz } from './klasor.ts';
 import { SeritDurdurHatasi } from './kaynaklar/defter.ts';
 import type { AyrintiliLimitIstegi, LimitlerKaynagi } from './kaynaklar/limitler.ts';
@@ -470,10 +470,10 @@ function projeHatasiniGonder(reply: FastifyReply, { ok: _ok, durum, ...govde }: 
 
 export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
   const envanterOku = bag.envanterOku ?? envanterOnbellegi();
-  const modelKaynagi = new ModelKaynagi(path.join(ROOT, 'data'));
+  const modelKaynagi = new ModelKaynagi(path.join(VERI_KOKU, 'data'));
   const modellerOku = bag.modellerOku ?? (() => modelKaynagi.oku());
   const beyniOku = bag.beyinOku ?? ((soru: string, proje?: string) => beyinOku(soru, proje));
-  const baskan = bag.baskan ?? new BaskanKaynagi(path.join(ROOT, 'data', 'baskan.json'));
+  const baskan = bag.baskan ?? new BaskanKaynagi(path.join(VERI_KOKU, 'data', 'baskan.json'));
   const modelSec = async (metin?: string) => metin
     ? modelCoz(metin, (await modellerOku()).gruplar)
     : undefined;
@@ -1360,7 +1360,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     projelerOku: () => {
       try { return bag.durumOku().projeKartlari ?? []; } catch { return []; }
     },
-    uygulamaDosyasi: path.join(ROOT, 'data', 'alice-uygulamalar.json'),
+    uygulamaDosyasi: path.join(VERI_KOKU, 'data', 'alice-uygulamalar.json'),
     ekKritikKontrol: kritikIs,
     gunlukYaz: (satir) => {
       try { bag.aliceGunluk?.kasa?.gunlugeYaz('bilgisayar', satir); } catch { /* günlük hatası eylemi bozmasın */ }
@@ -1457,7 +1457,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     try {
       aracGunluguneYaz(
         parsed.data,
-        bag.aliceGunluk?.aracGunluguDosya ?? path.join(ROOT, 'data', 'alice-arac-gunlugu.jsonl'),
+        bag.aliceGunluk?.aracGunluguDosya ?? path.join(VERI_KOKU, 'data', 'alice-arac-gunlugu.jsonl'),
       );
       return { ok: true };
     } catch {
@@ -1625,7 +1625,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
   });
 }
 
-const UYANDIRMA_GUNLUGU = path.join(ROOT, 'data', 'uyandirma-gunlugu.jsonl');
+const UYANDIRMA_GUNLUGU = path.join(VERI_KOKU, 'data', 'uyandirma-gunlugu.jsonl');
 /** Uyandırma tanısı: duyulan son 50 parça; okunamazsa sessizce boş başlar. */
 export function uyandirmaGunluguYaz(kayit: Record<string, unknown>, dosya = UYANDIRMA_GUNLUGU): void {
   try {
