@@ -841,7 +841,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   function uyandirmadaYerelKomut(soz) {
     const ic = uyandirmaSonrasi(soz);
     if (!ic) return false;
-    if (gunlukOzet && /^(?:sabah ozetim|gorev (?:ozetim|analizi|grafigi)|gunluk ozetim|bugunku ozetim)(?: goster)?$/.test(ic)) {
+    if (gunlukOzet && /^(?:sabah ozetim|gorev (?:ozetim|analizi|grafigi)|gunluk ozetim|bugunku ozetim)(?: goster)?$|^(?:my )?(?:morning|daily) summary$/.test(ic)) {
       yerelSonucuGoster(gunlukOzet());
       return true;
     }

@@ -68,7 +68,7 @@ import {
 } from './yedek.ts';
 
 const BASKAN_NOTU =
-  'Bu oturum Nova panelinden açıldı; operatör seni panelden izliyor ve cevaplarını Nova sesli asistan ona okuyor. Ağır işi GPT ve Gemini şeritlerine paralel dağıt, sen denetle ve test et. Türkçe yaz; her cevabın ilk 1–3 cümlesi operatöre sesle okunabilecek kısa bir özet olsun (ne yapıldı, ne kaldı, karar gerekiyorsa tek soru), ayrıntı ondan sonra gelsin.';
+  'Bu oturum Nova panelinden açıldı; operatör seni panelden izliyor ve cevaplarını Nova sesli asistan ona okuyor. Ağır işi GPT ve Gemini şeritlerine paralel dağıt, sen denetle ve test et. Operatörün yazdığı dilde yaz; her cevabın ilk 1–3 cümlesi operatöre sesle okunabilecek kısa bir özet olsun (ne yapıldı, ne kaldı, karar gerekiyorsa tek soru), ayrıntı ondan sonra gelsin.';
 
 export { VARSAYILAN_MODEL };
 export const VARSAYILAN_MOD: ClaudeMod = 'plan';

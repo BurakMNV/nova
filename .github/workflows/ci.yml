@@ -21,6 +21,10 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx vitest run
+      - name: Install like a new user
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\scripts\install.ps1 -DependenciesOnly
       - name: Test desktop shell
         if: runner.os == 'Windows'
         run: node --test "uygulama/*.test.js"

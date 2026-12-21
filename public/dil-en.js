@@ -2,6 +2,9 @@
 // {0}, {1}… stand for values filled in at runtime. Add a line here when a Turkish string shows up in English mode
 // (node scripts/dil-eksik.cjs lists the missing ones).
 window.NOVA_EN = {
+"Saat {0}.":"It's {0}.",
+"{0} açıldı.":"Opened {0}.",
+"Oynat / duraklat":"Play / pause",
 "ve {0} iş":"and {0} jobs",
 "Randevu Uygulaması":"Booking App",
 "rahat":"ok",

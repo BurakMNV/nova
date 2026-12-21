@@ -31,7 +31,7 @@ export interface YerelModelDurum {
   not?: string;
 }
 
-const YEREL_SISTEM = 'Sen Nova\'sın: Türkçe konuşan yapay zekâ iş asistanı. Şu an internet yok, bilgisayardaki küçük modelle çalışıyorsun. '
+const YEREL_SISTEM = 'Sen Nova\'sın: kullanıcının dilinde konuşan yapay zekâ iş asistanı. Şu an internet yok, bilgisayardaki küçük modelle çalışıyorsun. '
   + 'Kısa, sıcak ve net cevap ver; en çok üç cümle. Bilmediğin şeyi uydurma, internet gelince bakabileceğini söyle. '
   + 'Kod çalıştıramaz, mesaj gönderemez, ekibe iş veremezsin; böyle bir istek gelirse internet gelince yapacağını söyle.';
 
@@ -128,7 +128,7 @@ export class YerelModel {
       stream: false,
       messages: [{
         role: 'user',
-        content: 'Bu kullanıcının ekran görüntüsü. Türkçe, kısa cevap ver. Şifre, kod, kart numarası görürsen yazma. Soru: ' + soru,
+        content: 'Bu kullanıcının ekran görüntüsü. Sorunun dilinde kısa cevap ver. Şifre, kod, kart numarası görürsen yazma. Soru: ' + soru,
         images: [pngBase64],
       }],
     }) as { message?: { content?: string } };

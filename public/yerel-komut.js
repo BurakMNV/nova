@@ -21,6 +21,11 @@ export const VARSAYILAN_UYGULAMALAR = Object.freeze({
   'blender': 'blender.exe',
   'terminal': 'wt.exe',
   'powershell': 'powershell.exe',
+  'notepad': 'notepad.exe',
+  'calculator': 'calc.exe',
+  'file explorer': 'explorer.exe',
+  'task manager': 'taskmgr.exe',
+  'settings': 'ms-settings:',
 });
 
 const AZAMI_KELIME = 14;
@@ -162,7 +167,32 @@ function zamanlayiciBul(soz) {
   return undefined;
 }
 
+/** Temel İngilizce komutlar; burada olmayan söz modele gider. */
+function ingilizceKomutCoz(sozHam, uygulamalar) {
+  const soz = yerelSozNormal(sozHam).replace(/\b(?:please|the|my|nova)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
+  if (/^(?:what time is it(?: now)?|what s time|what is time|tell me time)$/u.test(soz)) return { tur: 'saat' };
+  if (/^(?:turn )?volume up$|^turn up volume$|^turn it up$|^louder$/u.test(soz)) return { tur: 'ses', yon: 'yukari', adim: 5 };
+  if (/^(?:turn )?volume down$|^turn down volume$|^turn it down$|^quieter$/u.test(soz)) return { tur: 'ses', yon: 'asagi', adim: 5 };
+  const duzey = soz.match(/^(?:set )?(volume|brightness)(?: to)? (\d{1,3}) ?(?:%|percent)?$/u);
+  if (duzey && Number(duzey[2]) <= 100) {
+    return duzey[1] === 'volume' ? { tur: 'ses', seviye: Number(duzey[2]) } : { tur: 'parlaklik', deger: Number(duzey[2]) };
+  }
+  if (/^(?:un)?mute(?: (?:sound|volume))?$/u.test(soz)) return { tur: 'sessiz' };
+  if (/^(?:play|pause|resume)(?: (?:music|song|video|movie))?$/u.test(soz)) return { tur: 'medya', eylem: 'oynat' };
+  if (/^(?:next|skip)(?: this)? (?:song|track|video)$/u.test(soz)) return { tur: 'medya', eylem: 'sonraki' };
+  if (/^previous (?:song|track|video)$/u.test(soz)) return { tur: 'medya', eylem: 'onceki' };
+  if (/^lock(?: (?:computer|pc|screen))?$/u.test(soz)) return { tur: 'kilit' };
+  if (/^(?:take a )?screenshot$/u.test(soz)) return { tur: 'ekran_goruntusu', mod: 'tam' };
+  if (/^show desktop$/u.test(soz)) return { tur: 'pencere', eylem: 'masaustu' };
+  const ac = soz.match(/^(?:open|launch|start) (.+)$/u);
+  const ad = ac && Object.keys(uygulamalar).find((a) => yerelSozNormal(a) === ac[1]);
+  return ad ? { tur: 'uygulama', ad } : undefined;
+}
+
 export function yerelKomutCoz(sozHam, uygulamalar = VARSAYILAN_UYGULAMALAR) {
+  const ingilizce = ingilizceKomutCoz(sozHam, uygulamalar);
+  if (ingilizce) return ingilizce;
+
   const soz = yerelSozNormal(sozHam).replace(/\b(?:lutfen|bi|bir|hemen|nova|su|onu|simdi|ya|sana)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
   if (!soz || soz.split(' ').length > AZAMI_KELIME) return undefined;
 

@@ -199,7 +199,9 @@ const ISTEM: Record<EkTuru, string> = {
   baglanti: '',
   dosya: 'Bu dosyada ne var? Kısa anlat.',
 };
-const ISTEM_ONU = 'Türkçe yaz. Operatörün sesli asistanı Nova için okuyorsun; operatör bunu konuşurken ekledi. En çok 1500 kelime. Şifre, anahtar veya kart numarası görürsen yazma.\n\n';
+// Dil, masaüstü kabuğuyla aynı kurala uyar (uygulama/dil.js): NOVA_DIL ya da sistemin dili.
+const ISTEM_ONU = (/^tr\b/i.test(process.env.NOVA_DIL || Intl.DateTimeFormat().resolvedOptions().locale) ? 'Türkçe yaz. ' : 'İngilizce yaz (write in English). ')
+  + 'Operatörün sesli asistanı Nova için okuyorsun; operatör bunu konuşurken ekledi. En çok 1500 kelime. Şifre, anahtar veya kart numarası görürsen yazma.\n\n';
 
 export class GeminiEkOkuyucu implements EkOkuyucu {
   private readonly modeller: string[];

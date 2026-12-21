@@ -37,6 +37,18 @@ describe('yerel komut ayrıştırıcı', () => {
     expect(yerelKomutCoz('masaüstünü göster')).toEqual({ tur: 'pencere', eylem: 'masaustu' });
   });
 
+  it('temel İngilizce sözleri tanır, bilmediğini modele bırakır', () => {
+    expect(yerelKomutCoz('What time is it?')).toEqual({ tur: 'saat' });
+    expect(yerelKomutCoz("What's the time")).toEqual({ tur: 'saat' });
+    expect(yerelKomutCoz('Turn the volume down')).toEqual({ tur: 'ses', yon: 'asagi', adim: 5 });
+    expect(yerelKomutCoz('set volume to 40%')).toEqual({ tur: 'ses', seviye: 40 });
+    expect(yerelKomutCoz('pause the music')).toEqual({ tur: 'medya', eylem: 'oynat' });
+    expect(yerelKomutCoz('lock my computer')).toEqual({ tur: 'kilit' });
+    expect(yerelKomutCoz('Open Notepad please')).toEqual({ tur: 'uygulama', ad: 'notepad' });
+    expect(yerelKomutCoz('open the quarterly report and mail it')).toBeUndefined();
+    expect(yerelKomutCoz('play a song about winter')).toBeUndefined();
+  });
+
   it('mutlak ses ve parlaklık düzeylerini tüm Türkçe kalıplarla çözer', () => {
     expect(yerelKomutCoz('sesi 30 yap')).toEqual({ tur: 'ses', seviye: 30 });
     expect(yerelKomutCoz('sesi yüzde 30 yap')).toEqual({ tur: 'ses', seviye: 30 });
