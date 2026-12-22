@@ -23,8 +23,8 @@ html.inci.kobalt {
   --cam-zemin-etkin: rgba(22, 42, 84, 0.56);
   --cam-zemin-hap: rgba(12, 24, 50, 0.64);
   --cam-zemin-hap-etkin: rgba(22, 42, 84, 0.72);
-  --cam-zemin-kart: rgba(12, 24, 52, 0.58);
-  --cam-zemin-kart-etkin: rgba(20, 38, 78, 0.66);
+  --cam-zemin-kart: rgba(9, 19, 43, 0.8);
+  --cam-zemin-kart-etkin: rgba(16, 32, 68, 0.84);
   --cam-zemin-menu: rgba(10, 22, 48, 0.78);
   --cam-zemin-ust-parlama: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.025) 35%, rgba(255, 255, 255, 0) 68%);
   --cam-blur: blur(22px) saturate(170%);
@@ -1712,17 +1712,18 @@ html.kobalt[data-sekme-paneli] #cekirdek .alice-kure::after {
 
 .kobalt .pano-satir-sure.hata { font-weight: 500; }
 
-/* Karar bekleyen: sol 2 px amber çizgi, tek eylem */
+/* Karar bekleyen: amber zemin ve ince çerçeve, tek eylem */
 .kobalt .pano-karar {
   display: grid;
   grid-template-columns: 8px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px 14px;
   padding: 14px 16px;
-  border-left: 2px solid var(--accent-amber);
-  border-bottom: 1px solid rgba(255, 212, 138, 0.18);
+  border: 1px solid rgba(255, 212, 138, 0.26);
+  border-radius: 12px;
   background: rgba(255, 212, 138, 0.06);
 }
+.kobalt .pano-karar + .pano-karar { margin-top: 8px; }
 
 .kobalt .pano-karar .pano-satir-baslik {
   font-weight: 600;
@@ -2257,4 +2258,7 @@ html[data-hareket=az].inci.kobalt .uygulama #cekirdek .alice-kure {
 }
 
 /* Açılan menü sahnenin üstünde okunur: arkadaki yazı içinden görünmez. */
-html .proje-secim .proje-panel, html .dok .kutu-liste { background: #0a1430 !important; }
+html .proje-secim :is(.proje-panel, .proje-yeni-form), html .dok .kutu-liste { background: #0a1430 !important; }
+.inci.kobalt .uygulama #komut #proje-yeni-form { padding: 14px; }
+/* Dar ekranda "+ Yeni iş" kutunun üstünde durur; düğme camının relative konumu bunu eziyordu. */
+@media (max-width: 760px) { .inci.kobalt .uygulama #komut #komut-yeni-is { position: absolute; } }

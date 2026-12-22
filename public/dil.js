@@ -35,6 +35,9 @@
     // "3. Başlık" gibi numaralı satır; kalıplardan önce, yoksa "{0} karar" gibi kalıp başlığı yutar.
     let m = /^(\d+\.\s+)(.+)$/s.exec(s);
     if (m) { const c = cekirdek(m[2], nitelik); if (c !== undefined) return m[1] + c; }
+    // "4 aktif" gibi sayaç: sözlükte "# aktif". Serbest cümleyi yutmasın diye yalnız rakamla başlar.
+    m = /^(\d+) (.+)$/s.exec(s);
+    if (m && tam.has('# ' + m[2])) return m[1] + ' ' + tam.get('# ' + m[2]);
     // Nitelikteki "Claude, Başlık, Durum" listesi: kalıp baştaki {0} ile listeyi yutmadan önce parçala.
     if (nitelik && s.includes(', ')) {
       const parca = s.split(', ');
@@ -66,6 +69,7 @@
     if (kod !== 'en' || typeof metin !== 'string') return metin;
     if (/\n\s*\S/.test(metin.trim())) return metin.split('\n').map((satir) => cevir(satir, nitelik)).join('\n');
     const yalin = metin.trim().replace(/\s+/g, ' ');
+    if (/^%\d+$/.test(yalin)) return metin.replace(/%(\d+)/, '$1%');
     if (!yalin || !/\p{L}/u.test(yalin)) return metin;
     const c = cekirdek(yalin, nitelik);
     return c === undefined ? metin : metin.match(/^\s*/)[0] + c + metin.match(/\s*$/)[0];

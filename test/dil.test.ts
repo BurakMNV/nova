@@ -42,6 +42,9 @@ describe('arayüz dili', () => {
     expect(novaDil.cevir('9. Görev ve karar')).toBe('9. Task and decision');
     expect(novaDil.cevir('1 iş çalışıyor')).toBe('1 job running');
     expect(novaDil.cevir('Sıfırlanma: 17:07')).toBe('Resets: 17:07');
+    expect(novaDil.cevir('4 tamam · 2 sorunlu')).toBe('4 done · 2 with problems');
+    expect(novaDil.cevir('Her şey tamam')).toBe('Her şey tamam'); // sayaç kalıbı serbest cümleyi yutmaz
+    expect(novaDil.cevir('%50')).toBe('50%');
     expect(novaDil.cevir('Bilinmeyen bir cümle')).toBe('Bilinmeyen bir cümle');
   });
 

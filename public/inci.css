@@ -812,7 +812,7 @@ html.inci{
 :is(#merkez,#hafiza)::backdrop{background:#090812a6;backdrop-filter:blur(12px)}
 :is(#merkez,#hafiza) header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;background:#211d29f7;padding:12px 22px;z-index:2}
 :is(#merkez,#hafiza) h2{font:500 20px var(--font);margin:0}
-:is(#merkez,#hafiza) :is(#merkez-kapat,#hafiza-kapat){display:inline-grid;place-items:center;width:36px;height:36px;padding:0;font-size:20px;border-radius:50%;line-height:0}
+:is(#merkez,#hafiza) :is(#merkez-kapat,#hafiza-kapat){display:inline-grid;place-items:center;width:40px;height:40px;min-height:40px;padding:0;font-size:20px;border-radius:50%;line-height:0}
 :is(#merkez,#hafiza) h3{font:600 15px var(--font);margin:20px 0 8px;color:#ffdfbf}
 :is(#merkez,#hafiza) p,:is(#merkez,#hafiza) label,:is(#merkez,#hafiza) article{font-size:13px;color:#d1c5ce;overflow-wrap:anywhere;margin:5px 0 10px}
 :is(#merkez,#hafiza) #merkez-mod{padding:14px 22px 0;margin:0}
@@ -835,7 +835,7 @@ html:not([data-hareket=az]) :is(#merkez,#hafiza)[open]{animation:merkez-gir .4s 
 .inci .uygulama #komut{
   --komut-kontrol:32px;
   --komut-bosluk:8px;
-  grid-template-columns:150px minmax(0,1fr) auto auto;
+  grid-template-columns:172px minmax(0,1fr) auto auto;
   column-gap:var(--komut-bosluk);
 }
 .inci .uygulama #komut .proje-secim{
@@ -1164,7 +1164,7 @@ html:not([data-hareket=az]) #deneme[open]{animation:merkez-gir .32s cubic-bezier
 }
 .inci body .uygulama #ayarlar>*{flex:none;min-width:0;max-width:100%;margin-inline:0}
 .inci body .uygulama #ayarlar>.yer-tut{position:relative;top:auto;left:auto;align-self:center;margin:-2px 0 -4px}
-.inci body .uygulama #ayarlar>.kapat{position:relative;align-self:flex-end;margin:-28px 0 0 auto;z-index:4;width:34px;height:34px;min-height:34px;padding:0;display:grid;place-items:center}
+.inci body .uygulama #ayarlar>.kapat{position:sticky;top:0;background:var(--bg-3);align-self:flex-end;margin:-28px 0 0 auto;z-index:4;width:34px;height:34px;min-height:34px;padding:0;display:grid;place-items:center}
 .inci body .uygulama #ayarlar button:not(.yer-tut):not(.kapat){
   height:auto;min-height:38px;padding:7px 12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;text-align:center;
 }
@@ -1282,7 +1282,7 @@ html:not([data-hareket=az]) #deneme[open]{animation:merkez-gir .32s cubic-bezier
 @media (pointer:coarse){.uygulama #komut #proje-ara{height:44px;font-size:16px}}
 /* Çalışma modu ve ek ücretli API anahtarı (ayarlar tepsisi) */
 .inci body .uygulama #ayarlar .ekran .dagit-not{grid-column:1/-1;margin:-4px 0 2px;font:400 12px/1.4 var(--font);color:rgba(236,224,238,.7)}
-.inci body .uygulama #ayarlar .ekran :is(#ucretli-api,#oyun-modu){justify-self:start;height:36px;padding:0 16px;border-radius:12px;min-width:84px}
+.inci body .uygulama #ayarlar .ekran :is(#ucretli-api,#oyun-modu){justify-self:stretch;height:36px;padding:0 16px;border-radius:12px;min-width:84px}
 .inci body .uygulama #ayarlar .ekran :is(#ucretli-api,#oyun-modu)[aria-checked="true"]{background:rgba(245,166,120,.22);border-color:rgba(245,166,120,.55);color:#fff3ea}
 .inci .havuz-ozet{margin:0 0 8px;font:500 12px/1.45 var(--font);color:rgba(236,224,238,.78)}
 .inci .havuz-ozet:empty{display:none}

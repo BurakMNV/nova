@@ -18,7 +18,7 @@ html:root {
 body {background:radial-gradient(ellipse at 50% 27%,#361909,transparent 60%),#0c0a09}
 ::selection{color:#190e03;background:#ffbe6b}
 *{scrollbar-color:#745139 #150f0c;scrollbar-width:thin;caret-color:var(--cyan)}
-::placeholder{color:#bfa996!important}
+::placeholder{color:var(--muted)!important}
 .kokpit-ortam{display:none}
 .uygulama .ust,.uygulama :is(.sol,.sag)>section,.uygulama .dok,.uygulama .orta {
   background:var(--metal); border:1px solid var(--line);border-radius:5px;

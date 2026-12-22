@@ -27,7 +27,7 @@ describe('Ayarlar tepsisi responsive', () => {
   it('taşan tepsinin üstü kesilmez: içerik yukarıdan dizilir, kapat düğmesi akışta durur', () => {
     // style.css'teki .ust-sag{justify-content:end} sütunda taşan kısmı tepenin üstüne itiyordu (1280×560'ta görüldü).
     expect(blok).toMatch(/justify-content:flex-start;/);
-    expect(blok).toMatch(/#ayarlar>\.kapat\{position:relative;align-self:flex-end/);
+    expect(blok).toMatch(/#ayarlar>\.kapat\{position:sticky;top:0;background:var\(--bg-3\);align-self:flex-end/);
   });
   it('bu blok dosyanın sonunda, önceki ayar kurallarını ezer', () => {
     const sonra = blok.slice(blok.indexOf('@media(max-height:480px)'));
