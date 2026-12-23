@@ -265,7 +265,7 @@ function modelAdi(model, ajan) {
     return /^Gemini\b/i.test(etiket) ? etiket : MODEL_AJANLARI.gemini + ' · ' + etiket;
   }
   if (grup === 'gpt') return MODEL_AJANLARI.gpt + ' · ' + (katalog?.ad || model.trim());
-  return /^(?:claude-)?fable(?:[-\s]|$)/i.test(model?.trim()) ? 'Opus 5.5' : ajanModelAdi(model);
+  return /^(?:claude-)?fable(?:[-\s]|$)/i.test(model?.trim()) ? 'Opus' : ajanModelAdi(model);
 }
 
 function aktif(is) {
@@ -2421,7 +2421,7 @@ async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs,
 function alicePanelDurumu() {
   const katalog = kutu.modeller();
   const projeler = projeKartlari.slice(0, 60).map(({ ad, yol }) => ({ ad, yol }));
-  const modeller = { claude: [], gpt: [], gemini: [], varsayilan: 'Opus 5.5' };
+  const modeller = { claude: [], gpt: [], gemini: [], varsayilan: katalog.find(({ ajan = 'claude' }) => ajan === 'claude')?.ad ?? 'Opus' };
   for (const { ajan = 'claude', ad } of katalog) {
     if (modeller[ajan].length < 8) modeller[ajan].push(ad);
   }

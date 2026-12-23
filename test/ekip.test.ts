@@ -76,8 +76,6 @@ describe('işçi bloğu ve bağlam', () => {
     mkdirSync(path.join(home, 'skills/codex-fleet/scripts'), { recursive: true });
     writeFileSync(path.join(home, 'skills/codex-fleet/scripts/run-codex-lane.sh'), '');
     expect(isciBlogu(['gpt'], 'C:\\p', home)).toContain('run-codex-lane.sh');
-    writeFileSync(path.join(home, 'skills/codex-fleet/scripts/run-codex-lane.sh'), 'readonly MODEL_SOL="gpt-1.0-sol"');
-    expect(isciBlogu(['gpt'], 'C:\\p', home)).toContain('codex exec');
     const agy = durumYap(['gemini']); agy.gemini.arac = 'agy';
     expect(isciBlogu(['gemini'], 'C:\\p', home, agy)).toContain('agy -p');
   });

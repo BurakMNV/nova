@@ -131,9 +131,9 @@ it('picks the newest available generation and refreshes Claude aliases without f
     { slug: 'gpt-8.0-astra', visibility: 'hide' },
   ] }));
   const claudeListele = vi.fn().mockResolvedValue([
-    { value: 'opus', displayName: 'Opus 5.7' },
-    { value: 'sonnet', displayName: 'Sonnet 5.6' },
-    { value: 'haiku', displayName: 'Haiku 5.5' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-7', displayName: 'Opus 5.7' },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6' },
+    { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5' },
   ]);
   const kaynak = new ModelKaynagi(data, {
     codexDosyasi, claudeListele,
@@ -145,4 +145,33 @@ it('picks the newest available generation and refreshes Claude aliases without f
   expect(modelCoz('neon high', katalog.gruplar)).toEqual({ ajan: 'gemini', model: 'gemini-5-neon-high' });
   await kaynak.oku();
   expect(claudeListele).toHaveBeenCalledTimes(1);
+});
+
+it('takes the newest model from old and new Claude catalogues together, including single-number and dotted versions', async () => {
+  const claudeListele = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([
+    { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus 5.6' },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6' },
+    { value: 'claude-opus-5-20260101', displayName: 'Opus 5' },
+    { value: 'claude-opus-4-8', displayName: 'Opus 4.8' },
+    { value: 'opus', resolvedModel: 'claude-opus-6', displayName: 'Opus 6' },
+    { value: 'opus[1m]', resolvedModel: 'claude-opus-6[1m]', displayName: 'Opus 6 (1M)' },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-10', displayName: 'Sonnet 5.10' },
+  ]);
+  const agyListele = async () => 'gemini-4-neon-high\tNeon High\ngemini-4.5-neon-high\tNeon 4.5';
+  const kaynak = new ModelKaynagi(data, { codexDosyasi, claudeListele, agyListele });
+  expect((await kaynak.oku()).varsayilan).toBe('claude-opus-5-6');
+
+  vi.useFakeTimers({ now: Date.now() + 11 * 60_000, toFake: ['Date'] });
+  try {
+    const { gruplar } = await kaynak.oku();
+    expect(gruplar[0]?.modeller.map(({ id }) => id)).toEqual([
+      'claude-opus-6', 'claude-sonnet-5-10', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-20260101',
+    ]);
+    expect(gruplar[2]?.varsayilan).toBe('gemini-4.5-neon-high');
+    expect(modelCoz('neon', gruplar)).toEqual({ ajan: 'gemini', model: 'gemini-4.5-neon-high' });
+    expect(modelCoz('opus', gruplar)).toEqual({ ajan: 'claude', model: 'claude-opus-6' });
+  } finally {
+    vi.useRealTimers();
+  }
 });

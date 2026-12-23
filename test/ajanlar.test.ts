@@ -153,7 +153,7 @@ describe('ajanOzeti', () => {
 
     const [claude, gpt, gemini] = ozet.ajanlar;
     expect(claude?.bos).toBe(true);
-    expect(claude?.model).toBe('Opus 5.5');
+    expect(claude?.model).toBe('Opus');
     expect(claude?.mod).toBeNull();
     expect(claude?.agirlik).toBe(0);
     expect(claude?.yuzde).toBe(0);
@@ -161,13 +161,13 @@ describe('ajanOzeti', () => {
     expect(claude?.tavan).toBeNull();
 
     expect(gpt?.bos).toBe(true);
-    expect(gpt?.model).toBe('GPT 6.2 sol');
+    expect(gpt?.model).toBe('GPT');
     expect(gpt?.eforlar).toEqual([]);
     expect(gpt?.serit).toBe(0);
     expect(gpt?.tavan).toBeNull();
 
     expect(gemini?.bos).toBe(true);
-    expect(gemini?.model).toBe('Gemini 4');
+    expect(gemini?.model).toBe('Gemini');
     expect(gemini?.serit).toBe(0);
     expect(gemini?.tavan).toBeNull();
   });

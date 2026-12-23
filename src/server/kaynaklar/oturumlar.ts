@@ -13,6 +13,7 @@ import {
 import path from 'node:path';
 import type { BekleyenKarar, Etkinlik, Is, OturumOzet } from '../../shared/model.ts';
 import type { BostaIzleyici } from '../bosta.ts';
+import { VARSAYILAN_MODEL } from '../modeller.ts';
 import type { JobRecord } from '../runner/jobs.ts';
 import {
   aracGirdisi,
@@ -666,7 +667,7 @@ function modeliIsle(durum: OturumModeli, deger: unknown): void {
 
 function modelAdiCoz(durum: OturumModeli, varsayilan = 'claude'): string {
   if (durum.model && !/[<>]/.test(durum.model)) {
-    return /fable/i.test(durum.model) ? 'claude-opus-5-6' : durum.model;
+    return /fable/i.test(durum.model) ? VARSAYILAN_MODEL : durum.model;
   }
   return durum.sentetikModelGoruldu ? 'limit' : varsayilan;
 }

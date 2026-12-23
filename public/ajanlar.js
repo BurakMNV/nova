@@ -1,9 +1,9 @@
 // Ajanlar modülü: Claude / GPT / Gemini kartları (kim çalışıyor, hangi zekâ/efor, iş yükü ağırlığı, şerit tavanı).
 
 const AJAN_TANIMLARI = [
-  { ajan: 'claude', ad: 'CLAUDE', rol: 'BAŞKAN', varsayilanModel: 'Opus 5.5', seritVar: false },
-  { ajan: 'gpt', ad: 'GPT', rol: 'İŞÇİ', varsayilanModel: 'GPT 6.2 sol', seritVar: true },
-  { ajan: 'gemini', ad: 'GEMINI', rol: 'İŞÇİ', varsayilanModel: 'Gemini 4', seritVar: true },
+  { ajan: 'claude', ad: 'CLAUDE', rol: 'BAŞKAN', varsayilanModel: 'Opus', seritVar: false },
+  { ajan: 'gpt', ad: 'GPT', rol: 'İŞÇİ', varsayilanModel: 'GPT', seritVar: true },
+  { ajan: 'gemini', ad: 'GEMINI', rol: 'İŞÇİ', varsayilanModel: 'Gemini', seritVar: true },
 ];
 
 export const MODEL_AJANLARI = { claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' };

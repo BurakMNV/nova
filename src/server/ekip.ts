@@ -109,18 +109,9 @@ export function isciBlogu(isciler: readonly Saglayici[], klasor: string, claudeH
   const gruplar = yerelGruplar();
   const gptModel = gruplar.find((g) => g.ajan === 'gpt')?.varsayilan;
   const geminiModel = gruplar.find((g) => g.ajan === 'gemini')?.varsayilan;
-  // An automatically discovered fleet script may pin an older model. Nova's
-  // normal sandboxed CLI path can use the current catalogue without changing that script.
-  let codexBetikUygun = existsSync(codexBetik);
-  if (codexBetikUygun && gptModel) {
-    try {
-      const sabit = readFileSync(codexBetik, 'utf8').match(/^readonly MODEL_SOL="([^"]+)"/m)?.[1];
-      if (sabit && sabit !== gptModel) codexBetikUygun = false;
-    } catch { /* Existing custom script remains usable. */ }
-  }
   const satirlar = isciler.map((s) => {
     if (s === 'gpt') {
-      return codexBetikUygun
+      return existsSync(codexBetik)
         ? `- GPT işçisi: bash "${codexBetik}" --lane <ad> --dir "${klasor}" --brief-file <brief.md>`
         : `- GPT işçisi: codex exec --skip-git-repo-check --sandbox workspace-write -m "${gptModel}" --cd "${klasor}" -  (brief stdin'den)`;
     }

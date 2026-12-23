@@ -363,6 +363,9 @@ function kasayiBesle() {
 }
 kasayiBesle();
 const kasaSaati = setInterval(kasayiBesle, 60000);
+// Panel günlerce açık kalsa da yeni modeller gelsin; kataloglar günde bir sorulduğu için saatlik yoklama ucuzdur.
+void modelKaynagi.oku();
+const modelSaati = setInterval(() => void modelKaynagi.oku(), 60 * 60_000);
 
 let kapaniyor = false;
 async function kapan(neden: string): Promise<void> {
@@ -370,6 +373,7 @@ async function kapan(neden: string): Promise<void> {
   kapaniyor = true;
   clearInterval(merkezSaati);
   clearInterval(kasaSaati);
+  clearInterval(modelSaati);
   kasayiBesle();
   console.log(`${neden}, kapanıyor`);
   const adimlar = [

@@ -10,7 +10,8 @@ import { VERI_KOKU } from './config.ts';
 export const VARSAYILAN_MODEL = 'claude-opus-5-6';
 export const GPT_VARSAYILAN = 'gpt-6.3-astra';
 const GEMINI_VARSAYILAN = 'auto';
-const GEMINI_TTL = 24 * 60 * 60_000;
+const KATALOG_TTL = 24 * 60 * 60_000;
+const TEKRAR_DENE = 10 * 60_000;
 const CODEX_DOSYASI = path.join(homedir(), '.codex', 'models_cache.json');
 const GEMINI_DOSYA_ADI = 'modeller-gemini.json';
 const CLAUDE_DOSYA_ADI = 'modeller-claude.json';
@@ -45,13 +46,13 @@ function enYeniGpt(modeller: Model[]): string {
 
 function enYeniGemini(modeller: Model[]): string {
   const adaylar = modeller.flatMap(({ id }) => {
-    const m = /^gemini-(\d+)-([a-z]+)-(high|xhigh|medium|low)$/.exec(id);
-    return m ? [{ id, surum: Number(m[1]), aile: m[2], efor: m[3] }] : [];
+    const m = /^gemini-(\d+(?:\.\d+)*)-([a-z]+)-(high|xhigh|medium|low)$/.exec(id);
+    return m ? [{ id, surum: m[1]!, aile: m[2], efor: m[3] }] : [];
   });
   const aileSirasi = ['neon', 'pro', 'carbon', 'hydrogen'];
   const eforSirasi = ['high', 'xhigh', 'medium', 'low'];
   const sira = (liste: string[], deger: string) => liste.includes(deger) ? liste.indexOf(deger) : liste.length;
-  adaylar.sort((a, b) => b.surum - a.surum ||
+  adaylar.sort((a, b) => surumKarsilastir(a.surum, b.surum) ||
     sira(aileSirasi, a.aile!) - sira(aileSirasi, b.aile!) ||
     sira(eforSirasi, a.efor!) - sira(eforSirasi, b.efor!));
   return adaylar[0]?.id ?? modeller[0]?.id ?? GEMINI_VARSAYILAN;
@@ -68,23 +69,30 @@ function gruplarOlustur(gpt: Model[] = [], gemini: Model[] = [], claude: Model[]
   ];
 }
 
-function claudeModelleri(kayitlar: Array<{ value: string; displayName: string }>): Model[] {
-  const gunceller = ['opus', 'sonnet', 'haiku'].flatMap((aile) => {
-    const kayit = kayitlar.find(({ value }) => value === aile);
-    const surum = kayit?.displayName.match(/\b(\d+(?:\.\d+)+)\b/)?.[1];
-    return kayit && surum ? [{ id: 'claude-' + aile + '-' + surum.replaceAll('.', '-'), ad: kayit.displayName }] : [];
-  });
-  const eski = kayitlar.filter(({ value }) =>
-    /^claude-(?:opus|sonnet|haiku)-(?:[5-9]|\d{2,})(?:-\d+)+$/.test(value) &&
-    !gunceller.some(({ id }) => id === value)).map(({ value, displayName }) => ({ id: value, ad: displayName }));
-  return [...gunceller, ...eski];
+/** Nova'nın çalıştırdığı Claude modelleri: 5. nesil ve sonrası ("claude-opus-6" gibi tek sayılı adlar dahil). */
+export const CLAUDE_ID = /^claude-(?:opus|sonnet|haiku)-(?:[5-9]|\d{2,})(?:-\d+)*$/;
+
+interface ClaudeKaydi { value: string; resolvedModel?: string; displayName: string }
+
+/** Her ailenin en yenisi başta (Opus, Sonnet, Haiku), eskiler arkada. */
+function claudeModelleri(kayitlar: ClaudeKaydi[]): Model[] {
+  const modeller = new Map<string, Model>();
+  for (const { value, resolvedModel, displayName } of kayitlar) {
+    const id = resolvedModel ?? value;
+    if (value !== 'default' && CLAUDE_ID.test(id)) modeller.set(id, { id, ad: displayName });
+  }
+  // Sondaki sekiz haneli tarih sürüm sayılmaz: claude-opus-5-20260101, claude-opus-5-6'dan yeni değildir.
+  const surum = ({ id }: Model) => id.replace(/^claude-[a-z]+-/, '').replace(/-\d{8}$/, '');
+  const sirali = [...modeller.values()].sort((a, b) => surumKarsilastir(surum(a), surum(b)));
+  const enYeniler = ['opus', 'sonnet', 'haiku'].flatMap((aile) => sirali.find(({ id }) => id.startsWith(`claude-${aile}-`)) ?? []);
+  return [...new Set([...enYeniler, ...sirali])];
 }
 
 function claudeOnbellegi(dosya: string): { modeller: Model[]; guncellendi: number } {
   try {
     const ham = JSON.parse(readFileSync(dosya, 'utf8'));
     const modeller = girdiler(ham?.modeller).flatMap(({ id, ad }) =>
-      typeof id === 'string' && /^claude-(?:opus|sonnet|haiku)-\d+(?:-\d+)+$/.test(id) && typeof ad === 'string' ? [{ id, ad }] : []);
+      typeof id === 'string' && CLAUDE_ID.test(id) && typeof ad === 'string' ? [{ id, ad }] : []);
     return { modeller, guncellendi: Date.parse(ham?.guncellendi) };
   } catch {
     return { modeller: [], guncellendi: 0 };
@@ -114,7 +122,7 @@ function gptModelleri(dosya: string): Model[] {
 function geminiOnbellegi(metin: string): { modeller: Model[]; guncellendi: number } {
   const ham = JSON.parse(metin);
   const modeller = girdiler(ham?.modeller).flatMap(({ id, ad }) =>
-    typeof id === 'string' && /^gemini-[a-z0-9-]+$/.test(id) && typeof ad === 'string' ? [{ id, ad }] : []);
+    typeof id === 'string' && /^gemini-[a-z0-9.-]+$/.test(id) && typeof ad === 'string' ? [{ id, ad }] : []);
   return { modeller, guncellendi: Date.parse(ham?.guncellendi) };
 }
 
@@ -134,7 +142,7 @@ function geminiSatirlari(cikti: string): Model[] {
   for (const satir of cikti.split(/\r?\n/)) {
     const [hamId, hamAd] = satir.split('\t');
     const id = hamId?.trim();
-    if (!id || !/^gemini-[a-z0-9-]+$/.test(id)) continue;
+    if (!id || !/^gemini-[a-z0-9.-]+$/.test(id)) continue;
     modeller.set(id, { id, ad: hamAd?.trim() || id });
   }
   return [...modeller.values()];
@@ -161,7 +169,7 @@ export class ModelKaynagi {
     agyYolu?: string;
     agyListele?: AgyListele;
     codexDosyasi?: string;
-    claudeListele?: () => Promise<Array<{ value: string; displayName: string }>>;
+    claudeListele?: () => Promise<ClaudeKaydi[]>;
   } = {}) {
     this.geminiDosyasi = path.join(dataDir, GEMINI_DOSYA_ADI);
     this.claudeDosyasi = path.join(dataDir, CLAUDE_DOSYA_ADI);
@@ -170,11 +178,11 @@ export class ModelKaynagi {
 
   async oku(): Promise<ModelKatalogu> {
     if (!this.geminiYoklama || Date.now() >= this.geminiGecerlilik) {
-      this.geminiGecerlilik = Date.now() + GEMINI_TTL;
+      this.geminiGecerlilik = Date.now() + KATALOG_TTL;
       this.geminiYoklama = this.geminiOku();
     }
     if (!this.claudeYoklama || Date.now() >= this.claudeGecerlilik) {
-      this.claudeGecerlilik = Date.now() + GEMINI_TTL;
+      this.claudeGecerlilik = Date.now() + KATALOG_TTL;
       this.claudeYoklama = this.claudeOku();
     }
     const [gemini, claude] = await Promise.all([this.geminiYoklama, this.claudeYoklama]);
@@ -189,17 +197,26 @@ export class ModelKaynagi {
 
   private async claudeOku(): Promise<Model[]> {
     const cache = claudeOnbellegi(this.claudeDosyasi);
-    if (!this.secenek.claudeListele || (cache.modeller.length && Date.now() < cache.guncellendi + GEMINI_TTL)) {
+    if (!this.secenek.claudeListele) return cache.modeller;
+    if (cache.modeller.length && Date.now() < cache.guncellendi + KATALOG_TTL) {
+      this.claudeGecerlilik = cache.guncellendi + KATALOG_TTL;
       return cache.modeller;
     }
-    try {
-      const modeller = claudeModelleri(await this.secenek.claudeListele());
-      if (!modeller.some(({ id }) => id.startsWith('claude-opus-'))) return cache.modeller;
-      await mkdir(path.dirname(this.claudeDosyasi), { recursive: true });
-      await writeFile(this.claudeDosyasi, JSON.stringify({ guncellendi: new Date().toISOString(), modeller }), 'utf8');
-      return modeller;
-    } catch {
+    const modeller = claudeModelleri(await this.secenek.claudeListele().catch(() => []));
+    if (!modeller.some(({ id }) => id.startsWith('claude-opus-'))) {
+      this.claudeGecerlilik = Date.now() + TEKRAR_DENE;
       return cache.modeller;
+    }
+    await this.sakla(this.claudeDosyasi, new Date().toISOString(), modeller);
+    return modeller;
+  }
+
+  private async sakla(dosya: string, guncellendi: string, modeller: Model[]): Promise<void> {
+    try {
+      await mkdir(path.dirname(dosya), { recursive: true });
+      await writeFile(dosya, JSON.stringify({ guncellendi, modeller }), 'utf8');
+    } catch {
+      // Disk önbelleği yazılamasa da canlı katalog kullanılabilir.
     }
   }
 
@@ -210,8 +227,8 @@ export class ModelKaynagi {
       onbellek = kayit.modeller;
       if (onbellek.length && Number.isFinite(kayit.guncellendi)) {
         this.guncellendi = new Date(kayit.guncellendi).toISOString();
-        if (Date.now() < kayit.guncellendi + GEMINI_TTL) {
-          this.geminiGecerlilik = kayit.guncellendi + GEMINI_TTL;
+        if (Date.now() < kayit.guncellendi + KATALOG_TTL) {
+          this.geminiGecerlilik = kayit.guncellendi + KATALOG_TTL;
           return onbellek;
         }
       }
@@ -219,6 +236,7 @@ export class ModelKaynagi {
       // Geçerli önbellek yok.
     }
 
+    this.geminiGecerlilik = Date.now() + TEKRAR_DENE;
     const listele = this.secenek.agyListele ?? agyListele;
     try {
       const cikti = await listele('agy').catch((hata: unknown) => {
@@ -227,13 +245,9 @@ export class ModelKaynagi {
       });
       const modeller = geminiSatirlari(cikti);
       if (!modeller.length) return onbellek;
+      this.geminiGecerlilik = Date.now() + KATALOG_TTL;
       this.guncellendi = new Date().toISOString();
-      try {
-        await mkdir(path.dirname(this.geminiDosyasi), { recursive: true });
-        await writeFile(this.geminiDosyasi, JSON.stringify({ guncellendi: this.guncellendi, modeller }), 'utf8');
-      } catch {
-        // Disk önbelleği yazılamasa da canlı katalog kullanılabilir.
-      }
+      await this.sakla(this.geminiDosyasi, this.guncellendi, modeller);
       return modeller;
     } catch {
       return onbellek;
@@ -314,9 +328,9 @@ export function modelCoz(metin: string, gruplar = yerelGruplar()): ModelSonucu {
     const eforlar = ['low', 'medium', 'high', 'xhigh'];
     const uzaklik = (aday: string) => Math.abs(eforlar.indexOf(aday) - eforlar.indexOf(efor));
     const aday = gemini.modeller.flatMap(({ id }) => {
-      const eslesme = new RegExp(`^gemini-(\\d+)-${aile}-(low|medium|high|xhigh)$`).exec(id);
-      return eslesme ? [{ id, surum: Number(eslesme[1]), efor: eslesme[2]! }] : [];
-    }).sort((a, b) => b.surum - a.surum || uzaklik(a.efor) - uzaklik(b.efor))[0]?.id;
+      const eslesme = new RegExp(`^gemini-(${surumDeseni})-${aile}-(low|medium|high|xhigh)$`).exec(id);
+      return eslesme ? [{ id, surum: eslesme[1]!, efor: eslesme[2]! }] : [];
+    }).sort((a, b) => surumKarsilastir(a.surum, b.surum) || uzaklik(a.efor) - uzaklik(b.efor))[0]?.id;
     if (aday) return sec(gemini, aday);
   }
 
