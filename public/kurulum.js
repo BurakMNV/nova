@@ -1,7 +1,7 @@
 // Kurulum sihirbazı (TR/EN) ve Ayarlar → Asistan. Komut çalıştırmaz: kurulum/giriş komutunu
 // kullanıcı kendi terminalinde çalıştırır; API anahtarı yalnız sunucuya gider, ekranda gösterilmez.
 const EN = globalThis.novaDil ? globalThis.novaDil.kod === 'en' : !/^tr\b/i.test(navigator.language || 'tr');
-const t = (tr, en) => (EN ? en : tr);
+export const t = (tr, en) => (EN ? en : tr);
 const token = document.querySelector('meta[name="orkestra-token"]')?.content || '';
 const demo = new URLSearchParams(location.search).has('demo');
 const AD = 'Nova';
@@ -15,7 +15,7 @@ async function api(yol, govde) {
   return veri;
 }
 
-function el(etiket, ozellik = {}, ...cocuklar) {
+export function el(etiket, ozellik = {}, ...cocuklar) {
   const d = document.createElement(etiket);
   for (const [k, v] of Object.entries(ozellik)) {
     if (k === 'class') d.className = v;

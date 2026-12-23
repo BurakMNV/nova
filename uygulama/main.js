@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { pencereyiTepsiyeGonder } = require('./tepsi.js');
-const { app, BrowserWindow, dialog, Menu, Tray, session, shell, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, Menu, Notification, Tray, session, shell, screen, ipcMain } = require('electron');
 const {
   ilkWindowsTercihiniKur,
   tercihOku,
@@ -30,12 +30,14 @@ const {
 } = require('./kimlik.js');
 const { t } = require('./dil.js');
 const { sdkHazirla } = require('./sdk.js');
+const { guncellemeBul, kurulumuIndir, kurulumuBaslat } = require('./guncelleme.js');
 
 const PANEL_URL = `${HEDEF_KOKEN}/`;
 const YOKLAMA_ARALIK_MS = 500;
 const ACILIS_GORUNUR_MS = 1150;
 const YOKLAMA_SURE_MS = 60_000;
 const DUMAN_ZAMAN_ASIMI_MS = 20_000;
+const GUNCELLEME_ARALIK_MS = 6 * 60 * 60_000;
 
 const IZINLI_IZINLER = new Set(['media', 'clipboard-sanitized-write']);
 const YUKLENIYOR_YOL = path.join(__dirname, 'yukleniyor.html');
@@ -245,6 +247,61 @@ async function kapatmaOnayiIste(calisanSayisi) {
   return 'vazgec';
 }
 
+async function guncellemeOnayiIste(calisanSayisi) {
+  const { response } = await dialog.showMessageBox(anaPencere, {
+    type: 'warning',
+    title: kimlik.ad,
+    message: t(`${calisanSayisi} panel işi çalışıyor. Güncelleme bu işleri durdurur.`, `${calisanSayisi} panel jobs are running. Updating stops them.`),
+    buttons: [t('İşleri durdur ve güncelle', 'Stop jobs and update'), t('Vazgeç', 'Cancel')],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  return response === 0 ? 'durdur' : 'vazgec';
+}
+
+let guncelleme = null; // { surum, sayfa, adres, ozet, durum: 'var' | 'iniyor' | 'hata', yuzde, yol }
+const guncellemeKlasoru = () => path.join(app.getPath('userData'), 'guncelleme');
+const guncellemeOzeti = () => guncelleme && {
+  surum: guncelleme.surum, mevcut: app.getVersion(), sayfa: guncelleme.sayfa,
+  durum: guncelleme.durum, yuzde: guncelleme.yuzde, kurulabilir: app.isPackaged,
+};
+function guncellemeDurumu(degisen) {
+  Object.assign(guncelleme, degisen);
+  if (anaPencere && !anaPencere.isDestroyed()) anaPencere.webContents.send('nova:guncelleme-durum', guncellemeOzeti());
+}
+async function guncellemeyiYokla() {
+  if (guncelleme?.durum === 'iniyor') return;
+  try {
+    const yeni = await guncellemeBul(app.getVersion());
+    if (!yeni || yeni.surum === guncelleme?.surum) return;
+    guncelleme = yeni;
+    guncellemeDurumu({ durum: 'var', yuzde: 0 });
+    if (tepside && Notification.isSupported()) {
+      const bildirim = new Notification({ title: t('Güncelleme var', 'Update available'), body: `Nova ${yeni.surum}`, icon: IKON_YOL });
+      bildirim.on('click', () => tepsidenAc());
+      bildirim.show();
+    }
+  } catch { /* İnternet yoksa sonraki yoklamada denenir. */ }
+}
+async function guncellemeyiKur() {
+  if (!guncelleme || guncelleme.durum === 'iniyor' || !app.isPackaged) return;
+  try {
+    if (!guncelleme.yol || !fs.existsSync(guncelleme.yol)) {
+      guncellemeDurumu({ durum: 'iniyor', yuzde: 0 });
+      const yol = await kurulumuIndir(guncelleme, guncellemeKlasoru(), (yuzde) => {
+        if (yuzde !== guncelleme.yuzde) guncellemeDurumu({ yuzde });
+      });
+      guncelleme.yol = yol;
+    }
+    await kapanisAkisi(guncelleme.yol);
+    guncellemeDurumu({ durum: 'var' }); // buraya yalnız kullanıcı kapanıştan vazgeçerse gelinir
+  } catch (err) {
+    process.stderr.write(`Güncelleme: ${err?.message || err}\n`);
+    guncellemeDurumu({ durum: 'hata' });
+  }
+}
+
 async function durmayanIsleriBildir(durmayanlar) {
   if (!Array.isArray(durmayanlar) || !durmayanlar.length) return;
   const secenekler = {
@@ -263,7 +320,7 @@ async function durmayanIsleriBildir(durmayanlar) {
   }
 }
 
-async function kapanisAkisi() {
+async function kapanisAkisi(kurulumDosyasi) {
   if (DUMAN_MODU || kapanisBitti) {
     yoklamayiDurdur();
     app.exit(0);
@@ -273,7 +330,7 @@ async function kapanisAkisi() {
   kapanisSuruyor = true;
 
   try {
-    const sonuc = await sunucu.kapat({ onayIste: kapatmaOnayiIste, durmayanBildir: durmayanIsleriBildir });
+    const sonuc = await sunucu.kapat({ onayIste: kurulumDosyasi ? guncellemeOnayiIste : kapatmaOnayiIste, durmayanBildir: durmayanIsleriBildir });
     if (sonuc && sonuc.iptal) {
       kapanisSuruyor = false;
       return;
@@ -282,6 +339,7 @@ async function kapanisAkisi() {
     if (tepsi) { tepsi.destroy(); tepsi = undefined; }
     pidTemizle(kimlik.pidDosyasi, process.pid);
     kapanisBitti = true;
+    if (kurulumDosyasi) kurulumuBaslat(kurulumDosyasi);
     app.exit(0);
   } catch {
     if (sunucu) sunucu.acilTemizleSenkron();
@@ -521,6 +579,11 @@ function pencereOlustur() {
     setImmediate(() => pencereyiTepsiyeGonder(pencere, () => tepside && !kapanisSuruyor));
     return true;
   });
+  ipcMain.handle('nova:guncelleme', (event, istek) => {
+    if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
+    if (istek === 'kur') void guncellemeyiKur();
+    return guncellemeOzeti();
+  });
   const uyandirmaGoster = (event) => {
     if (panelIpcYetkiliMi(event, pencere) && (tepside || pencere.isMinimized())) tepsidenAc();
   };
@@ -534,6 +597,7 @@ function pencereOlustur() {
   pencere.once('closed', () => {
     ipcMain.removeHandler('orkestra:display');
     ipcMain.removeHandler('orkestra:wake-prefs');
+    ipcMain.removeHandler('nova:guncelleme');
     ipcMain.off('orkestra:wake-show', uyandirmaGoster);
     ipcMain.off('orkestra:wake-state', uyandirmaDurumuYaz);
     ipcMain.removeHandler('orkestra:tray-close');
@@ -671,6 +735,11 @@ if (kilitAlindi) {
   });
 
   app.whenReady().then(() => {
+    if (!DUMAN_MODU) {
+      try { fs.rmSync(guncellemeKlasoru(), { recursive: true, force: true }); } catch { /* Kurulum hâlâ açıksa sonraki açılışta silinir. */ }
+      void guncellemeyiYokla();
+      setInterval(() => void guncellemeyiYokla(), GUNCELLEME_ARALIK_MS);
+    }
     uyandirmaDosyasi = path.join(app.getPath('userData'), 'uyandirma-tercihi.json');
     uyandirmaTercihi = DUMAN_MODU ? { arka: false, oturum: false }
       : process.platform === 'win32' && !BEKLE_MODU

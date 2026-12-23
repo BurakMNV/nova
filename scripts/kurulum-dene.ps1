@@ -39,6 +39,11 @@ Assert ((Get-Content $data -Raw) -eq $token) 'user data survives the update'
 if ($CheckShortcuts) { foreach ($link in $links) { Assert (Test-Path $link) "shortcut survives the update $link" } }
 Start-Process $exe
 Assert (Wait-Until 240 { Test-Panel }) 'updated app opens'
+if ($CheckShortcuts) {
+    # The in-app update runs the installer like this; Nova must come back by itself (with the real profile, so CI only).
+    Start-Process (Resolve-Path $Setup) -ArgumentList '--updated', '/S', '--force-run', "/D=$Folder" -Wait
+    Assert (Wait-Until 240 { Test-Panel }) 'in-app update reopens the app'
+}
 
 Start-Process (Join-Path $Folder 'Uninstall Nova.exe') -ArgumentList '/S' -Wait
 Assert (Wait-Until 60 { -not (Test-Path $exe) }) 'uninstalled while running'

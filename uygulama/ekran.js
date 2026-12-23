@@ -5,6 +5,12 @@ contextBridge.exposeInMainWorld('orkestraEkran', {
   oku: () => ipcRenderer.invoke('orkestra:display', 'read'),
 });
 
+contextBridge.exposeInMainWorld('novaGuncelleme', {
+  oku: () => ipcRenderer.invoke('nova:guncelleme', 'oku'),
+  kur: () => ipcRenderer.invoke('nova:guncelleme', 'kur'),
+  dinle: isle => ipcRenderer.on('nova:guncelleme-durum', (_olay, durum) => isle(durum)),
+});
+
 contextBridge.exposeInMainWorld('orkestraUyandirma', {
   oku: () => ipcRenderer.invoke('orkestra:wake-prefs', null),
   ayarla: ayar => ipcRenderer.invoke('orkestra:wake-prefs', ayar),

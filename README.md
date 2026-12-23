@@ -49,7 +49,9 @@ Node.js is included, and Nova opens by itself when the install ends.
   from this repository, then choose **More info → Run anyway**. `SHA256SUMS.txt` on the release page has the checksum.
 - The first launch downloads the Claude connection (Anthropic's Agent SDK, about 175 MB) from npm. It has its own license,
   so it is not part of the installer.
-- Your settings and data live in `%APPDATA%\Nova` and survive updates and uninstalls. To update, run the newer installer.
+- Your settings and data live in `%APPDATA%\Nova` and survive updates and uninstalls.
+- Nova asks GitHub for a newer release when it opens and every six hours, and shows **Update available**. One click downloads it,
+  checks its SHA-256 and reopens Nova. Nothing is installed until you click. (From 1.1.1 or older, run the new installer once.)
 - Voice needs no Python and no graphics card. The first launch downloads the engine ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT)
   and the "Hey Nova" model, about 70 MB; your first dictation downloads its own model, about 190 MB. Audio is transcribed on your computer.
   If Nova asks for it, install the [Microsoft Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).

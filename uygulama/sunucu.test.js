@@ -554,7 +554,7 @@ describe('main.js ve yukleniyor.html sozlesme kontrolleri', () => {
     assert.equal(/flashFrame\s*\(/.test(kaynak), false, 'flashFrame kullanilmamali');
 
     const focusEslesmeler = kaynak.match(/\.focus\s*\(/g) || [];
-    const showEslesmeler = kaynak.match(/\.show\s*\(/g) || [];
+    const showEslesmeler = kaynak.match(/(?<!bildirim)\.show\s*\(/g) || [];
     assert.equal(focusEslesmeler.length, 1, 'focus() yalniz kullanici veya sesle geri acilista olmali');
     assert.equal(showEslesmeler.length, 2, 'show() ilk boya veya acik geri donus disinda olmamali');
     assert.match(kaynak, /once\('ready-to-show',[\s\S]{0,100}pencere\.show/);

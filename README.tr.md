@@ -49,8 +49,9 @@ Node.js içinde gelir, kurulum bitince Nova kendiliğinden açılır.
   indirdiğinden emin ol, sonra **Ek bilgi → Yine de çalıştır** de. Doğrulama özeti sürüm sayfasındaki `SHA256SUMS.txt` dosyasında.
 - İlk açılışta Claude bağlantısı (Anthropic Agent SDK, yaklaşık 175 MB) npm'den iner. Kendi lisansı olduğu için
   kurulum dosyasında yer almaz.
-- Ayarların ve verilerin `%APPDATA%\Nova` klasöründe durur; güncellemede ve kaldırmada silinmez. Güncellemek için yeni
-  kurulum dosyasını çalıştır.
+- Ayarların ve verilerin `%APPDATA%\Nova` klasöründe durur; güncellemede ve kaldırmada silinmez.
+- Nova açılınca ve altı saatte bir GitHub'da yeni sürüm arar, varsa **Güncelleme var** der. Tek tıkla indirir, SHA-256 özetini
+  doğrular ve yeniden açılır. Sen tıklamadan bir şey kurulmaz. (1.1.1 ve öncesinden bir kez yeni kurulum dosyasını çalıştır.)
 - Ses için Python da ekran kartı da gerekmez. İlk açılışta motor ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT) ve "Hey Nova"
   modeli iner, yaklaşık 70 MB; ilk diktede dikte modeli iner, yaklaşık 190 MB. Ses bilgisayarında yazıya çevrilir.
   Nova isterse [Microsoft Visual C++ bileşenini](https://aka.ms/vs/17/release/vc_redist.x64.exe) kur.
