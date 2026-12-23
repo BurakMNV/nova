@@ -117,7 +117,7 @@ describe('Model seçimi API akışı', () => {
     expect(katalog.json().gruplar.map(({ ajan }: { ajan: string }) => ajan)).toEqual(['claude', 'gpt', 'gemini']);
     const yanit = await komut('xyz');
     expect(yanit.statusCode).toBe(400);
-    expect(yanit.json()).toEqual({ hata: 'model-bilinmiyor', oneriler: expect.arrayContaining(['claude-opus-5-5']) });
+    expect(yanit.json()).toEqual({ hata: 'model-bilinmiyor', oneriler: expect.arrayContaining(['claude-opus-5-6']) });
     expect(jobs.list()).toHaveLength(0);
     expect(query).not.toHaveBeenCalled();
     expect(baslat).not.toHaveBeenCalled();
@@ -161,11 +161,11 @@ describe('Model seçimi API akışı', () => {
     } finally {
       takipBitti();
     }
-    await vi.waitFor(() => expect(jobs.get(id)).toMatchObject({ state: 'idle', ajan: 'gpt', model: 'gpt-6.2-sol' }));
+    await vi.waitFor(() => expect(jobs.get(id)).toMatchObject({ state: 'idle', ajan: 'gpt', model: 'gpt-6.3-astra' }));
     expect(baslat.mock.calls.map(([, , opts]) => opts.env?.ORKESTRA_OPERATOR_MODEL))
-      .toEqual(['gemini-4-pro-high', 'gemini-4-pro-high', 'gpt-6.2-sol']);
+      .toEqual(['gemini-4-pro-high', 'gemini-4-pro-high', 'gpt-6.3-astra']);
     expect(briefs.slice(1).every((brief) => brief.endsWith(`Önceki tur\n${rapor.slice(-4000)}`))).toBe(true);
-    expect(jobs.getAkis(id)?.map(({ metin }) => metin)).toContain('Model değişti: gpt-6.2-sol.');
+    expect(jobs.getAkis(id)?.map(({ metin }) => metin)).toContain('Model değişti: gpt-6.3-astra.');
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -176,14 +176,14 @@ describe('Model seçimi API akışı', () => {
       method: 'POST', url: `/api/is/${id}/ayar`, headers, payload: { model: 'cipiti' },
     });
     expect(ayar.statusCode).toBe(200);
-    expect(jobs.get(id)).toMatchObject({ ajan: 'gpt', model: 'gpt-6.2-sol' });
+    expect(jobs.get(id)).toMatchObject({ ajan: 'gpt', model: 'gpt-6.3-astra' });
     expect(baslat).toHaveBeenCalledOnce();
     const devam = await app.inject({
       method: 'POST', url: '/api/komut', headers, payload: { proje, metin: 'Aynı iş' },
     });
     expect(devam.json()).toEqual({ id, devam: true });
     await vi.waitFor(() => expect(jobs.get(id)?.state).toBe('idle'));
-    expect(baslat.mock.calls[1]?.[2].env?.ORKESTRA_OPERATOR_MODEL).toBe('gpt-6.2-sol');
+    expect(baslat.mock.calls[1]?.[2].env?.ORKESTRA_OPERATOR_MODEL).toBe('gpt-6.3-astra');
     expect(query).not.toHaveBeenCalled();
   });
 

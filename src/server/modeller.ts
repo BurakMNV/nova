@@ -7,16 +7,19 @@ import { promisify } from 'node:util';
 import type { ModelAjani, ModelGrubu, ModelKatalogu, YetenekSecenek } from '../shared/model.ts';
 import { VERI_KOKU } from './config.ts';
 
-export const VARSAYILAN_MODEL = 'claude-opus-5-5';
-export const GPT_VARSAYILAN = 'gpt-6.2-sol';
+export const VARSAYILAN_MODEL = 'claude-opus-5-6';
+export const GPT_VARSAYILAN = 'gpt-6.3-astra';
 const GEMINI_VARSAYILAN = 'auto';
 const GEMINI_TTL = 24 * 60 * 60_000;
 const CODEX_DOSYASI = path.join(homedir(), '.codex', 'models_cache.json');
 const GEMINI_DOSYA_ADI = 'modeller-gemini.json';
+const CLAUDE_DOSYA_ADI = 'modeller-claude.json';
 const CLAUDE_MODELLERI = [
-  { id: VARSAYILAN_MODEL, ad: 'Opus 5.5' },
-  { id: 'claude-sonnet-5-5', ad: 'Sonnet 5.5' },
+  { id: VARSAYILAN_MODEL, ad: 'Opus 5.6' },
+  { id: 'claude-sonnet-5-6', ad: 'Sonnet 5.6' },
   { id: 'claude-haiku-5-5', ad: 'Haiku 5.5' },
+  { id: 'claude-opus-5-5', ad: 'Opus 5.5' },
+  { id: 'claude-sonnet-5-5', ad: 'Sonnet 5.5' },
 ];
 
 export interface ModelSecimi {
@@ -31,13 +34,61 @@ function varsayilanIlk(modeller: Model[], id: string): Model[] {
   return [modeller.find((model) => model.id === id) ?? { id, ad: id }, ...modeller.filter((model) => model.id !== id)];
 }
 
-function gruplarOlustur(gpt: Model[] = [], gemini: Model[] = []): ModelGrubu[] {
-  const geminiVarsayilan = gemini[0]?.id ?? GEMINI_VARSAYILAN;
+const surumKarsilastir = (a: string, b: string) => b.localeCompare(a, 'en', { numeric: true });
+
+function enYeniGpt(modeller: Model[]): string {
+  return [...modeller].filter(({ id }) => /^gpt-\d/.test(id)).sort((a, b) =>
+    surumKarsilastir(a.id.match(/^gpt-([\d.]+)/)?.[1] ?? '', b.id.match(/^gpt-([\d.]+)/)?.[1] ?? '')
+    || Number(/-astra$/.test(b.id)) - Number(/-astra$/.test(a.id)))[0]?.id
+    ?? modeller[0]?.id ?? GPT_VARSAYILAN;
+}
+
+function enYeniGemini(modeller: Model[]): string {
+  const adaylar = modeller.flatMap(({ id }) => {
+    const m = /^gemini-(\d+)-([a-z]+)-(high|xhigh|medium|low)$/.exec(id);
+    return m ? [{ id, surum: Number(m[1]), aile: m[2], efor: m[3] }] : [];
+  });
+  const aileSirasi = ['neon', 'pro', 'carbon', 'hydrogen'];
+  const eforSirasi = ['high', 'xhigh', 'medium', 'low'];
+  const sira = (liste: string[], deger: string) => liste.includes(deger) ? liste.indexOf(deger) : liste.length;
+  adaylar.sort((a, b) => b.surum - a.surum ||
+    sira(aileSirasi, a.aile!) - sira(aileSirasi, b.aile!) ||
+    sira(eforSirasi, a.efor!) - sira(eforSirasi, b.efor!));
+  return adaylar[0]?.id ?? modeller[0]?.id ?? GEMINI_VARSAYILAN;
+}
+
+function gruplarOlustur(gpt: Model[] = [], gemini: Model[] = [], claude: Model[] = CLAUDE_MODELLERI): ModelGrubu[] {
+  const claudeVarsayilan = claude.find(({ id }) => id.startsWith('claude-opus-'))?.id ?? VARSAYILAN_MODEL;
+  const gptVarsayilan = enYeniGpt(gpt);
+  const geminiVarsayilan = enYeniGemini(gemini);
   return [
-    { ajan: 'claude', ad: 'Claude', varsayilan: VARSAYILAN_MODEL, modeller: CLAUDE_MODELLERI },
-    { ajan: 'gpt', ad: 'GPT', varsayilan: GPT_VARSAYILAN, modeller: varsayilanIlk(gpt, GPT_VARSAYILAN) },
-    { ajan: 'gemini', ad: 'Gemini', varsayilan: geminiVarsayilan, modeller: gemini.length ? gemini : [{ id: GEMINI_VARSAYILAN, ad: 'Gemini' }] },
+    { ajan: 'claude', ad: 'Claude', varsayilan: claudeVarsayilan, modeller: varsayilanIlk(claude, claudeVarsayilan) },
+    { ajan: 'gpt', ad: 'GPT', varsayilan: gptVarsayilan, modeller: varsayilanIlk(gpt, gptVarsayilan) },
+    { ajan: 'gemini', ad: 'Gemini', varsayilan: geminiVarsayilan, modeller: gemini.length ? varsayilanIlk(gemini, geminiVarsayilan) : [{ id: GEMINI_VARSAYILAN, ad: 'Gemini' }] },
   ];
+}
+
+function claudeModelleri(kayitlar: Array<{ value: string; displayName: string }>): Model[] {
+  const gunceller = ['opus', 'sonnet', 'haiku'].flatMap((aile) => {
+    const kayit = kayitlar.find(({ value }) => value === aile);
+    const surum = kayit?.displayName.match(/\b(\d+(?:\.\d+)+)\b/)?.[1];
+    return kayit && surum ? [{ id: 'claude-' + aile + '-' + surum.replaceAll('.', '-'), ad: kayit.displayName }] : [];
+  });
+  const eski = kayitlar.filter(({ value }) =>
+    /^claude-(?:opus|sonnet|haiku)-(?:[5-9]|\d{2,})(?:-\d+)+$/.test(value) &&
+    !gunceller.some(({ id }) => id === value)).map(({ value, displayName }) => ({ id: value, ad: displayName }));
+  return [...gunceller, ...eski];
+}
+
+function claudeOnbellegi(dosya: string): { modeller: Model[]; guncellendi: number } {
+  try {
+    const ham = JSON.parse(readFileSync(dosya, 'utf8'));
+    const modeller = girdiler(ham?.modeller).flatMap(({ id, ad }) =>
+      typeof id === 'string' && /^claude-(?:opus|sonnet|haiku)-\d+(?:-\d+)+$/.test(id) && typeof ad === 'string' ? [{ id, ad }] : []);
+    return { modeller, guncellendi: Date.parse(ham?.guncellendi) };
+  } catch {
+    return { modeller: [], guncellendi: 0 };
+  }
 }
 
 const codexDislanan = new Set(['codex-auto-review', 'gpt-reserve']);
@@ -50,7 +101,7 @@ function gptModelleri(dosya: string): Model[] {
     const modeller = new Map<string, Model>();
     for (const kayit of girdiler(ham?.models)) {
       const id = kayit.slug;
-      if (kayit.visibility !== 'list' || typeof id !== 'string' || !id || codexDislanan.has(id)) continue;
+      if (kayit.visibility !== 'list' || typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(id) || codexDislanan.has(id)) continue;
       const ad = typeof kayit.display_name === 'string' && kayit.display_name.trim() ? kayit.display_name : id;
       modeller.set(id, { id, ad });
     }
@@ -74,7 +125,8 @@ export function yerelGruplar(): ModelGrubu[] {
   } catch {
     // Canlı katalog alınana kadar yerel Gemini varsayılanı kullanılabilir.
   }
-  return gruplarOlustur(gptModelleri(CODEX_DOSYASI), gemini);
+  const claude = claudeOnbellegi(path.join(VERI_KOKU, 'data', CLAUDE_DOSYA_ADI)).modeller;
+  return gruplarOlustur(gptModelleri(CODEX_DOSYASI), gemini, claude.length ? claude : undefined);
 }
 
 function geminiSatirlari(cikti: string): Model[] {
@@ -96,6 +148,9 @@ const agyListele: AgyListele = async (komut) => (
 
 export class ModelKaynagi {
   private readonly geminiDosyasi: string;
+  private readonly claudeDosyasi: string;
+  private claudeYoklama?: Promise<Model[]>;
+  private claudeGecerlilik = 0;
   private readonly codexDosyasi: string;
   private geminiYoklama?: Promise<Model[]>;
   private geminiGecerlilik = 0;
@@ -106,8 +161,10 @@ export class ModelKaynagi {
     agyYolu?: string;
     agyListele?: AgyListele;
     codexDosyasi?: string;
+    claudeListele?: () => Promise<Array<{ value: string; displayName: string }>>;
   } = {}) {
     this.geminiDosyasi = path.join(dataDir, GEMINI_DOSYA_ADI);
+    this.claudeDosyasi = path.join(dataDir, CLAUDE_DOSYA_ADI);
     this.codexDosyasi = secenek.codexDosyasi ?? CODEX_DOSYASI;
   }
 
@@ -116,14 +173,34 @@ export class ModelKaynagi {
       this.geminiGecerlilik = Date.now() + GEMINI_TTL;
       this.geminiYoklama = this.geminiOku();
     }
-    const gemini = await this.geminiYoklama;
+    if (!this.claudeYoklama || Date.now() >= this.claudeGecerlilik) {
+      this.claudeGecerlilik = Date.now() + GEMINI_TTL;
+      this.claudeYoklama = this.claudeOku();
+    }
+    const [gemini, claude] = await Promise.all([this.geminiYoklama, this.claudeYoklama]);
     const gpt = gptModelleri(this.codexDosyasi);
-    this.gruplar = gruplarOlustur(gpt, gemini);
-    return { varsayilan: VARSAYILAN_MODEL, gruplar: this.gruplar, guncellendi: this.guncellendi };
+    this.gruplar = gruplarOlustur(gpt, gemini, claude.length ? claude : undefined);
+    return { varsayilan: this.gruplar[0]!.varsayilan, gruplar: this.gruplar, guncellendi: this.guncellendi };
   }
 
   ad({ ajan, model }: ModelSecimi): string {
     return this.gruplar.find((grup) => grup.ajan === ajan)?.modeller.find(({ id }) => id === model)?.ad ?? model;
+  }
+
+  private async claudeOku(): Promise<Model[]> {
+    const cache = claudeOnbellegi(this.claudeDosyasi);
+    if (!this.secenek.claudeListele || (cache.modeller.length && Date.now() < cache.guncellendi + GEMINI_TTL)) {
+      return cache.modeller;
+    }
+    try {
+      const modeller = claudeModelleri(await this.secenek.claudeListele());
+      if (!modeller.some(({ id }) => id.startsWith('claude-opus-'))) return cache.modeller;
+      await mkdir(path.dirname(this.claudeDosyasi), { recursive: true });
+      await writeFile(this.claudeDosyasi, JSON.stringify({ guncellendi: new Date().toISOString(), modeller }), 'utf8');
+      return modeller;
+    } catch {
+      return cache.modeller;
+    }
   }
 
   private async geminiOku(): Promise<Model[]> {
@@ -202,10 +279,11 @@ export function modelCoz(metin: string, gruplar = yerelGruplar()): ModelSonucu {
   }
 
   const [claude, gpt, gemini] = gruplar as [ModelGrubu, ModelGrubu, ModelGrubu];
-  const claudeModel = new RegExp(`^(?:(?:${claudeTakmaAd}))?(opus|sonnet|sonet|sone|haiku|hayku)(?:55)?$`).exec(kisa)?.[1];
+  const claudeModel = new RegExp(`^(?:(?:${claudeTakmaAd}))?(opus|sonnet|sonet|sone|haiku|hayku)$`).exec(kisa)?.[1];
   if (claudeModel) {
     const ad = claudeModel === 'opus' ? 'opus' : claudeModel.startsWith('son') ? 'sonnet' : 'haiku';
-    return sec(claude, `claude-${ad}-5-5`);
+    const aday = claude.modeller.find(({ id }) => id.startsWith('claude-' + ad + '-'));
+    return aday ? sec(claude, aday.id) : sec(claude);
   }
   if (new RegExp(`^(?:${claudeTakmaAd}|${varsayilanTakmaAd})$`).test(kisa) || /fable/.test(kisa)) return sec(claude);
   if (new RegExp(`^(?:${gptTakmaAd})$`).test(kisa)) return sec(gpt);
@@ -227,17 +305,18 @@ export function modelCoz(metin: string, gruplar = yerelGruplar()): ModelSonucu {
     if (adaylar[0]) return sec(gpt, adaylar[0].id);
   }
 
-  const geminiKisa = kisa.replace(new RegExp(`^(?:${geminiTakmaAd})4?`), '');
-  const geminiAile = /^(pro|karbon|carbon|hidrojen|hydrogen)(low|medium|high|xhigh|dusuk|orta|yuksek|enyuksek)?$/.exec(geminiKisa);
+  const geminiKisa = kisa.replace(new RegExp(`^(?:${geminiTakmaAd})(?:\\d+)?`), '');
+  const geminiAile = /^(pro|neon|karbon|carbon|hidrojen|hydrogen)(low|medium|high|xhigh|dusuk|orta|yuksek|enyuksek)?$/.exec(geminiKisa);
   if (geminiAile) {
     const [, hamAile, hamEfor = 'high'] = geminiAile;
     const aile = hamAile === 'karbon' ? 'carbon' : hamAile === 'hidrojen' ? 'hydrogen' : hamAile;
     const efor = ({ dusuk: 'low', orta: 'medium', yuksek: 'high', enyuksek: 'xhigh' } as Record<string, string>)[hamEfor] ?? hamEfor;
     const eforlar = ['low', 'medium', 'high', 'xhigh'];
     const uzaklik = (aday: string) => Math.abs(eforlar.indexOf(aday) - eforlar.indexOf(efor));
-    const aday = eforlar.sort((a, b) => uzaklik(a) - uzaklik(b))
-      .map((duzey) => `gemini-4-${aile}-${duzey}`)
-      .find((id) => gemini.modeller.some((model) => model.id === id));
+    const aday = gemini.modeller.flatMap(({ id }) => {
+      const eslesme = new RegExp(`^gemini-(\\d+)-${aile}-(low|medium|high|xhigh)$`).exec(id);
+      return eslesme ? [{ id, surum: Number(eslesme[1]), efor: eslesme[2]! }] : [];
+    }).sort((a, b) => b.surum - a.surum || uzaklik(a.efor) - uzaklik(b.efor))[0]?.id;
     if (aday) return sec(gemini, aday);
   }
 
@@ -258,7 +337,7 @@ export function modelCoz(metin: string, gruplar = yerelGruplar()): ModelSonucu {
   }
 
   const grup = gptAile || new RegExp(`^(?:${gptTakmaAd}|${aileler})`).test(kisa) ? gpt
-    : geminiAile || new RegExp(`^(?:${geminiTakmaAd}|gemini|karbon|carbon|hidrojen|hydrogen)`).test(kisa) ? gemini
+    : geminiAile || new RegExp(`^(?:${geminiTakmaAd}|gemini|neon|karbon|carbon|hidrojen|hydrogen)`).test(kisa) ? gemini
     : new RegExp(`^(?:${claudeTakmaAd}|opus|sonet|sonnet|sone|haiku|hayku)`).test(kisa) ? claude
     : undefined;
   return { hata: 'model-bilinmiyor', oneriler: (grup ? [grup] : gruplar).flatMap((g) => g.modeller.map(({ id }) => id)).slice(0, 8) };

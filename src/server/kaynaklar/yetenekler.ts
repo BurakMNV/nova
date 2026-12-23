@@ -4,7 +4,7 @@ import type { SkillBilgi, YeteneklerYanit, YetenekSecenek } from '../../shared/m
 import { tekSatir } from './etkinlik.ts';
 
 export const VARSAYILAN_MODELLER: YetenekSecenek[] = [
-  { id: 'claude-opus-5-5', ad: 'Opus 5.5' },
+  { id: 'claude-opus-5-6', ad: 'Opus 5.6' },
 ];
 
 export const VARSAYILAN_EFORLAR: YetenekSecenek[] = [];

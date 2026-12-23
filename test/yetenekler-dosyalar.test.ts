@@ -46,7 +46,7 @@ describe('yetenekleriTopla ve frontmatterOku', () => {
     );
 
     const yanit = yetenekleriTopla({ claudeHome, proje });
-    expect(yanit.modeller.map((m) => m.id)).toEqual(['claude-opus-5-5']);
+    expect(yanit.modeller.map((m) => m.id)).toEqual(['claude-opus-5-6']);
     expect(yanit.modlar.map((m) => m.id)).toEqual(['bypassPermissions', 'acceptEdits', 'plan']);
     expect(yanit.eforlar).toEqual([]);
 

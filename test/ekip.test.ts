@@ -37,6 +37,8 @@ describe('ekip durumu tespiti', () => {
     expect(abonelik.claude).toMatchObject({ bagli: true, giris: true });
     expect(abonelik.gpt).toMatchObject({ bagli: true, cli: true });
     expect(abonelik.gemini).toMatchObject({ bagli: true, arac: 'agy' });
+    const ikisi = await ekipDurumu({ env: {}, ev, araclar: { claude: null, codex: null, gemini: 'gemini', agy: 'agy' } });
+    expect(ikisi.gemini).toMatchObject({ bagli: true, arac: 'agy' });
 
     const anahtar = await ekipDurumu({
       env: { OPENAI_API_KEY: 'sk-gizli', GEMINI_API_KEY: 'AIza-gizli' }, ev: gecici('ekip-ev2-'),
@@ -74,6 +76,8 @@ describe('işçi bloğu ve bağlam', () => {
     mkdirSync(path.join(home, 'skills/codex-fleet/scripts'), { recursive: true });
     writeFileSync(path.join(home, 'skills/codex-fleet/scripts/run-codex-lane.sh'), '');
     expect(isciBlogu(['gpt'], 'C:\\p', home)).toContain('run-codex-lane.sh');
+    writeFileSync(path.join(home, 'skills/codex-fleet/scripts/run-codex-lane.sh'), 'readonly MODEL_SOL="gpt-1.0-sol"');
+    expect(isciBlogu(['gpt'], 'C:\\p', home)).toContain('codex exec');
     const agy = durumYap(['gemini']); agy.gemini.arac = 'agy';
     expect(isciBlogu(['gemini'], 'C:\\p', home, agy)).toContain('agy -p');
   });

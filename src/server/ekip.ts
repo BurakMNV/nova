@@ -1,3 +1,4 @@
+import { yerelGruplar } from './modeller.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -64,7 +65,8 @@ export async function ekipDurumu(secenek: TespitSecenek = {}): Promise<EkipDurum
     cli, giris: cli && giris, anahtar, bagli: (cli && giris) || anahtar, ...(arac ? { arac } : {}),
   });
   const ozelAgy = secenek.agyYolu;
-  const geminiArac = araclar.gemini ? 'gemini' : araclar.agy || (ozelAgy && existsSync(ozelAgy)) ? 'agy' : undefined;
+  // Gemini güncel model kataloğu Antigravity üzerinden alındığı için, kuruluysa aynı araç kullanılmalı.
+  const geminiArac = araclar.agy || (ozelAgy && existsSync(ozelAgy)) ? 'agy' : araclar.gemini ? 'gemini' : undefined;
   const ses = Boolean(env.GEMINI_API_KEY?.trim());
   return {
     // Claude Agent SDK kendi CLI'sını paketler; abonelik girişi ya da API anahtarı yeter.
@@ -104,19 +106,31 @@ export function isciBlogu(isciler: readonly Saglayici[], klasor: string, claudeH
   if (!isciler.length) return '';
   const codexBetik = path.join(claudeHome, 'skills/codex-fleet/scripts/run-codex-lane.sh');
   const geminiBetik = path.join(claudeHome, 'skills/orkestra/scripts/run-gemini-lane.sh');
+  const gruplar = yerelGruplar();
+  const gptModel = gruplar.find((g) => g.ajan === 'gpt')?.varsayilan;
+  const geminiModel = gruplar.find((g) => g.ajan === 'gemini')?.varsayilan;
+  // An automatically discovered fleet script may pin an older model. Nova's
+  // normal sandboxed CLI path can use the current catalogue without changing that script.
+  let codexBetikUygun = existsSync(codexBetik);
+  if (codexBetikUygun && gptModel) {
+    try {
+      const sabit = readFileSync(codexBetik, 'utf8').match(/^readonly MODEL_SOL="([^"]+)"/m)?.[1];
+      if (sabit && sabit !== gptModel) codexBetikUygun = false;
+    } catch { /* Existing custom script remains usable. */ }
+  }
   const satirlar = isciler.map((s) => {
     if (s === 'gpt') {
-      return existsSync(codexBetik)
+      return codexBetikUygun
         ? `- GPT işçisi: bash "${codexBetik}" --lane <ad> --dir "${klasor}" --brief-file <brief.md>`
-        : `- GPT işçisi: codex exec --skip-git-repo-check --sandbox workspace-write --cd "${klasor}" -  (brief stdin'den)`;
+        : `- GPT işçisi: codex exec --skip-git-repo-check --sandbox workspace-write -m "${gptModel}" --cd "${klasor}" -  (brief stdin'den)`;
     }
     if (s === 'gemini') {
       if (existsSync(geminiBetik)) return `- Gemini işçisi: bash "${geminiBetik}" --lane <ad> --dir "${klasor}" --rol kod --owns "<dosyalar>" --brief-file <brief.md>`;
       return durum?.gemini.arac === 'agy'
-        ? `- Gemini işçisi: agy -p "<brief>" --sandbox  (klasör: ${klasor})`
+        ? `- Gemini işçisi: agy -p "<brief>" ${geminiModel && geminiModel !== 'auto' ? '--model "' + geminiModel + '" ' : ''}--sandbox  (klasör: ${klasor})`
         : `- Gemini işçisi: gemini --approval-mode auto_edit  (brief stdin'den, klasör: ${klasor})`;
     }
-    return `- Claude işçisi: claude -p "<brief>" --permission-mode acceptEdits  (klasör: ${klasor})`;
+    return `- Claude işçisi: claude -p "<brief>" --model opus --permission-mode acceptEdits  (klasör: ${klasor})`;
   });
   return [
     'Ekip: sen lidersin; ağır işi aşağıdaki işçilere kesin brief ile ver (amaç, dosyalar, kontrol, bitti tanımı), sonucu denetle ve test et.',

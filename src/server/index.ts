@@ -1,3 +1,4 @@
+import { claudeKatalogOku } from './claude-model-katalog.ts';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -58,7 +59,7 @@ mkdirSync(DATA_DIR, { recursive: true });
 let durum!: DurumMerkezi;
 const bildir = () => durum?.bildir();
 const bosta = new BostaIzleyici();
-const modelKaynagi = new ModelKaynagi(DATA_DIR, { agyYolu: config.agyYolu });
+const modelKaynagi = new ModelKaynagi(DATA_DIR, { agyYolu: config.agyYolu, claudeListele: claudeKatalogOku });
 
 // Değişken başkan: çalışma modu ve hangi ajanın hangi işte başarılı olduğu (data/baskan.json).
 const baskan = baskanKaynagi(DATA_DIR);

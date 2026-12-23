@@ -1,7 +1,7 @@
 import { MODEL_AJANLARI } from './ajanlar.js';
 
 const AYARLAR = {
-  model: { liste: 'modeller', etiket: 'Model', varsayilan: 'claude-opus-5-5' },
+  model: { liste: 'modeller', etiket: 'Model', varsayilan: undefined },
   mod: { liste: 'modlar', etiket: 'Mod', varsayilan: 'plan' },
 };
 const GORSEL_TURLERI = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);

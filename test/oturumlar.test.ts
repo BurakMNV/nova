@@ -715,7 +715,7 @@ describe('Harici oturum beklemesi (AskUserQuestion / ExitPlanMode)', () => {
     kaynak.baslat();
     try {
       // #15: Fable modeli oturum çıktısında Opus 5.5 (claude-opus-5-5) olarak görünür.
-      expect(kaynak.isler()[0]?.model).toBe('claude-opus-5-5');
+      expect(kaynak.isler()[0]?.model).toBe('claude-opus-5-6');
       expect(kaynak.hariciBekleyenler()).toHaveLength(1);
 
       const ilkBoyut = statSync(dosya).size;
