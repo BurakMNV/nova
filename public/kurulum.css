@@ -84,3 +84,43 @@
 #ayarlar button#kurulum-ac, #ayarlar button#asistan-ac { min-height: 44px; }
 /* Devir/iş kartı hedefleri ≥44 px (dokunmatik ve fare) */
 :is(#balonlar, #balon-serbest) .balon button { min-height: 44px; min-width: 44px; }
+
+/* Güncelleme var: komut kutusunun üstünde kobalt cam kart ve penceresi (guncelleme.js) */
+.guncelleme-kart {
+  position: relative; z-index: 6; display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%;
+  margin: 0 auto 12px; padding: 8px 8px 8px 10px; border: 1px solid rgba(150, 208, 255, 0.55); border-radius: 999px; cursor: pointer;
+  background: var(--cam-zemin-ust-parlama), linear-gradient(100deg, rgba(34, 92, 214, 0.86), rgba(14, 34, 82, 0.92));
+  color: #fff; font: inherit; text-align: left; box-shadow: var(--cam-ic-parlama-etkin), var(--cam-hale-etkin);
+  transition: transform 160ms ease-out, border-color 160ms ease-out;
+  animation: guncelleme-gir 520ms cubic-bezier(.22, 1, .36, 1) both;
+}
+/* Yan panel kapalıyken yüzen görev kartlarının da önünde (13). */
+.uygulama:not(:has(:is(#sol, #sag, #ayarlar):not([hidden]))) > .guncelleme-kart { z-index: 14; }
+.guncelleme-kart:hover { transform: translateY(-1px); border-color: rgba(200, 230, 255, 0.85); }
+.guncelleme-kart:focus-visible { outline: 2px solid #9cc8ff; outline-offset: 3px; }
+@keyframes guncelleme-gir { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+.guncelleme-simge {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff;
+  background: linear-gradient(145deg, #7cc6ff, #2f6bff); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.guncelleme-simge svg { width: 20px; height: 20px; }
+.guncelleme-yazi { display: grid; line-height: 1.25; }
+.guncelleme-yazi strong { font-size: 15px; font-weight: 650; }
+.guncelleme-yazi > span { color: #d3e6ff; font-size: 13px; font-variant-numeric: tabular-nums; }
+.guncelleme-git {
+  display: grid; place-items: center; min-width: 76px; min-height: 36px; margin-left: 8px; padding: 0 16px; border-radius: 999px;
+  background: #fff; color: #0b2255; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.guncelleme { width: min(440px, calc(100vw - 24px)); background: linear-gradient(165deg, #14295a, #091634 70%); border-color: rgba(150, 208, 255, 0.4); }
+.guncelleme-bas { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.guncelleme-bas .guncelleme-simge { width: 48px; height: 48px; }
+.guncelleme-bas .guncelleme-simge svg { width: 26px; height: 26px; }
+.guncelleme-bas h2, .guncelleme-surum { margin: 0; }
+.guncelleme-surum { color: #c8d8f2; font-variant-numeric: tabular-nums; }
+.guncelleme-surum strong { color: #fff; }
+.guncelleme .kurulum-alt { margin-bottom: 4px; }
+.guncelleme .kurulum-alt-dugmeler { background: none; box-shadow: none; }
+.guncelleme progress { display: block; width: 100%; height: 8px; margin: 14px 0 10px; border: 0; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.14); }
+.guncelleme progress[hidden] { display: none; }
+.guncelleme progress::-webkit-progress-bar { background: transparent; }
+.guncelleme progress::-webkit-progress-value { border-radius: 999px; background: linear-gradient(90deg, #2f6bff, #7cc6ff); transition: width 240ms ease-out; }
