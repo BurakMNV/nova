@@ -36,21 +36,23 @@ describe('Model kataloğu', () => {
     const [katalog, ikinci] = await Promise.all([kaynak.oku(), kaynak.oku()]);
     expect(ikinci).toEqual(katalog);
     expect(agyListele).toHaveBeenCalledExactlyOnceWith('agy');
-    expect(katalog.varsayilan).toBe('claude-opus-5-5');
+    expect(katalog.varsayilan).toBe('claude-opus-5-6');
     expect(new Date(katalog.guncellendi).toISOString()).toBe(katalog.guncellendi);
     expect(katalog.gruplar.map(({ ajan, ad }) => [ajan, ad])).toEqual([
       ['claude', 'Claude'], ['gpt', 'GPT'], ['gemini', 'Gemini'],
     ]);
     expect(katalog.gruplar.every(({ varsayilan, modeller }) => varsayilan === modeller[0]?.id)).toBe(true);
     expect(modelleriDuzListele(katalog)).toEqual([
+      { id: 'claude-opus-5-6', ad: 'Opus 5.6', ajan: 'claude' },
+      { id: 'claude-sonnet-5-6', ad: 'Sonnet 5.6', ajan: 'claude' },
+      { id: 'claude-haiku-5-5', ad: 'Haiku 5.5', ajan: 'claude' },
       { id: 'claude-opus-5-5', ad: 'Opus 5.5', ajan: 'claude' },
       { id: 'claude-sonnet-5-5', ad: 'Sonnet 5.5', ajan: 'claude' },
-      { id: 'claude-haiku-5-5', ad: 'Haiku 5.5', ajan: 'claude' },
-      { id: 'gpt-6.2-sol', ad: 'Sol 6.2', ajan: 'gpt' },
-      { id: 'gpt-6.2-astra', ad: 'gpt-6.2-astra', ajan: 'gpt' },
       { id: 'gpt-6.3-astra', ad: 'Astra 6.3', ajan: 'gpt' },
-      { id: 'gemini-4-hydrogen-high', ad: 'Hydrogen High', ajan: 'gemini' },
+      { id: 'gpt-6.2-astra', ad: 'gpt-6.2-astra', ajan: 'gpt' },
+      { id: 'gpt-6.2-sol', ad: 'Sol 6.2', ajan: 'gpt' },
       { id: 'gemini-4-pro-high', ad: 'Gemini High', ajan: 'gemini' },
+      { id: 'gemini-4-hydrogen-high', ad: 'Hydrogen High', ajan: 'gemini' },
       { id: 'gemini-4-carbon-medium', ad: 'Carbon Medium', ajan: 'gemini' },
     ]);
 
@@ -59,14 +61,14 @@ describe('Model kataloğu', () => {
     expect(coz('GPT astra')).toEqual({ ajan: 'gpt', model: 'gpt-6.3-astra' });
     expect(coz('astra 6.2')).toEqual({ ajan: 'gpt', model: 'gpt-6.2-astra' });
     expect(coz('altı nokta iki astra')).toEqual({ ajan: 'gpt', model: 'gpt-6.2-astra' });
-    expect(coz('gpt')).toEqual({ ajan: 'gpt', model: 'gpt-6.2-sol' });
+    expect(coz('gpt')).toEqual({ ajan: 'gpt', model: 'gpt-6.3-astra' });
     expect(coz('cemini hidrojen yüksek')).toEqual({ ajan: 'gemini', model: 'gemini-4-hydrogen-high' });
     expect(coz('gemini karbon en yüksek')).toEqual({ ajan: 'gemini', model: 'gemini-4-carbon-medium' });
-    expect(coz('klod sonet')).toEqual({ ajan: 'claude', model: 'claude-sonnet-5-5' });
+    expect(coz('klod sonet')).toEqual({ ajan: 'claude', model: 'claude-sonnet-5-6' });
     expect(coz('CLAUDE Haiku 5.5')).toEqual({ ajan: 'claude', model: 'claude-haiku-5-5' });
-    expect(coz('fable')).toEqual({ ajan: 'claude', model: 'claude-opus-5-5' });
+    expect(coz('fable')).toEqual({ ajan: 'claude', model: 'claude-opus-5-6' });
     expect(coz('xyz')).toEqual({ hata: 'model-bilinmiyor', oneriler: modelleriDuzListele(katalog).slice(0, 8).map(({ id }) => id) });
-    expect(coz('astra 9')).toEqual({ hata: 'model-bilinmiyor', oneriler: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra'] });
+    expect(coz('astra 9')).toEqual({ hata: 'model-bilinmiyor', oneriler: ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'] });
   });
 
   it('geçerli Gemini önbelleği 24 saat agy gerektirmez, eski önbellek agy hatasında kullanılabilir', async () => {
@@ -91,7 +93,7 @@ describe('Model kataloğu', () => {
     const katalog = await new ModelKaynagi(data, { codexDosyasi, agyListele, agyYolu }).oku();
     expect(agyListele.mock.calls).toEqual([['agy'], [agyYolu]]);
     expect(katalog.gruplar.slice(1).map(({ modeller }) => modeller.map(({ id }) => id))).toEqual([
-      ['gpt-6.2-sol'], ['auto'],
+      ['gpt-6.3-astra'], ['auto'],
     ]);
   });
 
@@ -106,18 +108,41 @@ describe('Model kataloğu', () => {
     const katalog = await kaynak.oku();
     const coz = (metin: string) => modelCoz(metin, katalog.gruplar);
 
-    expect(coz('çatgpt')).toEqual({ ajan: 'gpt', model: 'gpt-6.2-sol' });
-    expect(coz('çetgipiti')).toEqual({ ajan: 'gpt', model: 'gpt-6.2-sol' });
-    expect(coz('chat')).toEqual({ ajan: 'gpt', model: 'gpt-6.2-sol' });
+    expect(coz('çatgpt')).toEqual({ ajan: 'gpt', model: 'gpt-6.3-astra' });
+    expect(coz('çetgipiti')).toEqual({ ajan: 'gpt', model: 'gpt-6.3-astra' });
+    expect(coz('chat')).toEqual({ ajan: 'gpt', model: 'gpt-6.3-astra' });
 
-    expect(coz('başkan')).toEqual({ ajan: 'claude', model: 'claude-opus-5-5' });
-    expect(coz('varsayılan')).toEqual({ ajan: 'claude', model: 'claude-opus-5-5' });
-    expect(coz('normal')).toEqual({ ajan: 'claude', model: 'claude-opus-5-5' });
-    expect(coz('default')).toEqual({ ajan: 'claude', model: 'claude-opus-5-5' });
+    expect(coz('başkan')).toEqual({ ajan: 'claude', model: 'claude-opus-5-6' });
+    expect(coz('varsayılan')).toEqual({ ajan: 'claude', model: 'claude-opus-5-6' });
+    expect(coz('normal')).toEqual({ ajan: 'claude', model: 'claude-opus-5-6' });
+    expect(coz('default')).toEqual({ ajan: 'claude', model: 'claude-opus-5-6' });
 
     expect(coz('orchestrator')).toEqual({ ajan: 'gemini', model: 'gemini-pro-orchestrator' });
     expect(coz('orchestrator carbon')).toEqual({ ajan: 'gemini', model: 'gemini-pro-orchestrator' });
     expect(coz('Orchestrator (Argon)')).toEqual({ ajan: 'gemini', model: 'gemini-pro-orchestrator-argon' });
     expect(coz('')).toMatchObject({ hata: 'model-bilinmiyor' });
   });
+});
+
+it('picks the newest available generation and refreshes Claude aliases without fabricating unavailable IDs', async () => {
+  writeFileSync(codexDosyasi, JSON.stringify({ models: [
+    { slug: 'gpt-6.3-astra', visibility: 'list' },
+    { slug: 'gpt-7.0-sol', visibility: 'list' },
+    { slug: 'gpt-8.0-astra', visibility: 'hide' },
+  ] }));
+  const claudeListele = vi.fn().mockResolvedValue([
+    { value: 'opus', displayName: 'Opus 5.7' },
+    { value: 'sonnet', displayName: 'Sonnet 5.6' },
+    { value: 'haiku', displayName: 'Haiku 5.5' },
+  ]);
+  const kaynak = new ModelKaynagi(data, {
+    codexDosyasi, claudeListele,
+    agyListele: async () => 'gemini-4-neon-high\tNeon High\ngemini-5-neon-high\tNeon Next\ngemini-5-neon-xhigh\tNeon Next XHigh',
+  });
+  const katalog = await kaynak.oku();
+  expect(katalog.gruplar.map((g) => g.varsayilan)).toEqual(['claude-opus-5-7', 'gpt-7.0-sol', 'gemini-5-neon-high']);
+  expect(modelCoz('opus', katalog.gruplar)).toEqual({ ajan: 'claude', model: 'claude-opus-5-7' });
+  expect(modelCoz('neon high', katalog.gruplar)).toEqual({ ajan: 'gemini', model: 'gemini-5-neon-high' });
+  await kaynak.oku();
+  expect(claudeListele).toHaveBeenCalledTimes(1);
 });

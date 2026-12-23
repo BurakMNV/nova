@@ -17,6 +17,15 @@ export const VARSAYILAN_BEYIN_PROJELER: Readonly<Record<string, string>> = {};
 
 /** Windows, Claude içinden yapılan npm kurulumlarını uygulamanın özel dizinine yönlendirebilir. */
 export function windowsAracYolu(mevcut: string, ev = homedir()): string {
+  // execFile('codex') cannot launch an npm .cmd shim on Windows. Prefer the
+  // user-installed native CLI over the bundled desktop (possibly preview) executable.
+  const triple = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+  const codexPaket = path.join(ev, 'AppData', 'Roaming', 'npm', 'node_modules', '@openai', 'codex',
+    'node_modules', '@openai', 'codex-win32-' + process.arch, 'vendor', triple, 'bin');
+  if (!codexPaket.includes(';') && existsSync(path.join(codexPaket, 'codex.exe'))) {
+    const diger = mevcut.split(';').filter((d) => d && d.toLowerCase() !== codexPaket.toLowerCase());
+    mevcut = [codexPaket, ...diger].join(';');
+  }
   const npm = path.join(ev, 'AppData', 'Local', 'Packages', 'Claude_pzs8sxrjxfjjc', 'LocalCache', 'Roaming', 'npm');
   if (npm.includes(';') || mevcut.split(';').some((d) => d.toLowerCase() === npm.toLowerCase())) return mevcut;
   if (!['codex.cmd', 'claude.cmd'].some((ad) => existsSync(path.join(npm, ad)))) return mevcut;

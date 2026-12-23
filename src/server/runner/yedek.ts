@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { GorselEk } from '../../shared/model.ts';
 import { beyinBriefEki, type BeyinSecenek } from '../beyin.ts';
 import { loadConfig } from '../config.ts';
-import { GPT_VARSAYILAN, type ModelSecimi } from '../modeller.ts';
+import { GPT_VARSAYILAN, yerelGruplar, type ModelSecimi } from '../modeller.ts';
 import { findTools } from './env.ts';
 import { ESKI_GEMINI_AJANI } from '../../shared/model.ts';
 
@@ -383,7 +383,7 @@ export async function yedekCalistir(
   const araclar = secenek.araclar
     ?? (secenek.baslat ? { codex: 'codex', gemini: null, agy: null } : findTools(undefined, ['codex', 'gemini', 'agy']));
   const agy = secenek.agyYolu || araclar.agy;
-  const geminiAraci = araclar.gemini ? 'gemini' : agy && !/\.(?:bat|cmd)$/i.test(agy) ? 'agy' : undefined;
+  const geminiAraci = agy && !/\.(?:bat|cmd)$/i.test(agy) ? 'agy' : araclar.gemini ? 'gemini' : undefined;
   const bag = /[^\x00-\x7F]/.test(orijinalKlasor)
     ? path.resolve(secenek.bagKoku ?? VARSAYILAN_BAG_KOKU, is.id)
     : undefined;
@@ -430,7 +430,7 @@ export async function yedekCalistir(
   };
   const gptCalistir = async (girdi: string): Promise<YedekSonuc> => {
     const tur = randomUUID();
-    const model = is.dogrudan?.model ?? GPT_VARSAYILAN;
+    const model = is.dogrudan?.model ?? yerelGruplar().find((g) => g.ajan === 'gpt')?.varsayilan ?? GPT_VARSAYILAN;
     const raporYolu = path.resolve(dataDir, 'yedek', is.id, `${tur}.report.md`);
     await mkdir(path.dirname(raporYolu), { recursive: true });
     signal?.throwIfAborted();
@@ -475,7 +475,7 @@ export async function yedekCalistir(
   const geminiCalistir = async (girdi: string): Promise<YedekSonuc> => {
     if (!geminiAraci) return { ajan: 'Gemini', cikis: 1, hata: BAGLI_AJAN_YOK };
     // gemini.cmd kabukla çalışır: model adı komut satırına yalnız güvenli karakterlerle girer.
-    const modelAdayi = is.dogrudan?.ajan === 'gemini' ? is.dogrudan.model : undefined;
+    const modelAdayi = is.dogrudan?.ajan === 'gemini' ? is.dogrudan.model : (geminiAraci === 'agy' ? yerelGruplar().find((g) => g.ajan === 'gemini')?.varsayilan : undefined);
     const model = modelAdayi && modelAdayi !== 'auto' && /^[a-z0-9][\w.:-]{0,79}$/i.test(modelAdayi) ? modelAdayi : undefined;
     const raporYolu = path.resolve(dataDir, 'yedek', is.id, `${randomUUID()}.report.md`);
     await mkdir(path.dirname(raporYolu), { recursive: true });

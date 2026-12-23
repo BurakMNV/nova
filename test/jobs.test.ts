@@ -199,7 +199,7 @@ describe('JobManager kalıcılık ve durum kısaltması', () => {
       model: 'claude-fable-5-2',
       mod: 'bypassPermissions',
     });
-    expect(sdkOpt.model).toBe('claude-opus-5-5');
+    expect(sdkOpt.model).toBe('claude-opus-5-6');
     expect('effort' in sdkOpt).toBe(false);
 
     const dataDir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-jobs-opus-'));
@@ -228,7 +228,7 @@ describe('JobManager kalıcılık ve durum kısaltması', () => {
     expect(manager.get('job-opus')?.ajan).toBe('claude');
     await manager.setAyar('job-opus', { model: 'claude-fable-5-2', efor: 'xhigh', mod: 'acceptEdits' });
     const guncel = manager.get('job-opus');
-    expect(guncel?.model).toBe('claude-opus-5-5');
+    expect(guncel?.model).toBe('claude-opus-5-6');
     expect(guncel?.efor).toBeUndefined();
     expect(guncel?.mod).toBe('acceptEdits');
   });
@@ -266,7 +266,7 @@ describe('JobManager kalıcılık ve durum kısaltması', () => {
       plan: () => undefined,
     });
     const durum = merkez.anlik(Date.parse('2026-12-11T09:00:00.000Z'));
-    expect(durum.isler.find((i) => i.id === 'job-fable-eski')?.model).toBe('claude-opus-5-5');
+    expect(durum.isler.find((i) => i.id === 'job-fable-eski')?.model).toBe('claude-opus-5-6');
     merkez.kapat();
   });
 

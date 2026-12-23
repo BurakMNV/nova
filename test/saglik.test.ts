@@ -121,11 +121,18 @@ it('Windows paneli, Claude paketindeki npm araçlarını mevcut yolların sonuna
   const npm = path.join(ev, 'AppData', 'Local', 'Packages', 'Claude_pzs8sxrjxfjjc', 'LocalCache', 'Roaming', 'npm');
   const yol = 'C:/Windows;C:/araclar';
   expect(windowsAracYolu(yol, ev)).toBe(yol);
+  const triple = process.arch === 'arm64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+  const codexPaket = path.join(ev, 'AppData', 'Roaming', 'npm', 'node_modules', '@openai', 'codex',
+    'node_modules', '@openai', 'codex-win32-' + process.arch, 'vendor', triple, 'bin');
   mkdirSync(npm, { recursive: true });
   writeFileSync(path.join(npm, 'claude.cmd'), '');
   const yeni = windowsAracYolu(yol, ev);
   expect(yeni).toBe(`${yol};${npm}`);
   expect(windowsAracYolu(yeni, ev)).toBe(yeni);
+  mkdirSync(codexPaket, { recursive: true });
+  writeFileSync(path.join(codexPaket, 'codex.exe'), '');
+  expect(windowsAracYolu(yeni, ev)).toBe(codexPaket + ';' + yeni);
+  expect(windowsAracYolu(codexPaket + ';' + yeni, ev)).toBe(codexPaket + ';' + yeni);
 });
 
 describe('surumAyikla', () => {

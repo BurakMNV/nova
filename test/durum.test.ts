@@ -617,8 +617,8 @@ describe('Durum.bekleyenler, Durum.uyarilar ve Durum.aliceOnaylari', () => {
       'plan-canli-1',
     ]);
     // #15: Fable kayıtları Is çıktısında Opus 5.5 (claude-opus-5-5) olarak görünür.
-    expect(d1.isler.find((i) => i.id === 'job-kapali')?.model).toBe('claude-opus-5-5');
-    expect(d1.isler.find((i) => i.id === 'job-canli')?.model).toBe('claude-opus-5-5');
+    expect(d1.isler.find((i) => i.id === 'job-kapali')?.model).toBe('claude-opus-5-6');
+    expect(d1.isler.find((i) => i.id === 'job-canli')?.model).toBe('claude-opus-5-6');
 
     // #14: Aynı kesinti sürerken okundu zamanı ilerlese bile kimlik sabit kalır.
     expect(d1.uyarilar[0]?.id).toBe('limit:gpt:2026-12-10T12:00:00.000Z');

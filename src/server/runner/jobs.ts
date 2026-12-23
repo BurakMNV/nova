@@ -45,7 +45,7 @@ import {
   type BeyinHarness,
   type BeyinSecenek,
 } from '../beyin.ts';
-import { ModelKaynagi, modelCoz, modelleriDuzListele, VARSAYILAN_MODEL, type ModelSecimi } from '../modeller.ts';
+import { ModelKaynagi, modelCoz, modelleriDuzListele, yerelGruplar, VARSAYILAN_MODEL, type ModelSecimi } from '../modeller.ts';
 import { ESKI_GEMINI_AJANI } from '../../shared/model.ts';
 import { oturumAkisOku, oturumAkisOkuIdIle } from '../kaynaklar/oturumlar.ts';
 import { claudeModHesapla } from '../kaynaklar/limitler.ts';
@@ -75,7 +75,8 @@ export const VARSAYILAN_MOD: ClaudeMod = 'plan';
 
 export function modeliOpusaCevir(model?: string): string {
   const temiz = model?.trim();
-  return temiz === 'claude-sonnet-5-5' || temiz === 'claude-haiku-5-5' ? temiz : VARSAYILAN_MODEL;
+  return temiz && /^claude-(?:opus|sonnet|haiku)-(?:[5-9]|\d{2,})(?:-\d+)+$/.test(temiz)
+    ? temiz : yerelGruplar()[0]?.varsayilan ?? VARSAYILAN_MODEL;
 }
 
 /** SDK `query()` çağrısına geçilen çekirdek seçenekler; `effort` asla gönderilmez. */

@@ -639,7 +639,7 @@ describe('API doğrulaması ve güvenlik', () => {
         headers: { host, 'x-orkestra-token': guard.token },
       });
       expect(yet.statusCode).toBe(200);
-      expect(yet.json().modeller).toEqual([{ id: 'claude-opus-5-5', ad: 'Opus 5.5' }]);
+      expect(yet.json().modeller).toEqual([{ id: 'claude-opus-5-6', ad: 'Opus 5.6' }]);
       expect(yet.json().eforlar).toEqual([]);
       expect(yet.json().modlar.map((m: { id: string }) => m.id)).toEqual([
         'bypassPermissions',
@@ -780,7 +780,7 @@ describe('API doğrulaması ve güvenlik', () => {
       expect(komut.statusCode).toBe(200);
       expect(baslatilanlar[0]?.secenek).toEqual({
         ajan: 'claude',
-        model: 'claude-opus-5-5',
+        model: 'claude-opus-5-6',
         mod: 'plan',
         devam: 'sess-eski-1',
         gorseller: [{ tip: 'image/png', veri: kucukPng }],
@@ -817,7 +817,7 @@ describe('API doğrulaması ve güvenlik', () => {
       expect(ayarOk.statusCode).toBe(200);
       expect(ayarlar[0]).toEqual({
         id: 'is-1',
-        ayar: { ajan: 'claude', model: 'claude-opus-5-5', mod: 'acceptEdits' },
+        ayar: { ajan: 'claude', model: 'claude-opus-5-6', mod: 'acceptEdits' },
       });
       expect(ayarlar[0]?.ayar).not.toHaveProperty('efor');
 
