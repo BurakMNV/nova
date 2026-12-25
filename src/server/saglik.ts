@@ -8,6 +8,7 @@ import {
   VARSAYILAN_BEYIN_KASA,
   VARSAYILAN_BEYIN_PYTHON,
 } from './config.ts';
+import { claudeProgramMetni, type ClaudeProgrami } from './claude-model-katalog.ts';
 import type { ModelKaynagi } from './modeller.ts';
 
 export const ILK_GECIKME_MS = 15_000;
@@ -90,6 +91,7 @@ export interface SaglikSecenek {
   nodeYolu?: string;
   evKlasoru?: string;
   modelKaynagi?: ModelKaynagi;
+  claudeProgrami?: () => ClaudeProgrami;
   geminiOnbellekYenile?: () => Promise<number>;
   kapiHedefleri?: readonly KapiHedef[];
   exec?: SaglikExec;
@@ -557,6 +559,15 @@ export class SaglikServisi {
           metin: `${ARAC_GORUNEN_AD[arac]} ${aktifDegisim.eski} → ${aktifDegisim.yeni} güncellendi.`,
         });
       }
+    }
+
+    if (this.secenek.claudeProgrami) {
+      const program = this.secenek.claudeProgrami();
+      kontroller.push({
+        ad: 'claude-program',
+        durum: program.neden === 'uyumsuz' || program.neden === 'bozuk' ? 'uyari' : 'tamam',
+        metin: claudeProgramMetni(program),
+      });
     }
 
     // Başarısız sonuçlar aynı sürümde sonsuza kadar kalmasın. Her açılışta da ağır testi başlatma.

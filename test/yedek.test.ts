@@ -145,6 +145,7 @@ describe('Yedek şerit', () => {
   function komutAyarla(baslat: YedekSurecBaslat, claudeKullanimiOku?: () => Promise<{ readAt: string; fiveHourPct: number; fiveHourResetsAt: string }>) {
     return new JobManager(data, () => {}, () => {}, {
       ...(claudeKullanimiOku ? { claudeKullanimiOku } : {}),
+      claudeProgrami: () => ({ kaynak: 'sdk', surum: '2.1.357', neden: 'yok' }),
       yedek: { baslat, bashYolu, claudeHome, codexWrapperScript: codexWrapper, geminiWrapperScript: geminiWrapper },
       beyin: false,
     });

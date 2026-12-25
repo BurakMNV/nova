@@ -49,6 +49,7 @@ import { CLAUDE_ID, ModelKaynagi, modelCoz, modelleriDuzListele, yerelGruplar, V
 import { ESKI_GEMINI_AJANI } from '../../shared/model.ts';
 import { oturumAkisOku, oturumAkisOkuIdIle } from '../kaynaklar/oturumlar.ts';
 import { claudeModHesapla } from '../kaynaklar/limitler.ts';
+import { claudeProgrami as varsayilanClaudeProgrami } from '../claude-model-katalog.ts';
 import { cleanEnv, packagedNpmDirs } from './env.ts';
 import { akisDurumuOlustur, sdkMesajCevir, type AkisDurumu, type SonYanitKaydi } from './olay.ts';
 import { AsyncQueue } from './queue.ts';
@@ -234,6 +235,7 @@ export interface JobManagerSecenek {
   beyin?: BeyinSecenek | false;
   modelKaynagi?: ModelKaynagi;
   claudeKullanimiOku?: typeof readClaudeUsage;
+  claudeProgrami?: typeof varsayilanClaudeProgrami;
   /** Her tur bitince: değişken başkan, hangi ajanın hangi işte başarılı olduğunu buradan öğrenir. */
   onTurSonu?: (bilgi: { ajan: ModelAjani; gorev: string; basarili: boolean }) => void;
 }
@@ -277,6 +279,7 @@ export class JobManager {
   private readonly yedekSecenek: YedekSecenek;
   private readonly beyinSecenek?: BeyinSecenek | false;
   private readonly claudeKullanimiOku?: typeof readClaudeUsage;
+  private readonly claudeProgrami: typeof varsayilanClaudeProgrami;
   private readonly modelKaynagi: ModelKaynagi;
   private readonly onTurSonu?: JobManagerSecenek['onTurSonu'];
 
@@ -299,7 +302,8 @@ export class JobManager {
       ...(this.beyinSecenek !== undefined ? { beyin: this.beyinSecenek } : {}),
     };
     this.modelKaynagi = secenek.modelKaynagi ?? new ModelKaynagi(dataDir);
-    this.claudeKullanimiOku = secenek.claudeKullanimiOku ?? (secenek.claudeHome ? readClaudeUsage : undefined);
+    this.claudeProgrami = secenek.claudeProgrami ?? varsayilanClaudeProgrami;
+    this.claudeKullanimiOku = secenek.claudeKullanimiOku ?? (secenek.claudeHome ? (cwd) => readClaudeUsage(cwd, this.claudeProgrami()) : undefined);
     mkdirSync(this.logDir, { recursive: true });
     this.yukle();
   }
@@ -608,6 +612,7 @@ export class JobManager {
     this.live.delete(id);
     this.turLimitleri.delete(id);
     this.stopping.delete(id);
+    this.closing.delete(id); // kapanırken gelen mesaj yeni süreç açar; işaret kalırsa onun olayları yutulur
     this.bekleyenleriIptalEt(live.info);
     if (live.info.soru) this.answers.delete(live.info.soru.id);
     this.patch(live.info, { soru: undefined, bekleyenPlan: undefined, bekleyenIzinSayisi: undefined });
@@ -1184,10 +1189,13 @@ export class JobManager {
     const liste = this.kontrolNoktalari.get(jobId);
     const nokta = liste?.at(-1);
     if (!nokta) throw new GeriAlmaHatasi('Geri alınacak tur yok.');
-    const sonuc = await live.query.rewindFiles(nokta, { dryRun: dene });
+    // SDK dosya listesini yalnız önizlemede verir; gerçek geri alma listesiz döner.
+    const sonuc = await live.query.rewindFiles(nokta, { dryRun: true });
     if (!sonuc.canRewind) throw new GeriAlmaHatasi(sonuc.error || 'Bu tur geri alınamıyor.');
     const ozet = { dosyalar: (sonuc.filesChanged ?? []).map((d) => path.relative(info.cwd, d) || d), ekleme: sonuc.insertions ?? 0, silme: sonuc.deletions ?? 0 };
     if (!dene) {
+      const uygulanan = await live.query.rewindFiles(nokta, { dryRun: false });
+      if (!uygulanan.canRewind) throw new GeriAlmaHatasi(uygulanan.error || 'Bu tur geri alınamıyor.');
       liste!.pop();
       this.patch(info, { kontrolNoktasi: liste!.length || undefined, updatedAt: new Date().toISOString() });
       const adet = ozet.dosyalar.length;
@@ -1230,10 +1238,21 @@ export class JobManager {
     info.kontrolNoktasi = undefined;
     input.push(this.kontrolNoktasiEkle(info, first));
     const log = path.join(this.logDir, `${info.id}.log`);
+    // Seçim yalnız süreç açılmadan önce yapılır; açıldıktan sonra hata olursa başka programla otomatik tekrar yok.
+    const program = this.claudeProgrami();
+    try {
+      appendFileSync(
+        log,
+        `[claude-program] kaynak=${program.kaynak} surum=${program.surum}${program.neden ? ` neden=${program.neden}` : ''}\n`,
+      );
+    } catch {
+      // Günlük yazılamazsa iş akışı bozulmasın.
+    }
     const q = query({
       prompt: input,
       options: {
         ...sdkTemelSecenekleri(info, resume),
+        ...(program.yol ? { pathToClaudeCodeExecutable: program.yol } : {}),
         env: cleanEnv(process.env, packagedNpmDirs(), info.sessionId ?? info.id),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: BASKAN_NOTU + ' ' + DIS_ICERIK_KURALI },
         canUseTool: async (toolName, toolInput, { toolUseID, signal }): Promise<PermissionResult> => {

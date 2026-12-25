@@ -1,4 +1,4 @@
-import { claudeKatalogOku } from './claude-model-katalog.ts';
+import { claudeKatalogOku, claudeProgrami } from './claude-model-katalog.ts';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -140,6 +140,7 @@ const saglik = new SaglikServisi({
   beyinKasa: config.beyinKasa,
   beyinPython: config.beyinPython,
   modelKaynagi,
+  claudeProgrami: () => claudeProgrami({ tazele: true }),
   onChange: bildir,
 });
 
@@ -166,7 +167,12 @@ const app = Fastify({ logger: { level: 'warn' } });
 await app.register(websocket);
 guvenlikKancasiEkle(app, guard);
 const ekipOku = (tazele = false) => ekipDurumuOku(tazele, config.agyYolu);
-await app.register(kurulumApi, { dataDir: DATA_DIR, config, durumOku: ekipOku });
+await app.register(kurulumApi, {
+  dataDir: DATA_DIR,
+  config,
+  durumOku: ekipOku,
+  claudeProgrami: (tazele?: boolean) => claudeProgrami({ tazele }),
+});
 
 app.get('/', async (_req, reply) => {
   const indexPath = path.join(PUBLIC_DIR, 'index.html');

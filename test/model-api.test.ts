@@ -56,6 +56,7 @@ describe('Model seçimi API akışı', () => {
     });
     jobs = new JobManager(kok, () => {}, () => {}, {
       modelKaynagi,
+      claudeProgrami: () => ({ kaynak: 'sdk', surum: '2.1.357', neden: 'yok' }),
       yedek: {
         bashYolu: 'sahte-bash',
         baslat,

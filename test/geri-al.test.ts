@@ -76,6 +76,15 @@ describe('son turu geri al', () => {
     expect(sonuclar).toEqual([]);
   });
 
+  it('SDK gerçek geri almada dosya listesi vermese de doğru dosyayı bildirir', async () => {
+    const { manager, info, nokta, rewindFiles } = kur();
+    const listeli = rewindFiles.getMockImplementation()!;
+    rewindFiles.mockImplementation(async (id, o) => o?.dryRun ? listeli(id, o) : { canRewind: true } as never);
+    nokta();
+    expect((await manager.geriAl('job-g', false)).dosyalar).toEqual([path.join('src', 'a.ts'), 'b.css']);
+    expect(info.etkinlik.at(-1)?.metin).toContain('b.css');
+  });
+
   it('Claude bir sonraki mesajda geri alındığını öğrenir', async () => {
     const { manager, nokta } = kur();
     nokta();

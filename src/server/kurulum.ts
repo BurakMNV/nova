@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { configGuncelle, VERI_KOKU, yolAc } from './config.ts';
 import { yolAnahtari } from './proje.ts';
 import { asistanAyarOku, asistanAyarYaz, AsistanAyarSema, LIVE_SESLERI } from './asistan-ayar.ts';
+import { claudeProgramMetni, type ClaudeProgrami } from './claude-model-katalog.ts';
 import { sistemIstemiKur, sonIstemOku } from './alice.ts';
 import {
   ANAHTAR_ADI, anahtarBicimiGecerli, anahtarDogrula, BaglamPaketleri, ekipDurumuOku, envAnahtarYaz, klasorMu, type Saglayici,
@@ -15,6 +16,7 @@ export interface KurulumSecenek {
   /** Test için: anahtar doğrulama isteği. */
   getir?: typeof fetch;
   durumOku?: typeof ekipDurumuOku;
+  claudeProgrami?: (tazele?: boolean) => ClaudeProgrami;
   /** Çalışan sunucunun ayarı: yeni proje kökü yeniden başlatmadan listeye girer. */
   config?: { projeKokleri: string[] };
 }
@@ -35,7 +37,19 @@ export async function kurulumApi(app: FastifyInstance, secenek: KurulumSecenek =
 
   app.get('/api/kurulum/durum', async (req) => {
     const tazele = (req.query as { tazele?: string } | undefined)?.tazele === '1';
-    return { ...(await durumOku(tazele)), platform: process.platform };
+    const temel = { ...(await durumOku(tazele)), platform: process.platform };
+    if (!secenek.claudeProgrami) return temel;
+    const p = secenek.claudeProgrami(tazele);
+    return {
+      ...temel,
+      claudeProgrami: {
+        kaynak: p.kaynak,
+        surum: p.surum,
+        ...(p.neden ? { neden: p.neden } : {}),
+        ...(p.kuruluSurum ? { kuruluSurum: p.kuruluSurum } : {}),
+        metin: claudeProgramMetni(p),
+      },
+    };
   });
 
   app.post('/api/kurulum/anahtar', async (req, reply) => {

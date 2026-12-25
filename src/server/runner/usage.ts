@@ -1,4 +1,5 @@
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { claudeProgrami, type ClaudeProgrami } from '../claude-model-katalog.ts';
 import { cleanEnv } from './env.ts';
 import { AsyncQueue } from './queue.ts';
 
@@ -15,11 +16,21 @@ export interface UsageReading {
  * deneysel usage çağrısıyla okur: model çağrısı yok, token harcanmaz,
  * oturum diske yazılmaz. Okunamazsa undefined.
  */
-export async function readClaudeUsage(cwd: string): Promise<UsageReading | undefined> {
+export async function readClaudeUsage(
+  cwd: string,
+  program: ClaudeProgrami = claudeProgrami(),
+): Promise<UsageReading | undefined> {
   const input = new AsyncQueue<SDKUserMessage>();
   const q = query({
     prompt: input,
-    options: { cwd, env: cleanEnv(), settingSources: [], persistSession: false, permissionMode: 'dontAsk' },
+    options: {
+      cwd,
+      env: cleanEnv(),
+      settingSources: [],
+      persistSession: false,
+      permissionMode: 'dontAsk',
+      ...(program.yol ? { pathToClaudeCodeExecutable: program.yol } : {}),
+    },
   });
   try {
     const u = await withTimeout(

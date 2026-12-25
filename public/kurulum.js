@@ -105,12 +105,12 @@ async function sihirbaz() {
     try { d = demo ? {} : await api('/api/kurulum/durum' + (tazele ? '?tazele=1' : '')); } catch { /* rozetler "Bilinmiyor" */ }
     if (Object.keys(d).length) baglantiUyarisi(d);
     liste.replaceChildren(
-      ...SAGLAYICI.map((s) => satir(s, d[s.id])),
+      ...SAGLAYICI.map((s) => satir(s, d[s.id], d)),
       sesSatiri(d.ses),
       projeSatiri());
   }
 
-  function satir(s, durum) {
+  function satir(s, durum, d) {
     const [sinif, metin] = rozet(durum);
     const govde = el('div', { class: 'kurulum-govde' });
     const secim = el('div', { class: 'kurulum-secim', role: 'group', 'aria-label': t(`${s.ad} bağlantı yolu`, `${s.ad} connection method`) });
@@ -129,9 +129,13 @@ async function sihirbaz() {
     secim.append(
       el('button', { type: 'button', 'data-yol': 'abonelik', 'aria-pressed': 'false', onclick: () => sec('abonelik') }, t('Abonelikle giriş', 'Sign in with subscription')),
       el('button', { type: 'button', 'data-yol': 'anahtar', 'aria-pressed': 'false', onclick: () => sec('anahtar') }, t('API anahtarı', 'API key')));
+    const programMetin = s.id === 'claude' && d?.claudeProgrami?.metin
+      ? (globalThis.novaDil ? globalThis.novaDil.cevir(d.claudeProgrami.metin) : d.claudeProgrami.metin)
+      : '';
     const kutu = el('section', { class: 'kurulum-satir', 'aria-label': s.ad },
       el('div', { class: 'kurulum-ust' }, el('strong', {}, s.ad), el('span', { class: `kurulum-rozet ${sinif}` }, metin)),
-      el('p', { class: 'kurulum-aciklama' }, s.aciklama));
+      el('p', { class: 'kurulum-aciklama' }, s.aciklama),
+      programMetin ? el('p', { class: 'kurulum-aciklama' }, programMetin) : null);
     if (!durum?.bagli) {
       kutu.append(secim, govde);
       sec(durum?.anahtar && durum.cli ? 'anahtar' : 'abonelik');

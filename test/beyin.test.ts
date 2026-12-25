@@ -482,6 +482,7 @@ describe('Doğrudan iş brief, ders toplama ve makbuz akışı', () => {
       return 0;
     });
     const yedekManager = new JobManager(data, () => {}, () => {}, {
+      claudeProgrami: () => ({ kaynak: 'sdk', surum: '2.1.357', neden: 'yok' }),
       yedek: { baslat: yedekBaslat, bashYolu: 'sahte-bash', claudeHome, codexWrapperScript: codexWrapper, geminiWrapperScript: geminiWrapper },
       beyin: { kasa, python, node, exec },
     });
