@@ -123,6 +123,24 @@ Nova bilgisayarında işlem yapabildiği için önce sormak üzere kuruldu:
 - **İstediğin an durdur.** Nova ekranı kontrol ederken **iki kez Esc**'e bas.
 - **Yalnız yerel.** Panel `127.0.0.1`'e bağlanır ve kuruluma özel bir belirteç kullanır; ağına asla açılmaz.
 
+## Telefondan kontrol
+
+Özel Tailscale ağın üzerinden telefonundan çalışan işleri izleyebilir, soruları cevaplayabilir, plan ve araç izinlerini onaylayabilir, mesaj gönderebilirsin.
+
+1. Bilgisayarına ve telefonuna [Tailscale](https://tailscale.com) kur, ikisinde de aynı hesapla giriş yap.
+2. Tailscale yönetim sayfasında **MagicDNS** ve **HTTPS** seçeneklerinin açık olduğundan emin ol.
+3. Bilgisayarda şu komutu çalıştır:
+
+```powershell
+tailscale serve --bg 4755
+```
+
+4. Nova'da **Ayarlar → Telefon** bölümünü aç, bir PIN belirle (6–12 rakam), telefon erişimini aç ve QR kodu telefon kamerasıyla okut.
+
+- **İptal ve kapatma.** Tek bir cihazı ya da tüm cihazları istediğin an **Ayarlar → Telefon** bölümünden iptal edebilirsin. Bilgisayardaki Tailscale yönlendirmesini kapatmak için `tailscale serve --https=443 off` çalıştır.
+- **Özel ağda kalsın.** Tailscale Funnel kullanma, yönlendirici ya da güvenlik duvarından port açma. Nova yalnız `127.0.0.1` adresini dinler.
+- **Bilgisayar açık kalmalı.** Telefonun bağlanabilmesi için bilgisayarın açık ve uyanık, Nova'nın da çalışıyor olması gerekir.
+
 ## Kendine uyarla
 
 `config.example.json` dosyasını `config.json` olarak kopyala ve gerekeni değiştir. `~` ev klasörün demektir.

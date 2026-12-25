@@ -236,13 +236,445 @@ async function asistanAyari() {
   baslik.focus();
 }
 
+function zamanMetni(tDeger) {
+  if (!tDeger) return '—';
+  const d = new Date(tDeger);
+  if (Number.isNaN(d.getTime())) return String(tDeger);
+  const yerel = globalThis.novaDil?.yerel || (EN ? 'en-US' : 'tr-TR');
+  try {
+    return new Intl.DateTimeFormat(yerel, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+function kalanSureMetni(ms) {
+  const sn = Math.max(0, Math.ceil(ms / 1000));
+  const dk = Math.floor(sn / 60);
+  const kalanSn = sn % 60;
+  return `${dk}:${String(kalanSn).padStart(2, '0')}`;
+}
+
+async function telefonAyari() {
+  pencere?.remove();
+  const baslik = el('h2', { id: 'telefon-baslik', tabindex: '-1' }, t('Telefon', 'Phone'));
+  const aciklama = el('p', { class: 'kurulum-alt' }, t(
+    'Telefondan işleri izle, yeni iş başlat, izin ve planları onayla, soru yanıtla. Anahtarlar, ayarlar, dosyalar ve bilgisayar kontrolü telefona kapalı.',
+    'Watch jobs, start new ones, approve permissions and plans, and answer questions from your phone. Keys, settings, files and computer control stay closed to the phone.',
+  ));
+
+  if (demo) {
+    const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true' },
+      baslik, aciklama,
+      el('section', { class: 'kurulum-satir' },
+        el('p', {}, t('Demo modunda telefon bağlantısı kapalı.', 'Phone connection is off in demo mode.'))),
+      el('div', { class: 'kurulum-alt-dugmeler' },
+        el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => dlg.close() }, t('Kapat', 'Close'))));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    pencere = dlg;
+    dlg.showModal();
+    baslik.focus();
+    return;
+  }
+
+  let veri = { acik: false, calisiyor: false, koken: '', pinVar: false, tailscale: { kurulu: false }, komut: 'tailscale serve --bg 4755', cihazlar: [], gunluk: [] };
+  let qrSayac = null;
+  let qrYokla = null;
+  let qrBitis = 0;
+  let qrOncekiIds = null;
+  let acikMi = true;
+
+  const durum = el('p', { class: 'kurulum-sonuc', role: 'status', 'aria-live': 'polite' });
+  const hataKutu = el('p', { class: 'telefon-hata', role: 'alert', hidden: true });
+
+  // Adım 1: Tailscale
+  const tsRozet = el('span', { class: 'kurulum-rozet' }, t('Bilinmiyor', 'Unknown'));
+  const tsKomutKap = el('div');
+  const adim1 = el('section', { class: 'kurulum-satir', 'aria-label': t('1. Tailscale', '1. Tailscale') },
+    el('div', { class: 'kurulum-ust' }, el('strong', {}, t('1. Tailscale', '1. Tailscale')), tsRozet),
+    el('p', { class: 'kurulum-aciklama' }, t('Telefon yalnız özel Tailscale ağından bağlanır. Terminalde bir kez çalıştır:', 'The phone connects only over your private Tailscale network. Run once in a terminal:')),
+    tsKomutKap);
+
+  // Adım 2: Telefon adresi (koken)
+  const kokenGirdi = el('input', { id: 'telefon-koken', type: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://pc.tailnet.ts.net' });
+  const kokenKaydet = el('button', { type: 'submit', class: 'kurulum-ikincil' }, t('Kaydet', 'Save'));
+  const kokenOneri = el('div', { class: 'telefon-oneri', hidden: true });
+  const kokenForm = el('form', { class: 'kurulum-anahtar' },
+    el('label', { for: 'telefon-koken' }, t('2. Telefon adresi', '2. Phone address')),
+    el('div', { class: 'kurulum-komut' }, kokenGirdi, kokenKaydet),
+    kokenOneri);
+  const adim2 = el('section', { class: 'kurulum-satir', 'aria-label': t('Telefon adresi', 'Phone address') }, kokenForm);
+
+  // Adım 3: PIN
+  const pinRozet = el('span', { class: 'kurulum-rozet giris' }, t('Gerekli', 'Required'));
+  const pin1Etiket = el('label', { for: 'telefon-pin-1' }, t('PIN (6–12 rakam)', 'PIN (6–12 digits)'));
+  const pin1 = el('input', { id: 'telefon-pin-1', type: 'password', inputmode: 'numeric', autocomplete: 'off', minlength: '6', maxlength: '12' });
+  const pin2 = el('input', { id: 'telefon-pin-2', type: 'password', inputmode: 'numeric', autocomplete: 'off', minlength: '6', maxlength: '12' });
+  const pinKaydet = el('button', { type: 'submit', class: 'kurulum-ikincil' }, t('PIN kaydet', 'Save PIN'));
+  const pinForm = el('form', { class: 'kurulum-form' },
+    el('div', { class: 'kurulum-ust' }, el('strong', {}, t('3. PIN', '3. PIN')), pinRozet),
+    el('div', { class: 'kurulum-alan' }, pin1Etiket, pin1),
+    el('div', { class: 'kurulum-alan' }, el('label', { for: 'telefon-pin-2' }, t('PIN (tekrar)', 'Confirm PIN')), pin2),
+    el('div', { class: 'kurulum-secim' }, pinKaydet));
+  const adim3 = el('section', { class: 'kurulum-satir', 'aria-label': 'PIN' }, pinForm);
+
+  // Aç / kapat + Telefon ekle (QR)
+  const acikRozet = el('span', { class: 'kurulum-rozet yok' }, t('Kapalı', 'Off'));
+  const acKapatBtn = el('button', { type: 'button', role: 'switch', 'aria-checked': 'false', class: 'telefon-anahtar' }, t('Kapalı', 'Off'));
+  const telefonEkleBtn = el('button', { type: 'button', class: 'kurulum-birincil', hidden: true }, t('Telefon ekle', 'Add phone'));
+  const qrAlan = el('div', { class: 'telefon-qr-alan' });
+  const erisimBolum = el('section', { class: 'kurulum-satir', 'aria-label': t('Telefon erişimi', 'Phone access') },
+    el('div', { class: 'kurulum-ust' }, el('strong', {}, t('Telefon erişimi', 'Phone access')), acikRozet),
+    el('div', { class: 'kurulum-secim' }, acKapatBtn, telefonEkleBtn),
+    qrAlan);
+
+  // Cihaz listesi
+  const hepsiniIptalBtn = el('button', { type: 'button', class: 'kurulum-ikincil', hidden: true }, t('Hepsini iptal et', 'Revoke all'));
+  const cihazListe = el('ul', { class: 'telefon-liste' });
+  const cihazBolum = el('section', { class: 'kurulum-satir', 'aria-label': t('Eşli telefonlar', 'Paired phones') },
+    el('div', { class: 'kurulum-ust' }, el('strong', {}, t('Eşli telefonlar', 'Paired phones')), hepsiniIptalBtn),
+    cihazListe);
+
+  // Son işlemler
+  const gunlukListe = el('ul', { class: 'telefon-gunluk' });
+  const gunlukBolum = el('section', { class: 'kurulum-satir', 'aria-label': t('Son işlemler', 'Recent activity') },
+    el('div', { class: 'kurulum-ust' }, el('strong', {}, t('Son işlemler', 'Recent activity'))),
+    gunlukListe);
+
+  function qrTemizle(suresiDoldu = false) {
+    if (qrSayac) { clearInterval(qrSayac); qrSayac = null; }
+    if (qrYokla) { clearInterval(qrYokla); qrYokla = null; }
+    qrBitis = 0;
+    qrOncekiIds = null;
+    qrAlan.replaceChildren();
+    if (suresiDoldu && acikMi && veri.acik) {
+      qrAlan.append(
+        el('p', { class: 'kurulum-aciklama' }, t('Kodun süresi doldu.', 'Code expired.')),
+        el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => kodAl() }, t('Yeni kod', 'New code')));
+    }
+  }
+
+  function cihazlariCiz() {
+    const liste = Array.isArray(veri.cihazlar) ? veri.cihazlar : [];
+    hepsiniIptalBtn.hidden = liste.length <= 1;
+    if (!liste.length) {
+      cihazListe.replaceChildren(el('li', { class: 'telefon-bos' }, t('Eşli telefon yok.', 'No paired phones.')));
+      return;
+    }
+    cihazListe.replaceChildren(...liste.map((c) => {
+      const iptalBtn = el('button', { type: 'button', class: 'kurulum-ikincil' }, t('İptal et', 'Revoke'));
+      iptalBtn.addEventListener('click', async () => {
+        iptalBtn.disabled = true;
+        try {
+          const yeni = await api('/api/telefon/iptal', { id: c.id });
+          if (!acikMi) return;
+          veriyiUygula(yeni);
+          durum.textContent = t('Telefon erişimi iptal edildi.', 'Phone access revoked.');
+        } catch (hata) {
+          durum.textContent = hata.message;
+          iptalBtn.disabled = false;
+        }
+      });
+      const bilgi = el('div', { class: 'telefon-cihaz-bilgi' },
+        el('div', { class: 'kurulum-ust' },
+          el('strong', { 'data-cevirme': '' }, c.ad || t('Telefon', 'Phone')),
+          c.kilitli ? el('span', { class: 'kurulum-rozet yok' }, t('Kilitli', 'Locked')) : null),
+        el('p', { class: 'kurulum-aciklama' },
+          `${t('Eklendi', 'Added')}: ${zamanMetni(c.eklendi)} · ${t('Son görülme', 'Last seen')}: ${zamanMetni(c.sonGorulme)}`));
+      return el('li', { class: 'telefon-cihaz' }, bilgi, iptalBtn);
+    }));
+  }
+
+  const gunlukIslemAd = {
+    istek: t('Bağlantı', 'Connection'),
+    esle: t('Eşleştirme', 'Pairing'),
+    durum: t('Durum okuma', 'Status check'),
+    akis: t('Akış okuma', 'Stream read'),
+    islem: t('İşlem', 'Action'),
+    baslat: t('İş başlatma', 'Start job'),
+    mesaj: t('Mesaj', 'Message'),
+    durdur: t('Durdurma', 'Stop'),
+    soru: t('Soru yanıtı', 'Question answer'),
+    izin: t('İzin kararı', 'Permission decision'),
+    plan: t('Plan kararı', 'Plan decision'),
+    iptal: t('Erişim iptali', 'Access revoked'),
+  };
+
+  const gunlukSonucAd = {
+    tamam: t('Tamam', 'OK'),
+    hepsi: t('Tüm telefonlar', 'All phones'),
+    'red:funnel': t('Reddedildi: Funnel', 'Rejected: Funnel'),
+    'red:koken': t('Reddedildi: yabancı adres', 'Rejected: foreign origin'),
+    'red:kod-kapali': t('Kodun süresi dolmuş', 'Code expired'),
+    'red:kod-yanlis': t('Yanlış kod', 'Wrong code'),
+    'red:cihaz-limiti': t('Cihaz sınırı dolu', 'Device limit reached'),
+    'red:gecersiz': t('Geçersiz istek', 'Invalid request'),
+    'red:esleme': t('Eşleşmemiş telefon', 'Unpaired phone'),
+    'red:kimlik': t('İstek kimliği çakıştı', 'Request ID conflict'),
+    'red:belirsiz': t('Sonuç belirsiz', 'Result unclear'),
+    'red:yok': t('Bulunamadı', 'Not found'),
+    'red:tam-yetki': t('Tam yetkili iş kapalı', 'Full-access job blocked'),
+    'red:pin-gerekli': t('PIN istendi', 'PIN requested'),
+    'red:pin': t('Yanlış PIN', 'Wrong PIN'),
+    'red:pin-kilit': t('PIN kilidi', 'PIN locked'),
+    'iptal:pin-sinir': t('Çok yanlış PIN, telefon iptal edildi', 'Too many wrong PINs, phone revoked'),
+    'red:cevaplandi': t('Başka yerden cevaplandı', 'Answered elsewhere'),
+    'red:pcden': t("PC'den onaylanmalı", 'Must approve on PC'),
+    'red:hata': t('Hata', 'Error'),
+  };
+
+  function gunluguCiz() {
+    const liste = Array.isArray(veri.gunluk) ? veri.gunluk.slice(0, 20) : [];
+    if (!liste.length) {
+      gunlukListe.replaceChildren(el('li', { class: 'telefon-bos' }, t('Henüz işlem yok.', 'No activity yet.')));
+      return;
+    }
+    const islemMetni = (kod) => (kod && Object.hasOwn(gunlukIslemAd, kod) ? gunlukIslemAd[kod] : (kod || ''));
+    const sonucMetni = (kod) => (kod && Object.hasOwn(gunlukSonucAd, kod) ? gunlukSonucAd[kod] : (kod || ''));
+    gunlukListe.replaceChildren(...liste.map((g) => el('li', { class: 'telefon-gunluk-satir' },
+      el('span', { class: 'telefon-gunluk-zaman', 'data-cevirme': '' }, zamanMetni(g.t)),
+      el('span', { 'data-cevirme': '' }, g.cihaz || '—'),
+      el('span', {}, islemMetni(g.islem)),
+      el('span', { class: 'telefon-gunluk-sonuc' }, sonucMetni(g.sonuc)))));
+  }
+
+  function veriyiUygula(yeni, ilk = false) {
+    veri = yeni || veri;
+    if (!veri.calisiyor && veri.hata) {
+      hataKutu.textContent = veri.hata;
+      hataKutu.hidden = false;
+    } else {
+      hataKutu.textContent = '';
+      hataKutu.hidden = true;
+    }
+
+    const tsKurulu = Boolean(veri.tailscale?.kurulu);
+    tsRozet.className = `kurulum-rozet ${tsKurulu ? 'bagli' : 'yok'}`;
+    tsRozet.textContent = tsKurulu ? t('Kurulu', 'Installed') : t('Kurulu değil', 'Not installed');
+    const komutMetni = veri.komut || 'tailscale serve --bg 4755';
+    if (tsKomutKap.dataset.komut !== komutMetni) {
+      tsKomutKap.dataset.komut = komutMetni;
+      tsKomutKap.replaceChildren(komutSatiri(komutMetni));
+    }
+
+    if (ilk && !kokenGirdi.value) {
+      kokenGirdi.value = veri.koken || veri.tailscale?.adres || '';
+    } else if (veri.koken && document.activeElement !== kokenGirdi) {
+      kokenGirdi.value = veri.koken;
+    }
+    const oneri = veri.tailscale?.adres;
+    if (oneri) {
+      kokenOneri.hidden = false;
+      kokenOneri.replaceChildren(
+        el('span', { class: 'kurulum-aciklama' }, t('Önerilen adres: ', 'Suggested address: ')),
+        el('code', { 'data-cevirme': '' }, oneri),
+        el('button', { type: 'button', class: 'kurulum-ikincil', onclick: () => { kokenGirdi.value = oneri; kokenGirdi.focus(); } }, t('Kullan', 'Use')));
+    } else {
+      kokenOneri.hidden = true;
+      kokenOneri.replaceChildren();
+    }
+
+    pinRozet.className = `kurulum-rozet ${veri.pinVar ? 'bagli' : 'giris'}`;
+    pinRozet.textContent = veri.pinVar ? t('Ayarlı', 'Set') : t('Gerekli', 'Required');
+    pin1Etiket.textContent = veri.pinVar ? t('Yeni PIN (6–12 rakam)', 'New PIN (6–12 digits)') : t('PIN (6–12 rakam)', 'PIN (6–12 digits)');
+    pinKaydet.textContent = veri.pinVar ? t("PIN'i değiştir", 'Change PIN') : t('PIN kaydet', 'Save PIN');
+
+    const acik = Boolean(veri.acik);
+    acKapatBtn.setAttribute('aria-checked', String(acik));
+    acKapatBtn.textContent = acik ? t('Açık', 'On') : t('Kapalı', 'Off');
+    if (acik && veri.calisiyor) {
+      acikRozet.className = 'kurulum-rozet bagli';
+      acikRozet.textContent = t('Açık', 'On');
+    } else if (acik && !veri.calisiyor) {
+      acikRozet.className = 'kurulum-rozet yok';
+      acikRozet.textContent = t('Hata', 'Error');
+    } else {
+      acikRozet.className = 'kurulum-rozet yok';
+      acikRozet.textContent = t('Kapalı', 'Off');
+    }
+    telefonEkleBtn.hidden = !acik;
+    if (!acik && (qrSayac || qrYokla || qrAlan.childNodes.length)) qrTemizle(false);
+
+    cihazlariCiz();
+    gunluguCiz();
+  }
+
+  async function kodAl() {
+    telefonEkleBtn.disabled = true;
+    qrTemizle(false);
+    try {
+      const r = await api('/api/telefon/kod', {});
+      if (!acikMi) return;
+      const boyut = Number(r?.qr?.boyut) || 0;
+      const yol = typeof r?.qr?.yol === 'string' ? r.qr.yol : '';
+      const bitis = Number(r?.bitis) || (Date.now() + 300_000);
+      if (!boyut || !yol) throw new Error(t('QR kodu oluşturulamadı.', 'Could not create QR code.'));
+
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${boyut} ${boyut}`);
+      svg.setAttribute('width', '240');
+      svg.setAttribute('height', '240');
+      svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', t('Telefon eşleştirme QR kodu', 'Phone pairing QR code'));
+      const zemin = document.createElementNS(NS, 'rect');
+      zemin.setAttribute('width', String(boyut));
+      zemin.setAttribute('height', String(boyut));
+      zemin.setAttribute('fill', '#ffffff');
+      const patika = document.createElementNS(NS, 'path');
+      patika.setAttribute('d', yol);
+      patika.setAttribute('fill', '#000000');
+      svg.append(zemin, patika);
+
+      const qrKutu = el('div', { class: 'telefon-qr-kutu' });
+      qrKutu.append(svg);
+      const sureSatir = el('p', { class: 'kurulum-aciklama' });
+      const sureYaz = () => {
+        const kalan = qrBitis - Date.now();
+        if (kalan <= 0) { qrTemizle(true); return; }
+        sureSatir.textContent = `${t('Kalan süre', 'Time left')}: ${kalanSureMetni(kalan)}`;
+      };
+      qrBitis = bitis;
+      qrOncekiIds = new Set((veri.cihazlar || []).map((c) => c.id));
+      qrAlan.replaceChildren(
+        qrKutu,
+        el('p', { class: 'kurulum-aciklama' }, t('Telefon kamerasıyla okut.', 'Scan with your phone camera.')),
+        sureSatir);
+      sureYaz();
+      qrSayac = setInterval(sureYaz, 1000);
+      qrYokla = setInterval(async () => {
+        if (!acikMi || !qrOncekiIds) return;
+        try {
+          const guncel = await api('/api/telefon');
+          if (!acikMi) return;
+          const yeniCihaz = (guncel.cihazlar || []).some((c) => !qrOncekiIds.has(c.id));
+          veriyiUygula(guncel);
+          if (yeniCihaz) {
+            qrTemizle(false);
+            durum.textContent = t('Yeni telefon eşleştirildi.', 'New phone paired.');
+          }
+        } catch { /* sonraki yoklamada tekrar denenir */ }
+      }, 3000);
+    } catch (hata) {
+      durum.textContent = hata.message;
+    } finally {
+      telefonEkleBtn.disabled = false;
+    }
+  }
+
+  kokenForm.addEventListener('submit', async (olay) => {
+    olay.preventDefault();
+    const koken = kokenGirdi.value.trim();
+    if (!koken) return;
+    kokenKaydet.disabled = true;
+    try {
+      const yeni = await api('/api/telefon/ayar', { koken });
+      if (!acikMi) return;
+      veriyiUygula(yeni);
+      durum.textContent = t('Telefon adresi kaydedildi.', 'Phone address saved.');
+    } catch (hata) {
+      durum.textContent = hata.message;
+    } finally {
+      kokenKaydet.disabled = false;
+    }
+  });
+
+  pinForm.addEventListener('submit', async (olay) => {
+    olay.preventDefault();
+    const p1 = pin1.value.trim();
+    const p2 = pin2.value.trim();
+    if (!/^[0-9]{6,12}$/.test(p1)) {
+      durum.textContent = t('PIN 6–12 rakam olmalı.', 'PIN must be 6–12 digits.');
+      return;
+    }
+    if (p1 !== p2) {
+      durum.textContent = t('İki PIN alanı eşleşmiyor.', 'PIN fields do not match.');
+      return;
+    }
+    pinKaydet.disabled = true;
+    try {
+      const yeni = await api('/api/telefon/ayar', { pin: p1 });
+      pin1.value = '';
+      pin2.value = '';
+      if (!acikMi) return;
+      veriyiUygula(yeni);
+      durum.textContent = t('PIN kaydedildi.', 'PIN saved.');
+    } catch (hata) {
+      durum.textContent = hata.message;
+    } finally {
+      pinKaydet.disabled = false;
+    }
+  });
+
+  acKapatBtn.addEventListener('click', async () => {
+    const hedefAcik = !veri.acik;
+    acKapatBtn.disabled = true;
+    try {
+      const govde = { acik: hedefAcik };
+      const yazilanKoken = kokenGirdi.value.trim();
+      if (hedefAcik && yazilanKoken && yazilanKoken !== veri.koken) govde.koken = yazilanKoken;
+      const yeni = await api('/api/telefon/ayar', govde);
+      if (!acikMi) return;
+      veriyiUygula(yeni);
+      durum.textContent = yeni.acik ? t('Telefon erişimi açıldı.', 'Phone access turned on.') : t('Telefon erişimi kapatıldı.', 'Phone access turned off.');
+    } catch (hata) {
+      durum.textContent = hata.message;
+    } finally {
+      acKapatBtn.disabled = false;
+    }
+  });
+
+  telefonEkleBtn.addEventListener('click', () => kodAl());
+
+  hepsiniIptalBtn.addEventListener('click', async () => {
+    hepsiniIptalBtn.disabled = true;
+    try {
+      const yeni = await api('/api/telefon/iptal', { hepsi: true });
+      if (!acikMi) return;
+      qrTemizle(false);
+      veriyiUygula(yeni);
+      durum.textContent = t('Tüm telefonların erişimi iptal edildi.', 'All phones revoked.');
+    } catch (hata) {
+      durum.textContent = hata.message;
+    } finally {
+      hepsiniIptalBtn.disabled = false;
+    }
+  });
+
+  const liste = el('div', { class: 'kurulum-liste' }, hataKutu, adim1, adim2, adim3, erisimBolum, cihazBolum, gunlukBolum);
+  const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true' },
+    baslik, aciklama, liste, durum,
+    el('div', { class: 'kurulum-alt-dugmeler' },
+      el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => dlg.close() }, t('Kapat', 'Close'))));
+  dlg.addEventListener('close', () => {
+    acikMi = false;
+    qrTemizle(false);
+    pin1.value = '';
+    pin2.value = '';
+    dlg.remove();
+  });
+  document.body.append(dlg);
+  pencere = dlg;
+  dlg.showModal();
+  baslik.focus();
+
+  try {
+    const ilkVeri = await api('/api/telefon');
+    if (acikMi) veriyiUygula(ilkVeri, true);
+  } catch (hata) {
+    if (acikMi) durum.textContent = hata.message;
+  }
+}
+
 function dugmeleriEkle() {
   const ayarlar = document.getElementById('ayarlar');
   if (!ayarlar || document.getElementById('kurulum-ac')) return;
   const yer = document.getElementById('deneme-ac');
   const kurulum = el('button', { id: 'kurulum-ac', type: 'button', class: 'ust-dugme', 'aria-haspopup': 'dialog', onclick: sihirbaz }, t('Kurulum ve bağlantılar', 'Setup and connections'));
   const asistan = el('button', { id: 'asistan-ac', type: 'button', class: 'ust-dugme', 'aria-haspopup': 'dialog', onclick: asistanAyari }, t('Asistan', 'Assistant'));
-  if (yer) yer.before(kurulum, asistan); else ayarlar.append(kurulum, asistan);
+  const telefon = el('button', { id: 'telefon-ac', type: 'button', class: 'ust-dugme', 'aria-haspopup': 'dialog', onclick: telefonAyari }, t('Telefon', 'Phone'));
+  if (yer) yer.before(kurulum, asistan, telefon); else ayarlar.append(kurulum, asistan, telefon);
 }
 
 function baglantiUyarisi(durum) {
@@ -265,5 +697,6 @@ async function baslat() {
 
 window.kurulumAc = sihirbaz;
 window.asistanAyarAc = asistanAyari;
+window.telefonAyarAc = telefonAyari;
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', baslat, { once: true });
 else baslat();

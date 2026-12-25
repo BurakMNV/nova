@@ -182,6 +182,7 @@ interface BekleyenPlanKarari {
   ozet: string;
   t: string;
   ozetMetin: string;
+  tamMetin: string;
   resolve: (karar: { onay: boolean; not?: string }) => void;
   reject: (err: Error) => void;
 }
@@ -221,10 +222,42 @@ interface BekleyenIzinKarari {
   jobId: string;
   olayId: string;
   t: string;
+  arac: string;
   baslik: string;
   ozet: string;
+  tamMetin: string;
   resolve: (karar: 'izin' | 'red') => void;
   reject: (err: Error) => void;
+}
+
+export type TelefonBekleyen =
+  | { tur: 'soru'; isId: string; id: string; sorular: Soru[] }
+  | { tur: 'izin'; isId: string; id: string; arac: string; tam: string }
+  | { tur: 'plan'; isId: string; id: string; tam: string };
+
+/** İzin kartının kesilmemiş tam metni: Bash dışı tüm girdi JSON, Bash'te komut ve varsa ek alanlar. */
+function izinTamMetin(ad: string, girdi: Record<string, unknown>): string {
+  const temel = aracGirdisi(ad, girdi, Infinity);
+  if (ad === 'Bash' && typeof girdi.command === 'string' && girdi.command.trim()) {
+    const ekler: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(girdi)) {
+      if (k !== 'command' && v !== undefined) ekler[k] = v;
+    }
+    if (Object.keys(ekler).length > 0) {
+      const komut = temel ?? girdi.command.replace(/\r\n/g, '\n').trim();
+      try {
+        return `${komut}\n\n${JSON.stringify(ekler, null, 2)}`;
+      } catch {
+        return komut;
+      }
+    }
+  }
+  if (temel !== undefined) return temel;
+  try {
+    return JSON.stringify(girdi, null, 2) || ad;
+  } catch {
+    return ad;
+  }
 }
 
 export interface JobManagerSecenek {
@@ -394,6 +427,38 @@ export class JobManager {
         ilkT: plan.t,
         ozet: plan.ozetMetin,
       });
+    }
+
+    return sonuc;
+  }
+
+  /** Telefon için bekleyen soru, izin ve plan kararlarını kesilmemiş tam metinleriyle döndürür. */
+  telefonBekleyenler(jobId?: string): TelefonBekleyen[] {
+    const sonuc: TelefonBekleyen[] = [];
+    const hedefler = jobId !== undefined
+      ? (this.jobs.has(jobId) ? [this.jobs.get(jobId)!] : [])
+      : [...this.jobs.values()];
+
+    for (const job of hedefler) {
+      if (job.state === 'closed' || job.state === 'error') continue;
+      if (job.soru) {
+        sonuc.push({ tur: 'soru', isId: job.id, id: job.soru.id, sorular: job.soru.sorular });
+      }
+    }
+
+    for (const izin of this.izinKararlari.values()) {
+      if (jobId !== undefined && izin.jobId !== jobId) continue;
+      const job = this.jobs.get(izin.jobId);
+      if (!job || job.state === 'closed' || job.state === 'error') continue;
+      sonuc.push({ tur: 'izin', isId: job.id, id: izin.olayId, arac: izin.arac, tam: izin.tamMetin });
+    }
+
+    for (const [id, plan] of this.planKararlari) {
+      if (jobId !== undefined && id !== jobId) continue;
+      const job = this.jobs.get(id);
+      if (!job || job.state === 'closed' || job.state === 'error') continue;
+      const planTam = this.planOku(id, undefined, plan.olayId)?.metin ?? plan.tamMetin;
+      sonuc.push({ tur: 'plan', isId: job.id, id: plan.olayId, tam: planTam });
     }
 
     return sonuc;
@@ -1519,6 +1584,7 @@ export class JobManager {
         ozet: planBilgi.ozet,
         t: olay?.t ?? now,
         ozetMetin: planOzetMetin,
+        tamMetin: planBilgi.tamMetin ?? planBilgi.metin,
         resolve: ({ onay, not }) => {
           if (onay) {
             bitir('onaylandi', { behavior: 'allow', updatedInput: input });
@@ -1577,6 +1643,7 @@ export class JobManager {
     const akis = this.akisGetir(info);
     const olayId = `izin:${toolUseID}`;
     const girdiMetin = aracGirdisi(toolName, input);
+    const tamMetin = izinTamMetin(toolName, input);
 
     const ipucu = aracIpucu(toolName, input);
     const ozetArac = aracOzeti(toolName, input);
@@ -1615,8 +1682,10 @@ export class JobManager {
         jobId: info.id,
         olayId,
         t: olay?.t ?? now,
+        arac: toolName,
         baslik: izinBaslik,
         ozet: izinOzet,
+        tamMetin,
         resolve: (karar) => {
           this.izinKararlari.delete(olayId);
           const guncel = etkinlikGuncelleVeyaEkle(akis.etkinlik, {

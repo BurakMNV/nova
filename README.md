@@ -124,6 +124,24 @@ Nova can act on your computer, so it is built to ask first:
 - **Local only.** The panel binds to `127.0.0.1` and uses a per-install token; it is never exposed to
   your network.
 
+## Control from your phone
+
+You can check running jobs, answer questions, approve plans and tool permissions, and send messages from your phone over your private Tailscale network.
+
+1. Install [Tailscale](https://tailscale.com) on your PC and your phone, and sign in to the same account on both.
+2. In the Tailscale admin console, make sure **MagicDNS** and **HTTPS** are turned on.
+3. On your PC, run:
+
+```powershell
+tailscale serve --bg 4755
+```
+
+4. In Nova, open **Settings → Phone**, set a PIN (6–12 digits), turn phone access on, and scan the QR code with your phone camera.
+
+- **Revoke or turn off.** Revoke a single device or all devices anytime from **Settings → Phone**. To stop the Tailscale HTTPS route on your PC, run `tailscale serve --https=443 off`.
+- **Keep it private.** Do not enable Tailscale Funnel and do not open router or firewall ports. Nova listens on `127.0.0.1` only.
+- **Keep your PC awake.** Your PC must stay powered on and awake with Nova running for your phone to connect.
+
 ## Make it yours
 
 Copy `config.example.json` to `config.json` and change what you need. `~` means your home folder.

@@ -36,6 +36,8 @@ import { yetimBaglariTemizle } from './runner/yedek.ts';
 import { ModelKaynagi } from './modeller.ts';
 import { SaglikServisi } from './saglik.ts';
 import { createGuard } from './security.ts';
+import { TelefonHata } from './telefon-pilot.ts';
+import { telefonServisiKur } from './telefon-pilot-run.ts';
 import { YerelKomutlar } from './yerel-komut.ts';
 import { BilgisayarKatalogServisi } from './bilgisayar-katalog.ts';
 import { YerelModel, windowsEkranGoruntusu, yerelModelAyariOku } from './yerel-model.ts';
@@ -340,6 +342,79 @@ apiKaydet(app, {
   saglikYenile: () => saglik.yenile({ elle: true }),
 });
 
+const telefonIsOzet = (is: ReturnType<JobManager['list']>[number]) => ({
+  id: is.id,
+  baslik: is.title,
+  projeAd: path.basename(is.cwd) || is.cwd,
+  ajan: is.ajan,
+  durum: is.state,
+  mod: is.mod,
+  guncellendi: is.updatedAt ?? is.createdAt,
+});
+
+const telefon = telefonServisiKur({
+  dataDir: DATA_DIR,
+  bag: {
+    projeler: () => {
+      const anlik = durum.anlik();
+      const adlar = new Map(anlik.projeKartlari.map((k) => [k.yol, k.ad]));
+      return anlik.projeler.map((yol) => ({ yol, ad: adlar.get(yol) ?? (path.basename(yol) || yol) }));
+    },
+    isler: () => jobs.list().map(telefonIsOzet),
+    isOku: (id) => {
+      const is = jobs.get(id);
+      return is ? telefonIsOzet(is) : undefined;
+    },
+    bekleyenler: (isId) => jobs.telefonBekleyenler(isId),
+    akis: (id) => jobs.getAkis(id),
+    baslat: ({ id, projeYolu, metin, mod }) => {
+      const dogru = projeYoluDogrula(projeYolu, durum.anlik().projeler, []);
+      if (!dogru || !mevcutKlasorMu(dogru)) {
+        throw new TelefonHata(404, 'yok', 'Proje klasörü bulunamadı.');
+      }
+      return komutYonlendir(jobs, dogru, metin, {
+        ajan: 'claude',
+        mod,
+        onayId: 'telefon:' + id,
+        yeniIs: true,
+      });
+    },
+    mesaj: ({ id, isId, metin }) => {
+      const is = jobs.get(isId);
+      if (!is) throw new TelefonHata(404, 'yok', 'İş bulunamadı.');
+      if (is.mod === 'bypassPermissions') {
+        throw new TelefonHata(
+          403,
+          'tam-yetki',
+          "Tam yetkili işe telefondan mesaj gönderilemez. PC'den yazın ya da yetkiyi düşürün.",
+        );
+      }
+      jobs.send(isId, metin, undefined, 'telefon:' + id);
+    },
+    durdur: async (id) => {
+      if (!jobs.get(id)) throw new TelefonHata(404, 'yok', 'İş bulunamadı.');
+      await jobs.interrupt(id);
+    },
+    soruCevapla: (isId, soruId, cevaplar) => {
+      const is = jobs.get(isId);
+      if (!is) throw new TelefonHata(404, 'yok', 'İş bulunamadı.');
+      if (is.soru?.id !== soruId) {
+        throw new TelefonHata(409, 'cevaplandi', 'Bu soru başka bir yerden zaten cevaplandı.');
+      }
+      jobs.answer(soruId, cevaplar);
+    },
+    izinCevapla: (isId, olayId, karar) => {
+      if (!jobs.get(isId)) throw new TelefonHata(404, 'yok', 'İş bulunamadı.');
+      jobs.izinKarari(isId, olayId, karar);
+    },
+    planCevapla: (isId, olayId, onay, not) => {
+      if (!jobs.get(isId)) throw new TelefonHata(404, 'yok', 'İş bulunamadı.');
+      jobs.planKarari(isId, onay, not, { olayId });
+    },
+  },
+});
+telefon.api(app);
+
 defter.baslat();
 const { baskanlar: aktifBaskanlar, seritler: aktifSeritler } = calisanIsleriOku();
 await yetimBaglariTemizle(new Set([...aktifBaskanlar, ...aktifSeritler]));
@@ -350,6 +425,7 @@ aliceOnaylari.baslat();
 await app.listen({ host: '127.0.0.1', port: config.port });
 writeFileSync(PID_FILE, String(process.pid));
 console.log(`Nova paneli: http://127.0.0.1:${config.port} (pid ${process.pid})`);
+await telefon.baslat();
 saglik.baslat();
 function merkeziIslet() {
   try { merkez.kontrol(); }
@@ -387,6 +463,7 @@ async function kapan(neden: string): Promise<void> {
     () => aliceOnaylari.kapat(),
     () => bilgisayarKatalog.kapat(),
     () => durum.kapat(),
+    () => telefon.kapat(),
     () => app.close(),
   ];
   const sonuclar = await Promise.allSettled(adimlar.map(async (adim) => adim()));
