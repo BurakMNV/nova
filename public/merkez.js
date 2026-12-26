@@ -35,7 +35,7 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
   }
   function yaz(){
     $('merkez-mod').textContent=demo?'Demo · Planlar yalnızca önizlemedir. Gerçek görev çalışmaz.':
-      veri.surekli?'Merkez çalışıyor · Panel kapalıyken de takip sürer.':'Yerel oturum · Görev saati geldiğinde sunucu açık olmalı. Sürekli kullanım için npm run merkez.';
+      veri.surekli?'Merkez çalışıyor · Panel kapalıyken de takip sürer.':'Planladığın iş, saati geldiğinde Nova açıksa başlar.';
     const plan=$('merkez-plan'), akis=$('merkez-akis');
     plan.textContent=veri.planlar.length?'':'Henüz bir plan yok.';
     akis.textContent=veri.kayitlar.length?'':'İlk rapor için “Şimdi özetle”yi seç.';
@@ -78,7 +78,15 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
     proje=projeYolu();
     const liste=$('merkez-proje');
     liste.replaceChildren(new Option('Proje seç',''));
-    for(const yol of durumAl()?.projeler||[]) liste.add(new Option(yol,yol));
+    // Klasör adı okunur; aynı adlı klasörler numara alır, tam yol ipucunda durur.
+    const yollar=durumAl()?.projeler||[];
+    const ad=(yol)=>yol.split(/[\\/]/).filter(Boolean).at(-1)||yol;
+    for(const [i,yol] of yollar.entries()){
+      const sira=yollar.slice(0,i).filter((y)=>ad(y)===ad(yol)).length;
+      const secenek=new Option(ad(yol)+(sira?' ('+(sira+1)+')':''),yol);
+      secenek.title=yol;
+      liste.add(secenek);
+    }
     liste.value=proje;
     liste.onchange=()=>{
       proje=liste.value;

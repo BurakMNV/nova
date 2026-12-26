@@ -1361,3 +1361,5 @@ html:not([data-hareket=az]) #deneme[open]{animation:merkez-gir .32s cubic-bezier
  .inci .uygulama #sohbet .sohbet-baslik-kutu{flex:1 1 calc(100% - 49px);order:0}
 }
 #sohbet .sohbet-arac summary b{flex:none;white-space:nowrap;overflow-wrap:normal}
+.pano-baslik{display:none}
+.inci:not(.kobalt) #kutu-cipler button:not([aria-disabled=true])::after{content:" ▾"}

@@ -67,7 +67,8 @@ let projeGorunenEtiket = '';
 function projeEtiketi() { return projeGorunenEtiket; }
 function projeEtiketYaz(etiket) {
   projeGorunenEtiket = String(etiket || '');
-  $('proje-etiket').textContent = projeGorunenEtiket || 'Proje seç';
+  // Aynı adlı iki klasör varsa etiket tam yoldur; düğmede yalnız klasör adı, ipucunda yol görünür.
+  $('proje-etiket').textContent = klasor(projeGorunenEtiket) || 'Proje seç';
   proje.dataset.bos = String(!projeGorunenEtiket);
 }
 // Bölümler sunucudan (config `projeGruplari`); kullanıcı grubu yoksa yalnız "Tüm projeler".

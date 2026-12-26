@@ -74,10 +74,10 @@ describe('Kutu model listesi', () => {
       { id: 'gpt-astra', ad: 'Astra', ajan: 'gpt' },
     ]);
     await kutu.proje('/ornek');
-    expect(dugme.textContent).toBe('Opus 5.5 ▾');
+    expect(dugme.textContent).toBe('Opus 5.5');
     tus('ArrowDown');
     expect(liste.children.filter((el) => el.getAttribute('role') === 'presentation').map((el) => el.textContent))
-      .toEqual(['CLAUDE', 'GPT', 'GEMINI']);
+      .toEqual(['Claude', 'GPT', 'Gemini']);
     expect(liste.children[0]?.getAttribute('aria-selected')).toBeUndefined();
     tus('ArrowUp');
     expect(liste.children.at(-1)?.getAttribute('aria-selected')).toBe('true');
@@ -86,7 +86,7 @@ describe('Kutu model listesi', () => {
     tus('Enter');
     await Promise.resolve();
     expect(ayarDegistir).toHaveBeenCalledExactlyOnceWith('model', 'gpt-astra');
-    expect(dugme.textContent).toBe('GPT · Astra ▾');
+    expect(dugme.textContent).toBe('GPT · Astra');
     tus('ArrowDown');
     tus('Escape');
     expect(liste.hidden).toBe(true);

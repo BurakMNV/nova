@@ -2,6 +2,15 @@
 // {0}, {1}… stand for values filled in at runtime. Add a line here when a Turkish string shows up in English mode
 // (node scripts/dil-eksik.cjs lists the missing ones).
 window.NOVA_EN = {
+"Zor ve uzun işler":"Hard, long tasks",
+"Günlük işler":"Everyday tasks",
+"Hızlı, kısa işler":"Quick, short tasks",
+"Zor işler, limiti hızlı tüketir":"Hard tasks, uses the limit quickly",
+"Hiç sormadan yapar":"Works without asking",
+"Dosyayı sormadan düzenler, diğer adımlarda izin ister":"Edits files without asking, asks before other steps",
+"Önce plan yazar, onayını bekler":"Writes a plan first, waits for your approval",
+"Diğer modeller ({0})":"More models ({0})",
+"Planladığın iş, saati geldiğinde Nova açıksa başlar.":"A planned task starts at its time if Nova is open.",
 "Saat {0}.":"It's {0}.",
 "{0} açıldı.":"Opened {0}.",
 "Oynat / duraklat":"Play / pause",

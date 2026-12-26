@@ -23,6 +23,8 @@ function focusMode(on) {
 }
 focus.addEventListener('click',()=>focusMode(!app.hasAttribute('data-odak')));
 const easing='cubic-bezier(.2,.85,.24,1)';
+// Nova'da menülerin açılıp kapanması CSS'te (kobalt.css, @starting-style); burada yalnız Alice'inki sürer.
+const cssMenu=document.documentElement.classList.contains('kobalt');
 const pending=new WeakMap();
 function panelVisible(panel,show){
   if (!pending.has(panel) && panel.hidden===!show)return;
@@ -77,7 +79,10 @@ for (const button of toggles) {
   cross.append(strokes);
   close.append(cross);
   close.onclick=()=>openPanel('',true);
-  $(id).prepend(close);
+  const baslik=document.createElement('strong');
+  baslik.className='pano-baslik';
+  baslik.textContent=(button.getAttribute('aria-label')||'').split(' · ')[0];
+  $(id).prepend(close,baslik);
   button.onclick=()=>{
     openPanel(app.dataset.acik === id ? '' : id);
     if (app.dataset.acik) close.focus({preventScroll:true});
@@ -268,7 +273,7 @@ function enhanceAppleSelect(select) {
       menu.hidden = false;
       trigger.setAttribute('aria-expanded', 'true');
       positionMenu();
-      if (!motion.matches && menu.animate) {
+      if (!cssMenu && !motion.matches && menu.animate) {
         menu.animate(
           [
             { opacity: 0, transform: 'translateY(-6px) scale(.94)' },
@@ -407,6 +412,7 @@ for (const selector of ['proje-panel','kutu-liste','proje-yeni-form','sohbet','c
   new MutationObserver(()=>{
     if(target.hidden||motion.matches)return;
     const menu=selector!=='sohbet'&&selector!=='cekirdek-panel';
+    if(menu&&cssMenu)return;
     target.animate(
       menu
         ? [{opacity:0,transform:'translateY(10px) scale(.96)'},{opacity:1,transform:'translateY(-1px) scale(1.005)',offset:.74},{opacity:1,transform:'none'}]

@@ -2051,7 +2051,7 @@ html.kobalt[data-sekme-paneli] #cekirdek .alice-kure::after {
   .kobalt .uygulama .orta-sekmeler {
     max-width: 100%;
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: none !important;
   }
   .kobalt .uygulama .orta-sekmeler button {
     min-width: auto;
@@ -2110,11 +2110,11 @@ html.kobalt[data-sekme-paneli] #cekirdek .alice-kure::after {
 }
 
 .inci.kobalt:not([data-hareket=az]) .uygulama #cekirdek .merkez {
-  animation: nova-katman-gir 420ms cubic-bezier(.22, 1, .36, 1) 300ms both;
+  animation: nova-katman-gir 420ms cubic-bezier(.22, 1, .36, 1) 300ms backwards;
 }
 
 .inci.kobalt:not([data-hareket=az]) .uygulama :is(#sayaclar, #nova-ornek-cipler, #komut) {
-  animation: nova-katman-gir 440ms cubic-bezier(.22, 1, .36, 1) 460ms both;
+  animation: nova-katman-gir 440ms cubic-bezier(.22, 1, .36, 1) 460ms backwards;
 }
 
 /* Boş durumda 3 örnek görev çipi */
@@ -2259,9 +2259,6 @@ html[data-hareket=az].inci.kobalt .uygulama #cekirdek .alice-kure {
   transition: none;
 }
 
-/* Açılan menü sahnenin üstünde okunur: arkadaki yazı içinden görünmez. */
-html .proje-secim :is(.proje-panel, .proje-yeni-form), html .dok .kutu-liste { background: #0a1430 !important; }
-.inci.kobalt .uygulama #komut #proje-yeni-form { padding: 14px; }
 /* Dar ekranda "+ Yeni iş" kutunun üstünde durur; düğme camının relative konumu bunu eziyordu. */
 @media (max-width: 760px) { .inci.kobalt .uygulama #komut #komut-yeni-is { position: absolute; } }
 
@@ -2285,3 +2282,222 @@ html .proje-secim :is(.proje-panel, .proje-yeni-form), html .dok .kutu-liste { b
 /* Başarısız iş: ne olduğu ve ne yapılacağı iki sade satır. */
 .kobalt .pano-satir-ipucu { font-size: var(--yazi-xs); color: var(--text-2); }
 .kobalt .pano-satir:has(.pano-satir-ipucu) :is(.pano-satir-alt, .pano-satir-ipucu) { white-space: normal; }
+
+/* ---- Açılır menüler ve pencereler: tek cam, tek açılış-kapanış hareketi ---- */
+html.inci.kobalt {
+  --menu-cam: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02) 42%), rgba(9, 20, 46, 0.66);
+  --menu-bulanik: blur(30px) saturate(175%) brightness(0.86);
+  --menu-kenar: rgba(178, 220, 255, 0.30);
+  --menu-golge: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 24px 56px -16px rgba(0, 4, 18, 0.78), 0 10px 40px -14px rgba(48, 122, 255, 0.42);
+  --menu-ease: cubic-bezier(0.2, 0.9, 0.24, 1);
+}
+.inci.kobalt .uygulama #komut :is(#kutu-liste, #proje-panel, #proje-yeni-form),
+.inci.kobalt .apple-sec-menu {
+  padding: 7px;
+  border: 1px solid var(--menu-kenar);
+  border-radius: 18px;
+  background: var(--menu-cam) !important;
+  backdrop-filter: var(--menu-bulanik);
+  -webkit-backdrop-filter: var(--menu-bulanik);
+  box-shadow: var(--menu-golge);
+  transform-origin: bottom left;
+  animation: none;
+  transition: opacity 0.2s ease-out, transform 0.28s var(--menu-ease), display 0.2s allow-discrete;
+}
+.inci.kobalt .uygulama #komut :is(#kutu-liste, #proje-panel, #proje-yeni-form)[hidden],
+.inci.kobalt .apple-sec-menu[hidden] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  pointer-events: none;
+}
+.inci.kobalt .apple-sec-menu { transform-origin: top right; }
+.inci.kobalt .apple-sec-menu[hidden] { transform: translateY(-6px) scale(0.96); }
+@starting-style {
+  .inci.kobalt .uygulama #komut :is(#kutu-liste, #proje-panel, #proje-yeni-form):not([hidden]) { opacity: 0; transform: translateY(12px) scale(0.95); }
+  .inci.kobalt .apple-sec-menu:not([hidden]) { opacity: 0; transform: translateY(-8px) scale(0.95); }
+}
+.inci.kobalt .uygulama #komut #proje-yeni-form { padding: 16px; }
+.inci.kobalt .uygulama #komut #kutu-liste { max-height: min(460px, 62dvh); }
+
+/* Satırlar */
+.inci.kobalt .uygulama #komut #kutu-liste [role="option"],
+.inci.kobalt .uygulama #komut #proje-panel .proje-satir,
+.inci.kobalt .apple-sec-oge {
+  min-height: 38px;
+  border-radius: 11px;
+  font-size: 14px;
+}
+.inci.kobalt .uygulama #komut #kutu-liste [role="option"] { height: auto; align-items: center; }
+.inci.kobalt .uygulama #komut #kutu-liste [role="option"]:hover:not([aria-selected="true"]) { background: transparent !important; }
+.inci.kobalt .uygulama #komut #kutu-liste [aria-selected="true"],
+.inci.kobalt .uygulama #komut #proje-panel .proje-satir:is(:hover, .etkin),
+.inci.kobalt .apple-sec-oge:is(:hover, :focus-visible) {
+  outline: none;
+  background: linear-gradient(100deg, rgba(120, 190, 255, 0.28), rgba(120, 190, 255, 0.13)) !important;
+  box-shadow: inset 0 0 0 1px rgba(170, 218, 255, 0.24);
+  color: #ffffff;
+}
+.inci.kobalt .uygulama #komut #proje-panel .proje-bolum-baslik { position: static; background: none; border-bottom: 0; }
+.inci.kobalt .uygulama #komut #proje-panel .proje-secili-isaret { color: #8fd6ff; }
+
+/* Model ve mod: ad üstte, ne işe yaradığı altta, seçili olan işaretli */
+.inci.kobalt .uygulama #komut #kutu-liste:is([data-tur="model"], [data-tur="mod"]) [role="option"] {
+  position: relative;
+  display: grid;
+  gap: 1px;
+  padding: 8px 38px 8px 12px;
+}
+.inci.kobalt .uygulama #komut #kutu-liste:is([data-tur="model"], [data-tur="mod"]) [role="option"] > span { max-width: none; font-weight: 600; }
+.inci.kobalt .uygulama #komut #kutu-liste:is([data-tur="model"], [data-tur="mod"]) small { font-size: 13px; line-height: 1.35; white-space: normal; color: #bcd0ea; }
+.inci.kobalt .uygulama #komut #kutu-liste [data-secili]::after {
+  content: "";
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  width: 6px;
+  height: 11px;
+  border: solid #8fd6ff;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-62%) rotate(45deg);
+}
+.inci.kobalt .uygulama #komut #kutu-liste [role="presentation"] { display: flex; align-items: center; gap: 8px; padding: 12px 12px 5px; letter-spacing: 0.02em; }
+.inci.kobalt .uygulama #komut #kutu-liste [role="presentation"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--grup-renk, var(--claude)); }
+.inci.kobalt .uygulama #komut #kutu-liste [data-grup="gpt"] { --grup-renk: #6ff2d8; }
+.inci.kobalt .uygulama #komut #kutu-liste :is([data-grup="gemini"], [data-grup="neon"]) { --grup-renk: var(--neon); }
+.inci.kobalt .uygulama #komut #kutu-liste [data-daha] { margin-top: 6px; color: #a9d8ff; }
+
+/* Ok: yazı karakteri yerine çizgi, açılınca döner */
+.inci.kobalt .uygulama #kutu-cipler button:not([aria-disabled="true"]) { display: inline-flex; align-items: center; gap: 9px; }
+.inci.kobalt .uygulama #kutu-cipler button[hidden] { display: none; }
+.inci.kobalt .uygulama #kutu-cipler button:not([aria-disabled="true"])::after {
+  content: "";
+  position: static;
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: -3px 2px 0 0;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  opacity: 0.8;
+  transform: rotate(45deg);
+  transition: transform 0.26s var(--menu-ease), margin 0.26s var(--menu-ease);
+}
+.inci.kobalt .uygulama #kutu-cipler button[aria-expanded="true"]::after { margin-top: 3px; transform: rotate(225deg); }
+
+/* Pencereler (dialog) */
+.inci.kobalt dialog {
+  border: 1px solid var(--menu-kenar);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.015) 30%), rgba(9, 19, 43, 0.80);
+  backdrop-filter: var(--menu-bulanik);
+  -webkit-backdrop-filter: var(--menu-bulanik);
+  box-shadow: var(--menu-golge);
+  opacity: 0;
+  transform: translateY(10px) scale(0.97);
+  transition: opacity 0.2s ease-out, transform 0.3s var(--menu-ease), overlay 0.2s allow-discrete, display 0.2s allow-discrete;
+}
+.inci.kobalt dialog[open] { opacity: 1; transform: none; animation: none !important; }
+.inci.kobalt dialog::backdrop {
+  background: rgba(2, 7, 20, 0.58);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  transition: opacity 0.22s ease-out, overlay 0.2s allow-discrete, display 0.2s allow-discrete;
+}
+.inci.kobalt dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  .inci.kobalt dialog[open] { opacity: 0; transform: translateY(16px) scale(0.96); }
+  .inci.kobalt dialog[open]::backdrop { opacity: 0; }
+}
+.inci.kobalt :is(#merkez, #hafiza) header { background: rgba(10, 21, 48, 0.94); }
+.inci.kobalt .kurulum-alt-dugmeler { background: rgba(11, 22, 49, 0.96); box-shadow: 0 -1px 0 rgba(168, 216, 255, 0.14); margin-inline: -24px; padding-inline: 24px; }
+@media (max-width: 480px) { .inci.kobalt .kurulum-alt-dugmeler { margin-inline: -16px; padding-inline: 16px; } }
+
+/* Pencerelerdeki seçim kutuları da aynı cam menüyü açar (Chromium 135+; eskisinde sistem menüsü kalır). */
+@supports (appearance: base-select) {
+  .inci.kobalt dialog select, .inci.kobalt dialog select::picker(select) { appearance: base-select; }
+  .inci.kobalt dialog select { display: flex !important; flex-wrap: nowrap; align-items: center; justify-content: space-between; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .inci.kobalt dialog select::picker-icon { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 4px 0 10px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); transition: transform 0.26s var(--menu-ease); }
+  .inci.kobalt dialog select:open::picker-icon { transform: translateY(3px) rotate(225deg); }
+  .inci.kobalt dialog select::picker(select) {
+    box-sizing: border-box;
+    margin: 6px 0;
+    padding: 7px;
+    width: anchor-size(width);
+    scrollbar-width: thin !important;
+    scrollbar-color: rgba(160, 206, 255, 0.4) transparent !important;
+    min-width: min(260px, 90vw);
+    max-width: 90vw;
+    max-height: min(340px, 50dvh);
+    border: 1px solid var(--menu-kenar);
+    border-radius: 18px;
+    background: var(--menu-cam);
+    backdrop-filter: var(--menu-bulanik);
+    box-shadow: var(--menu-golge);
+    color: #eaf1fb;
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+    transition: opacity 0.18s ease-out, transform 0.26s var(--menu-ease), overlay 0.18s allow-discrete, display 0.18s allow-discrete;
+  }
+  .inci.kobalt dialog select:open::picker(select) { opacity: 1; transform: none; }
+  @starting-style { .inci.kobalt dialog select:open::picker(select) { opacity: 0; transform: translateY(-8px) scale(0.97); } }
+  .inci.kobalt dialog select option { min-height: 38px; padding: 8px 12px; border-radius: 11px; background: transparent; color: #eaf1fb; font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .inci.kobalt dialog select option:is(:hover, :focus-visible) { outline: none; background: rgba(120, 190, 255, 0.22); }
+  .inci.kobalt dialog select option::checkmark { order: 1; margin-left: auto; color: #8fd6ff; }
+}
+.inci.kobalt :is(dialog, #ayarlar) input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  align-self: start;
+  justify-self: start;
+  width: 20px !important;
+  height: 20px !important;
+  min-height: 0;
+  margin-top: 0;
+  padding: 0;
+  border: 1.5px solid rgba(168, 216, 255, 0.5);
+  border-radius: 7px;
+  background: rgba(4, 12, 29, 0.6) center / 0 no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23051126' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.6 11.6 12.8 4.8'/%3E%3C/svg%3E");
+  cursor: pointer;
+  transition: background-color 0.18s ease-out, background-size 0.24s var(--menu-ease), border-color 0.18s ease-out;
+}
+.inci.kobalt :is(dialog, #ayarlar) input[type="checkbox"]:checked { background-color: #8fd6ff; background-size: 14px; border-color: #8fd6ff; }
+.inci.kobalt :is(dialog, #ayarlar) input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Yan paneller: ne açıldığı yazar; aç/kapa ayarları anahtar gibi görünür */
+.inci.kobalt .pano-baslik { display: block; position: absolute; top: 17px; left: 20px; max-width: calc(50% - 40px); font: 700 16px/1.25 var(--yazi); color: #f2f7ff; }
+.inci.kobalt .uygulama #ayarlar > .kapat { background: #14284f; }
+.inci.kobalt .uygulama :is(.sol, .sag) h2 { color: #eaf3ff; letter-spacing: 0; }
+.inci.kobalt body .uygulama #ayarlar .ekran .apple-sec-tetik { justify-content: space-between; text-align: left; }
+.inci.kobalt body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 8px 0 14px;
+}
+.inci.kobalt body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu)::after {
+  content: "";
+  flex: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: radial-gradient(circle at center, #ffffff 0 7.5px, transparent 8.5px) 0 50% / 22px 22px no-repeat, rgba(160, 190, 230, 0.30);
+  transition: background-position 0.26s var(--menu-ease), background-color 0.2s ease-out;
+}
+.inci.kobalt body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu)[aria-checked="true"]::after { background-position: 16px 50%; background-color: #3d8bff; }
+.inci.kobalt body .uygulama #ayarlar > button:not(.yer-tut, .kapat) { min-height: 44px; }
+
+/* Kaydırma çubuğu: oksuz, ince, yuvarlak */
+.inci.kobalt *, html.inci.kobalt { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+.inci.kobalt ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+.inci.kobalt ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.inci.kobalt :is(::-webkit-scrollbar-track, ::-webkit-scrollbar-corner) { background: transparent; }
+.inci.kobalt ::-webkit-scrollbar-thumb { min-height: 36px; border: 3px solid transparent; border-radius: 999px; background: rgba(160, 206, 255, 0.34) content-box; }
+.inci.kobalt ::-webkit-scrollbar-thumb:hover { background-color: rgba(160, 206, 255, 0.6); }
+
+html[data-hareket="az"].inci.kobalt :is(#kutu-liste, #proje-panel, #proje-yeni-form, .apple-sec-menu, dialog, dialog::backdrop) { transition: none; }
+@media (pointer: coarse) {
+  .inci.kobalt .uygulama #komut :is(#kutu-liste [role="option"], #proje-panel .proje-satir), .inci.kobalt .apple-sec-oge { min-height: 44px; }
+}

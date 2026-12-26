@@ -4,6 +4,30 @@ const AYARLAR = {
   model: { liste: 'modeller', etiket: 'Model', varsayilan: undefined },
   mod: { liste: 'modlar', etiket: 'Mod', varsayilan: 'plan' },
 };
+// Yalnız ne işe yaradığını bildiğimiz aileler; bilinmeyene açıklama uydurulmaz.
+const MODEL_NOTLARI = { opus: 'Zor ve uzun işler', sonnet: 'Günlük işler', haiku: 'Hızlı, kısa işler', 'gpt sol': 'Günlük işler', 'gpt astra': 'Zor işler, limiti hızlı tüketir' };
+const MOD_NOTLARI = {
+  bypassPermissions: 'Hiç sormadan yapar',
+  acceptEdits: 'Dosyayı sormadan düzenler, diğer adımlarda izin ister',
+  plan: 'Önce plan yazar, onayını bekler',
+};
+
+// "Opus 5.6" → "opus", "GPT-6.2-Sol" → "gpt sol", "Gemini Neon (High)" → "gemini neon".
+export function modelAilesi(ad) {
+  return ad.replace(/\(.*?\)/g, '').replace(/\d+(?:\.\d+)*/g, '').replace(/[\s-]+/g, ' ').trim().toLowerCase();
+}
+
+// Her ailenin listede ilk (en yeni) modeli ve o an seçili olan; gerisi "Diğer modeller"in altında kalır.
+export function oneCikanModeller(modeller, seciliId) {
+  const aileler = new Set();
+  return modeller.filter(({ id, ad, ajan = 'claude' }) => {
+    const aile = ajan + ':' + modelAilesi(ad);
+    const ilk = !aileler.has(aile);
+    aileler.add(aile);
+    return ilk || id === seciliId;
+  });
+}
+
 const GORSEL_TURLERI = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 export const GORSEL_BOYUTU = 5 * 1024 * 1024;
 const GORSEL_ADEDI = 6;
@@ -76,7 +100,7 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
       const sabit = ayar === 'model' && secenekler(ayar).length === 1;
       const ajan = ayar === 'model' && oge?.ajan;
       const ad = ajan && ajan !== 'claude' ? MODEL_AJANLARI[ajan] + ' · ' + oge.ad : oge?.ad;
-      const etiket = ad ? ad + (sabit ? '' : ' ▾') : '';
+      const etiket = ad || '';
       if (sabit && acik?.sahip === dugme) kapat();
       if (sabit) dugme.setAttribute('aria-disabled', 'true');
       else dugme.removeAttribute('aria-disabled');
@@ -98,21 +122,18 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     if (acik.sahip === giris) giris.removeAttribute('aria-controls');
     else acik.sahip.setAttribute('aria-expanded', 'false');
     acik = undefined;
+    // İçerik ve yer durur; menü sönerek kapanırken boşalmasın. Bir sonraki ac() ikisini de yeniler.
     liste.hidden = true;
-    delete liste.dataset.tur;
-    liste.style.left = '';
-    liste.style.bottom = '';
-    liste.style.width = '';
-    liste.replaceChildren();
     return true;
   }
 
-  function vurgula(i) {
+  function vurgula(i, kaydir = true) {
     secili = i;
     const { secenekDugumleri } = acik;
     secenekDugumleri.forEach((el, sira) => el.setAttribute('aria-selected', String(sira === i)));
     const el = secenekDugumleri[i];
     acik.sahip.setAttribute('aria-activedescendant', el.id);
+    if (!kaydir) return;
     if (el.offsetTop < liste.scrollTop) liste.scrollTop = el.offsetTop;
     else if (el.offsetTop + el.offsetHeight > liste.scrollTop + liste.clientHeight) {
       liste.scrollTop = el.offsetTop + el.offsetHeight - liste.clientHeight;
@@ -123,10 +144,12 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     kapat();
     if (!ogeler.length) return;
     liste.setAttribute('aria-label', tur === '/' ? 'Skiller ve komutlar' : tur === '@' ? 'Dosyalar' : AYARLAR[tur].etiket);
-    const secenekDugumleri = ogeler.map(({ ad, aciklama }, i) => {
+    const secenekDugumleri = ogeler.map(({ ad, aciklama, daha }, i) => {
       const el = document.createElement('li');
       el.id = 'kutu-secenek-' + i;
       el.setAttribute('role', 'option');
+      if (daha) el.dataset.daha = '';
+      else if (sahip !== giris && i === ilk) { el.dataset.secili = ''; el.setAttribute('aria-current', 'true'); }
       const baslik = document.createElement('span');
       baslik.className = 'kes';
       baslik.textContent = ad;
@@ -142,14 +165,15 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     acik = { sahip, ogeler, uygula, secenekDugumleri };
     if (tur === 'model') {
       const gruplar = new Map(Object.keys(MODEL_AJANLARI).map((ajan) => [ajan, []]));
-      ogeler.forEach(({ ajan = 'claude' }, i) => gruplar.get(ajan).push(secenekDugumleri[i]));
+      ogeler.forEach(({ ajan = 'claude', daha }, i) => { if (!daha) gruplar.get(ajan).push(secenekDugumleri[i]); });
       liste.replaceChildren(...[...gruplar].flatMap(([ajan, dugumler]) => {
         if (!dugumler.length) return [];
         const baslik = document.createElement('li');
         baslik.setAttribute('role', 'presentation');
-        baslik.textContent = MODEL_AJANLARI[ajan].toUpperCase();
+        baslik.dataset.grup = ajan;
+        baslik.textContent = MODEL_AJANLARI[ajan];
         return [baslik, ...dugumler];
-      }));
+      }), ...secenekDugumleri.filter((_, i) => ogeler[i].daha));
     } else liste.replaceChildren(...secenekDugumleri);
     sahip.setAttribute('aria-controls', liste.id);
     if (sahip !== giris) sahip.setAttribute('aria-expanded', 'true');
@@ -163,7 +187,7 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
       const fr = form.getBoundingClientRect();
       const br = sahip.getBoundingClientRect();
       if (fr.width > 0 && br.width > 0) {
-        const hedefGenislik = tur === 'model' ? 248 : 220;
+        const hedefGenislik = tur === 'model' ? 284 : 320;
         const w = Math.min(hedefGenislik, Math.max(180, fr.width - 16));
         const sol = Math.max(8, Math.min(br.left - fr.left, fr.width - w - 8));
         const alt = Math.max(8, fr.bottom - br.top + 8);
@@ -187,6 +211,15 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     else if (olay.key === 'ArrowDown' || olay.key === 'ArrowUp') {
       const yon = olay.key === 'ArrowDown' ? 1 : -1;
       vurgula((secili + yon + acik.ogeler.length) % acik.ogeler.length);
+    } else if (sahip !== giris && (olay.key === 'Home' || olay.key === 'End')) {
+      vurgula(olay.key === 'Home' ? 0 : acik.ogeler.length - 1);
+    } else if (sahip !== giris && /^[\p{L}\d]$/u.test(olay.key) && !olay.ctrlKey && !olay.metaKey && !olay.altKey) {
+      // Harfe basınca o harfle başlayan sıradaki seçeneğe gider.
+      const harf = olay.key.toLocaleLowerCase('tr-TR');
+      const n = acik.ogeler.length;
+      const sira = Array.from({ length: n }, (_, i) => (secili + 1 + i) % n)
+        .find((i) => acik.ogeler[i].ad.toLocaleLowerCase('tr-TR').startsWith(harf));
+      if (sira !== undefined) vurgula(sira);
     } else if ((olay.key === 'Enter' && !olay.shiftKey && !olay.ctrlKey) || (olay.key === 'Tab' && !olay.shiftKey)) {
       uygula(secili);
     } else return false;
@@ -230,11 +263,19 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     }, 140);
   }
 
-  function cipAc(dugme) {
+  function cipAc(dugme, hepsi = false) {
     const ayar = dugme.dataset.ayar;
-    const ogeler = secenekler(ayar);
-    const ilk = Math.max(0, ogeler.indexOf(secim(ayar)));
-    ac(dugme, ayar, ogeler, async ({ id }) => {
+    const tumu = secenekler(ayar);
+    const seciliId = secim(ayar)?.id;
+    const one = ayar === 'model' && !hepsi ? oneCikanModeller(tumu, seciliId) : tumu;
+    const kalan = tumu.length - one.length;
+    const ogeler = (kalan > 2 ? one : tumu).map((oge) => ({
+      ...oge, aciklama: ayar === 'model' ? MODEL_NOTLARI[modelAilesi(oge.ad)] : MOD_NOTLARI[oge.id],
+    }));
+    if (kalan > 2) ogeler.push({ daha: true, ad: 'Diğer modeller (' + kalan + ')' });
+    const ilk = Math.max(0, ogeler.findIndex(({ id }) => id === seciliId));
+    ac(dugme, ayar, ogeler, async ({ id, daha }) => {
+      if (daha) { cipAc(dugme, true); return; }
       if (id === secim(ayar)?.id) return;
       dugme.disabled = true;
       try {
@@ -321,6 +362,11 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     gorselEkle([...olay.dataTransfer.files]);
   });
   liste.addEventListener('pointerdown', (olay) => olay.preventDefault());
+  // Fare ve klavye aynı tek vurguyu paylaşır.
+  liste.addEventListener('pointermove', (olay) => {
+    const i = acik?.secenekDugumleri.indexOf(olay.target.closest('[role="option"]')) ?? -1;
+    if (i >= 0 && i !== secili) vurgula(i, false);
+  });
   liste.addEventListener('click', (olay) => {
     const i = acik?.secenekDugumleri.indexOf(olay.target.closest('[role="option"]'));
     if (i >= 0) uygula(i);
