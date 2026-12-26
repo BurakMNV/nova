@@ -32,6 +32,7 @@ import {
   etkinliktenPlanOku,
   etkinliktenSonYanitOku,
   planBilgisiOlustur,
+  tamMetin,
   tekSatir,
 } from '../kaynaklar/etkinlik.ts';
 import {
@@ -150,6 +151,13 @@ export interface KomutBaslatSecenek {
   gorseller?: GorselEk[];
   devam?: string;
   onayId?: string;
+}
+
+type YedekOlayi = Pick<Etkinlik, 'tur' | 'metin' | 'model' | 'efor' | 'ajan'>;
+
+/** Cevabın altına yazılacak gerçek model bilgisi; bilinmeyen alan boş kalır. */
+function cevapKunyesi({ ajan, model, efor }: Pick<YedekSonuc, 'ajan' | 'model' | 'efor'>): Pick<Etkinlik, 'model' | 'efor' | 'ajan'> {
+  return { ajan: ajan === 'GPT' ? 'gpt' : 'gemini', ...(model ? { model } : {}), ...(efor ? { efor } : {}) };
 }
 
 export function isOturumuSurdurulebilir(is: Pick<JobRecord, 'sessionId' | 'yedek' | 'dogrudan' | 'acikModel'>): boolean {
@@ -984,7 +992,7 @@ export class JobManager {
       raporYolu: sonuc.raporYolu,
       denetimBekliyor: Boolean(sonuc.raporYolu),
     };
-    const olaylar: Pick<Etkinlik, 'tur' | 'metin'>[] = [];
+    const olaylar: YedekOlayi[] = [];
     if (sonuc.hata) olaylar.push({ tur: 'hata', metin: sonuc.hata });
     if (sonuc.bekliyor && !sonuc.hata) {
       const saat = sifirlanmaSaati(info.sifirlanma);
@@ -995,7 +1003,8 @@ export class JobManager {
     } else {
       olaylar.push({
         tur: 'metin',
-        metin: sonuc.rapor?.slice(0, 1500) ?? `${sonuc.ajan} yedek şeridinden rapor alınamadı.`,
+        metin: sonuc.rapor ? tamMetin(sonuc.rapor) : `${sonuc.ajan} yedek şeridinden rapor alınamadı.`,
+        ...(sonuc.rapor ? cevapKunyesi(sonuc) : {}),
       });
       olaylar.push({
         tur: 'sonuc',
@@ -1092,7 +1101,7 @@ export class JobManager {
       return;
     }
     if (sonuc.rapor) {
-      const [olay] = this.yedekOlaylariEkle(info, { tur: 'metin', metin: sonuc.rapor.slice(0, 1500) });
+      const [olay] = this.yedekOlaylariEkle(info, { tur: 'metin', metin: tamMetin(sonuc.rapor), ...cevapKunyesi({ model, ...sonuc }) });
       info.sonYanit = { metin: sonuc.rapor, olayId: olay!.id };
       this.akisGetir(info).sonTamamlananYanit = info.sonYanit;
     }
@@ -1214,7 +1223,7 @@ export class JobManager {
     });
   }
 
-  private yedekOlaylariEkle(info: JobRecord, ...olaylar: Pick<Etkinlik, 'tur' | 'metin'>[]): Etkinlik[] {
+  private yedekOlaylariEkle(info: JobRecord, ...olaylar: YedekOlayi[]): Etkinlik[] {
     const akis = this.akisGetir(info);
     const t = new Date().toISOString();
     const eklenen = olaylar.map((olay): Etkinlik => ({ ...olay, id: randomUUID(), t }));
@@ -1406,6 +1415,7 @@ export class JobManager {
       this.limiteUlasti(info, limit);
       return true;
     }
+    akis.efor ??= info.efor;
     const sonuc = sdkMesajCevir(akis, msg, now);
 
     for (const p of sonuc.parcalar) {

@@ -43,7 +43,9 @@ float dust(vec2 p, float s) {
   float h = hash(cell);
   if (h <= 0.93) return 0.0;
   vec2 v = fract(q) - 0.5 - 0.32 * sin(vec2(56.0, 157.0) * h + t * 0.32);
-  return smoothstep(0.93, 1.0, h) * glow(v, vec2(0.015 + 0.032 * h)) * (0.6 + 0.4 * sin(h * 157.0 + t * 1.35));
+  // Işık hücre kenarına (en yakın 0.18) varmadan söner; yoksa hale kare hücrede kesilip dikdörtgen görünür.
+  float yuvarlak = 1.0 - smoothstep(0.05, 0.17, length(v));
+  return smoothstep(0.93, 1.0, h) * yuvarlak * glow(v, vec2(0.015 + 0.032 * h)) * (0.6 + 0.4 * sin(h * 157.0 + t * 1.35));
 }
 
 // İnce mavi/amber yörünge halkası + halka boyunca akan #ffb46b altın-amber parıltı ve yumuşak kuyruk

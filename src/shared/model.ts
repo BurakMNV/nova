@@ -78,6 +78,13 @@ export interface Etkinlik {
   todo?: EtkinlikTodoOge[];
   plan?: EtkinlikPlan;
   izin?: EtkinlikIzin;
+  /** Cevabı yazan model ve efor; sohbette her cevabın üstünde görünür. Bilinmiyorsa boş kalır, tahmin edilmez. */
+  model?: string;
+  efor?: string;
+  /** Model kimliği bilinmeyen yedek işlerde yalnız sağlayıcı bellidir. */
+  ajan?: ModelAjani;
+  /** Cevabı ana model değil, onun çağırdığı yardımcı ajan yazdı. */
+  yardimci?: boolean;
 }
 
 export type GorselTipi = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';

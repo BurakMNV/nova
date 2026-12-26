@@ -49,6 +49,8 @@ export interface AkisDurumu {
   sonIstekToken?: number;
   /** Bilinen model adı (modelUsage penceresini seçmek için). */
   model?: string;
+  /** Oturumun çalıştığı efor seviyesi. */
+  efor?: string;
 }
 
 export interface CeviriSonucu {
@@ -166,7 +168,10 @@ export function sdkMesajCevir(
         sonuc.model = msg.model;
       }
       if (msg.permissionMode) sonuc.mod = msg.permissionMode;
-      if (typeof msg.effort === 'string') sonuc.efor = msg.effort;
+      if (typeof msg.effort === 'string') {
+        durum.efor = msg.effort;
+        sonuc.efor = msg.effort;
+      }
     } else if (msg.subtype === 'status' && msg.permissionMode) {
       sonuc.mod = msg.permissionMode;
     }
@@ -220,7 +225,9 @@ export function sdkMesajCevir(
     const message = msg.message as unknown as Record<string, unknown> | undefined;
     if (!message) return sonuc;
 
-    if (typeof message.model === 'string' && message.model) {
+    // Yardımcı ajanın modeli ana sohbetin modeli sayılmaz.
+    const mesajModeli = typeof message.model === 'string' && message.model ? message.model : undefined;
+    if (typeof message.model === 'string' && message.model && !msg.parent_tool_use_id) {
       durum.model = message.model;
       sonuc.model = message.model;
     }
@@ -265,6 +272,8 @@ export function sdkMesajCevir(
             t: now,
             tur: 'metin',
             metin,
+            ...(mesajModeli && !/[<>]/.test(mesajModeli) ? { model: mesajModeli } : {}),
+            ...(ustDuzey ? (durum.efor ? { efor: durum.efor } : {}) : { yardimci: true }),
           });
           if (olay) {
             sonuc.olaylar.push(olay);

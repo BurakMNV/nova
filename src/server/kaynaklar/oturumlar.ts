@@ -132,6 +132,10 @@ interface OturumDurumu {
   basladiFallback: string;
   tamMod: boolean;
   siraNo: number;
+  /** İşlenen satırın uuid'si ve o satırda tür başına verilen sıra. */
+  satirKimligi?: string;
+  satirSayaci: Record<string, number>;
+  efor?: string;
   mesajSayisi: number;
   sonAsistanMetni: string;
   turBitti: boolean;
@@ -142,7 +146,7 @@ interface OturumDurumu {
 }
 
 /** Operatörün yazmadığı, araç ya da kanca kaynaklı kullanıcı satırları. */
-const OTOMATIK_MESAJ = /^(<|\[Request interrupted|Stop hook feedback|PreToolUse:|PostToolUse:|This session is being continued|Caveat:|\[SYSTEM NOTIFICATION|Base directory for this skill|Tool loaded\.)/i;
+const OTOMATIK_MESAJ = /^(<|\[Request interrupted|Stop hook feedback|PreToolUse:|PostToolUse:|This session is being continued|Caveat:|\[SYSTEM NOTIFICATION|Base directory for this skill|Tool loaded\.|\[Image: (?:original|source)[^\]]*\]\s*$)/i;
 const OTOMATIK_BASLIK_METIN = /^(Stop hook feedback|PreToolUse:|PostToolUse:|This session is being continued|\[SYSTEM NOTIFICATION|Base directory for this skill|Tool loaded\.)/i;
 
 function ciftEtiketAyikla(metin: string, desen: RegExp): string {
@@ -256,6 +260,7 @@ function yeniOturumDurumu(secenek: {
     basladiFallback: secenek.basladiFallback,
     tamMod: secenek.tamMod,
     siraNo: 0,
+    satirSayaci: {},
     mesajSayisi: 0,
     sonAsistanMetni: '',
     turBitti: false,
@@ -265,7 +270,15 @@ function yeniOturumDurumu(secenek: {
   };
 }
 
+/**
+ * Kimlik satırın kendi uuid'sinden gelir: canlı özet dosyanın yalnız sonunu, sohbet geçmişi tamamını okur;
+ * sayaçla verilen kimlikler ikisinde farklı çıkıp aynı mesajı sohbette iki kez gösteriyordu.
+ */
 function sonrakiId(durum: OturumDurumu, onek: string): string {
+  if (durum.satirKimligi) {
+    const no = durum.satirSayaci[onek] = (durum.satirSayaci[onek] ?? 0) + 1;
+    return `${onek}-${durum.satirKimligi}${no > 1 ? `-${no}` : ''}`;
+  }
   durum.siraNo += 1;
   return `${onek}-${durum.siraNo}`;
 }
@@ -321,6 +334,9 @@ function hariciBekleyenOlustur(
 function satirNesnesiIsle(durum: OturumDurumu, parsed: unknown, sonHareket: string): void {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
   const row = parsed as Record<string, unknown>;
+  durum.satirKimligi = typeof row.uuid === 'string' && row.uuid ? row.uuid : undefined;
+  durum.satirSayaci = {};
+  if (typeof row.effort === 'string' && row.effort && row.isSidechain !== true) durum.efor = row.effort;
 
   if (typeof row.sessionId === 'string' && row.sessionId) {
     durum.sessionId = row.sessionId;
@@ -501,6 +517,9 @@ function satirNesnesiIsle(durum: OturumDurumu, parsed: unknown, sonHareket: stri
               t: olayZamani,
               tur: 'metin',
               metin: temiz,
+              ...(typeof message.model === 'string' && !/[<>]/.test(message.model) ? { model: message.model } : {}),
+              ...(durum.efor ? { efor: durum.efor } : {}),
+              ...(row.isSidechain === true ? { yardimci: true } : {}),
             });
           }
         } else if (blok.type === 'tool_use' && typeof blok.name === 'string' && blok.name) {
@@ -696,6 +715,7 @@ function kayitOlustur(durum: OturumDurumu, sonHareket: string, simdi: number): O
       mesajAlir: false,
       kaynak: 'uygulama',
       model: modelAdiCoz(durum),
+      ...(durum.efor ? { efor: durum.efor } : {}),
       sessionId: durum.sessionId,
       rol: 'yonetim',
       gorev,

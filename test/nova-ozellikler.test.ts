@@ -123,7 +123,7 @@ describe('Parlama, tipografi ve dış denetim sözleşmeleri (§2, §3, §7)', (
     expect(inciCss).not.toMatch(/#komut[^>]*\.komut-kenar[\s\S]{0,400}drop-shadow/);
     expect(kobaltCss).toMatch(/\.inci\.kobalt \.uygulama #komut\s*\{[\s\S]*?z-index:\s*6;/);
     expect(kobaltCss).toContain('--yazi:');
-    expect(kobaltCss).toContain('src: url("./fonts/geist-latin.woff2") format("woff2");');
+    expect(kobaltCss).toContain('src: url("./fonts/manrope-latin.woff2") format("woff2");');
     expect(styleCss).toContain('html[data-canli-gizli]');
     expect(gunesJs).toContain('tools.before(stageTop)');
     expect(gunesJs).not.toContain("filter: 'blur(6px)'");

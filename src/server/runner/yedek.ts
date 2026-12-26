@@ -242,6 +242,9 @@ interface YedekIs {
 export interface YedekSonuc {
   ajan: YedekAjan;
   cikis: number | null;
+  /** İşi gerçekten yapan model ve efor (biliniyorsa). */
+  model?: string;
+  efor?: string;
   raporYolu?: string;
   rapor?: string;
   /** GPT kota nedeniyle çalışmadı ve Gemini da işi bitiremedi. */
@@ -456,7 +459,7 @@ export async function yedekCalistir(
       rapor = await readFile(raporYolu, 'utf8').catch(() => '');
       signal?.throwIfAborted();
       return {
-        ajan: 'GPT', cikis: kota ? 9 : hamCikis,
+        ajan: 'GPT', cikis: kota ? 9 : hamCikis, model, efor: 'high',
         ...(rapor.trim() ? { raporYolu, rapor } : {}),
         ...(kota ? { sifirlanma: kotaSifirlanmasi('GPT', claudeHome) } : {}),
         ...(!kota && hamCikis !== 0 && sonuc.hata ? { hata: sonuc.hata } : {}),
@@ -531,6 +534,8 @@ export async function yedekCalistir(
       : stderr;
     return {
       ajan, cikis,
+      ...(is.dogrudan?.model ? { model: is.dogrudan.model } : {}),
+      ...(ajan === 'GPT' ? { efor: 'high' } : {}),
       ...(rapor.trim() ? { raporYolu, rapor } : {}),
       ...(cikis !== 0 && hata ? { hata } : {}),
       ...(cikis === 9 ? { sifirlanma: kotaSifirlanmasi(ajan, claudeHome) } : {}),
@@ -576,7 +581,8 @@ export async function yedekCalistir(
       `İşin klasörü: ${cwd}`,
       'Commit, deploy, para harcama, silme ve yayın yapma. Bunlardan biri istenirse uygulamadan açık soru olarak raporla.',
       'Onay isteyen bir adım (ağ, klasör dışına yazma, kurulum gibi) gerekirse deneme; raporda "ONAY GEREKİYOR: <adım ve neden>" satırıyla yaz.',
-      'Sonunda DURUM / YAPILAN / AÇIK SORULAR başlıklarıyla rapor ver.',
+      'Mesaj yalnız selamlaşma, sohbet ya da kısa bir soruysa doğal ve kısa cevap ver: rapor başlığı yazma, kuralları ve araçları anlatma.',
+      'Dosya değiştiren ya da araştırma isteyen bir işse sonunda DURUM / YAPILAN / AÇIK SORULAR başlıklarıyla, teknik bilmeyen birinin anlayacağı dille rapor ver.',
       DIS_ICERIK_KURALI,
       DERS_TALIMATI,
       ...(beyinEki ? ['', beyinEki] : []),

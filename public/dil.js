@@ -50,7 +50,7 @@
       const deger = [];
       k.sira.forEach((n, i) => { deger[n] = e[i + 1]; });
       return k.en.replace(/\{(\d+)\}/g, (_, n) => { const v = deger[n] ?? ''; return cekirdek(v) ?? v; })
-        .replace(/(^|[^\d.,])1 (job|decision|file|card|session|project|record|day|month|item|image|source|warning|hour|minute)s\b/g, '$11 $2'); // "1 jobs" → "1 job"
+        .replace(/(^|[^\d.,])1 (job|decision|file|card|session|project|record|command|step|message|agent|tool|page|day|month|item|image|source|warning|hour|minute)s\b/g, '$11 $2'); // "1 jobs" → "1 job"
     }
     // "Nova · Uyku" gibi birleşik metinler parça parça.
     {

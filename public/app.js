@@ -6,6 +6,8 @@ import { modelSor, sonrakiAdim } from './rehber.js';
 import { cekirdekKur, yorungeDurumu } from './cekirdek.js';
 import { MODEL_AJANLARI, ajanOzeti, ajanRenkAnahtari, ajanlariYaz, modelAdi as ajanModelAdi } from './ajanlar.js';
 import { isAdi, raporOzeti, sadeBaslik, sohbetKur, tanilamaOzeti } from './sohbet.js';
+import { eforAdi } from './sohbet-tur.js';
+import { hataAcikla } from './hata-sade.js';
 import { kutuKur } from './kutu.js';
 import { oturumlarKur } from './oturumlar.js';
 import { solBolumleriKur } from './solbolum.js';
@@ -1070,7 +1072,7 @@ function satirZamani(satir) {
   const teslim = !gorunurAktif(is);
   const sureMetni = gecen(is.basladi, teslim ? Date.parse(bitis(is)) : sureAni);
   metin(satir.sure, sureMetni);
-  const metaParcalari = [satir.tekGrup && is.proje ? klasor(is.proje) : '', modelAdi(is.model, is.ajan), is.efor, sureMetni].filter(Boolean);
+  const metaParcalari = [satir.tekGrup && is.proje ? klasor(is.proje) : '', modelAdi(is.model, is.ajan), eforAdi(is.efor), sureMetni].filter(Boolean);
   metin(satir.meta, metaParcalari.join(' · '), true);
 }
 
@@ -1981,13 +1983,19 @@ function ozetleriGuncelle() {
 }
 
 function satirIci(ebeveyn, satir) {
-  const bicimler = /\[([^\]]+)\]\((file:\/\/\/(?:[^()\n]|\([^()\n]*\))+)\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
+  const bicimler = /\[([^\]]+)\]\((file:\/\/\/(?:[^()\n]|\([^()\n]*\))+)\)|\[([^\]]+)\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:!?])/g;
   let konum = 0;
   for (const eslesme of satir.matchAll(bicimler)) {
-    const [tam, etiket, yol, kod, kalin] = eslesme;
+    const [tam, etiket, yol, bagAdi, bag, kod, kalin, ciplak] = eslesme;
     ebeveyn.append(document.createTextNode(satir.slice(konum, eslesme.index)));
     if (yol) {
       ebeveyn.append(document.createTextNode(etiket + ' '), dugum('span', 'rapor-yol soluk', yol));
+    } else if (bag || ciplak) {
+      const a = dugum('a', '', bagAdi || ciplak);
+      a.href = bag || ciplak;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      ebeveyn.append(a);
     } else if (kod) {
       ebeveyn.append(dugum('code', '', kod));
     } else {
@@ -2000,49 +2008,112 @@ function satirIci(ebeveyn, satir) {
   ebeveyn.append(document.createTextNode(satir.slice(konum)));
 }
 
+const TABLO_AYRACI = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+function tabloHucreleri(satir) {
+  return satir.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((h) => h.trim().replaceAll('\\|', '|'));
+}
+
+function tabloBicimle(baslik, satirlar) {
+  const kap = dugum('div', 'sohbet-tablo');
+  kap.tabIndex = 0;
+  const tablo = dugum('table');
+  const bas = dugum('thead');
+  const govde = dugum('tbody');
+  const satirYaz = (hucreler, etiket) => {
+    const tr = dugum('tr');
+    baslik.forEach((_, i) => {
+      const h = dugum(etiket);
+      satirIci(h, hucreler[i] ?? '');
+      tr.append(h);
+    });
+    return tr;
+  };
+  if (baslik.some(Boolean)) bas.append(satirYaz(baslik, 'th'));
+  govde.append(...satirlar.map((s) => satirYaz(s, 'td')));
+  tablo.append(bas, govde);
+  kap.append(tablo);
+  return kap;
+}
+
 function raporBicimle(icerik) {
   const bloklar = document.createDocumentFragment();
-  let liste;
+  const satirlar = icerik.split(/\r?\n/);
+  // Açık listeler, dıştan içe: { girinti, el }.
+  let listeler = [];
   let paragraf;
+  let alinti;
   let kod;
-  for (const satir of icerik.split(/\r?\n/)) {
+  for (let i = 0; i < satirlar.length; i++) {
+    const satir = satirlar[i];
     if (kod) {
-      if (/^```\s*$/.test(satir)) {
+      if (/^\s*```\s*$/.test(satir)) {
         kod = undefined;
       } else {
         kod.append(document.createTextNode(satir + '\n'));
       }
       continue;
     }
-    const baslik = satir.match(/^(#{1,3})\s+(.+)$/);
-    const madde = satir.match(/^\s*(-|(\d+)\.)\s+(.+)$/);
-    if (!madde) liste = undefined;
-    if (!satir.trim() || baslik || madde || satir.startsWith('```')) paragraf = undefined;
-    if (satir.startsWith('```')) {
+    const baslik = satir.match(/^(#{1,6})\s+(.+)$/);
+    const madde = satir.match(/^(\s*)(?:[-*•]|(\d+)[.)])\s+(.+)$/);
+    const kodBasi = /^\s*```/.test(satir);
+    const cizgi = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(satir);
+    const alintiSatiri = satir.match(/^\s*>\s?(.*)$/);
+    if (!alintiSatiri) alinti = undefined;
+    if (!satir.trim() || baslik || madde || kodBasi || cizgi || alintiSatiri) paragraf = undefined;
+    if (kodBasi) {
+      listeler = [];
       const pre = dugum('pre');
       kod = dugum('code');
       pre.append(kod);
       bloklar.append(pre);
+    } else if (cizgi) {
+      listeler = [];
+      bloklar.append(dugum('hr'));
+    } else if (satir.includes('|') && satirlar[i + 1]?.includes('-') && satirlar[i + 1].includes('|') && TABLO_AYRACI.test(satirlar[i + 1])) {
+      listeler = [];
+      paragraf = undefined;
+      const bas = tabloHucreleri(satir);
+      const govde = [];
+      i += 2;
+      while (i < satirlar.length && satirlar[i].trim() && satirlar[i].includes('|')) govde.push(tabloHucreleri(satirlar[i++]));
+      i--;
+      bloklar.append(tabloBicimle(bas, govde));
     } else if (baslik) {
-      const el = dugum('h' + baslik[1].length);
+      listeler = [];
+      const el = dugum('h' + Math.min(3, baslik[1].length));
       satirIci(el, baslik[2]);
       bloklar.append(el);
+    } else if (alintiSatiri) {
+      listeler = [];
+      if (!alinti) bloklar.append(alinti = dugum('blockquote'));
+      else alinti.append(dugum('br'));
+      satirIci(alinti, alintiSatiri[1]);
     } else if (madde) {
+      const girinti = madde[1].replaceAll('\t', '    ').length;
       const etiket = madde[2] ? 'ol' : 'ul';
-      if (liste?.localName !== etiket) {
-        liste = dugum(etiket);
-        if (madde[2]) liste.start = Number(madde[2]);
-        bloklar.append(liste);
+      while (listeler.length && (girinti < listeler.at(-1).girinti || (girinti === listeler.at(-1).girinti && listeler.at(-1).el.localName !== etiket))) listeler.pop();
+      if (!listeler.length || girinti >= listeler.at(-1).girinti + 2) {
+        const el = dugum(etiket);
+        if (madde[2]) el.start = Number(madde[2]);
+        (listeler.at(-1)?.el.lastElementChild ?? bloklar).append(el);
+        listeler.push({ girinti, el });
       }
       const el = dugum('li');
       satirIci(el, madde[3]);
-      liste.append(el);
+      listeler.at(-1).el.append(el);
     } else if (satir.trim()) {
+      if (listeler.length && /^\s{2,}/.test(satir)) {
+        const li = listeler.at(-1).el.lastElementChild;
+        li.append(dugum('br'));
+        satirIci(li, satir.trim());
+        continue;
+      }
+      listeler = [];
       if (!paragraf) {
         paragraf = dugum('p');
         bloklar.append(paragraf);
       } else {
-        paragraf.append(document.createTextNode(' '));
+        paragraf.append(dugum('br'));
       }
       satirIci(paragraf, satir.trim());
     }
@@ -2118,6 +2189,7 @@ function hataMesaji(sorun, bulunamadi) {
 
 const sohbet = sohbetKur({
   $, istek, bicimle: raporBicimle, soruYaz: soruYamala, hataMesaji,
+  katalogAdi: (model) => modelKatalogKaydi(model)?.ad,
 });
 const oturumlar = oturumlarKur({
   liste: $('oturumlar-liste'), bilgi: $('oturumlar-bilgi'), sayac: $('oturumlar-baslik').querySelector('.oturum-sayac'),
@@ -2788,7 +2860,7 @@ function limitDurumu(ajan) {
   return { seviye, yazi, oran: (yuzde ?? 0) / 100, detay: [detay, limit.not].filter(Boolean).join(' · ') };
 }
 
-function isSatiri(is, { alt, altHata = false, sag, sagHata = false, sakin = false } = {}) {
+function isSatiri(is, { alt, altHata = false, ipucu, sag, sagHata = false, sakin = false } = {}) {
   const proje = is.proje ? klasor(is.proje) : '';
   const baslik = sadeBaslik(is.gorev) || 'Oturum';
   const satir = dugum('button', 'pano-satir' + (sakin ? ' sakin' : ''));
@@ -2798,6 +2870,7 @@ function isSatiri(is, { alt, altHata = false, sag, sagHata = false, sakin = fals
   const icerik = dugum('span', 'pano-satir-icerik');
   icerik.append(dugum('span', 'pano-satir-baslik', baslik));
   if (alt) icerik.append(dugum('span', 'pano-satir-alt' + (altHata ? ' hata' : ''), alt));
+  if (ipucu) icerik.append(dugum('span', 'pano-satir-ipucu', ipucu));
   satir.append(panoNokta(is.ajan), icerik, dugum('span', 'pano-satir-proje', proje), dugum('span', 'pano-satir-sure' + (sagHata ? ' hata' : ''), sag));
   satir.addEventListener('click', () => bekleyeniAc(is.id));
   return satir;
@@ -3090,7 +3163,7 @@ function orkestraAnaliziYaz() {
 
   const metrikler = dugum('div', 'pano-metrikler');
   for (const [ad, deger, not, hata] of [
-    ['Bugün biten', bugunBiten.length, `${bugunTamam} tamam · ${bugunSorun} sorunlu${bugunDiger ? ` · ${bugunDiger} diğer` : ''}`],
+    ['Bugün biten', bugunBiten.length, `${bugunTamam} tamam · ${bugunSorun} sorunlu${bugunDiger ? ` · ${bugunDiger} sohbet` : ''}`],
     ['Bu hafta biten', haftaBiten.length, Object.keys(ajanlar).map((a) => `${ajanlar[a]} ${ajanSayisi(haftaBiten, a)}`).join(' · ')],
     ['Şimdi aktif', calisan, `${karar} karar bekliyor`],
     ['Başarısız (7 gün)', basarisiz.length, `${bugunSorun} bugün · ${basarisiz.length - bugunSorun} önceki günler`, basarisiz.length > 0],
@@ -3121,7 +3194,7 @@ function orkestraAnaliziYaz() {
   grafik.append(grafikUst, cizim);
   ray.append(grafik);
 
-  const limitBolum = panoBolum('Limit durumu', 'sade özet');
+  const limitBolum = panoBolum('Kullanım limitleri', '');
   for (const ajan of Object.keys(ajanlar)) {
     const limit = limitDurumu(ajan);
     const satir = dugum('div', 'pano-limit');
@@ -3139,15 +3212,14 @@ function orkestraAnaliziYaz() {
     satir.append(kim, orta, seviye);
     limitBolum.append(satir);
   }
-  const havuzMetni = $('havuz-ozet')?.textContent || '';
-  const tavanMetni = $('serit-tavani')?.hidden ? '' : ($('serit-tavani')?.textContent || '');
-  if (havuzMetni || tavanMetni) limitBolum.append(panoBos([havuzMetni, tavanMetni].filter(Boolean).join(' · ')));
+  if (durum?.plan) limitBolum.append(panoBos(`Limitler yetsin diye aynı anda en çok ${durum.plan.gptSerit} GPT, ${durum.plan.neonSerit} Gemini işi çalışır.`));
   ray.append(limitBolum);
 
-  const hataBolum = panoBolum('Başarısız işler', `${basarisiz.length} kayıt`);
+  const hataBolum = panoBolum('Başarısız işler', basarisiz.length ? `${basarisiz.length} iş · ayrıntı için tıkla` : '');
   if (!basarisiz.length) hataBolum.append(panoBos('Son 7 günde başarısız iş yok.'));
   for (const is of basarisiz.slice(0, 20)) {
-    hataBolum.append(isSatiri(is, { alt: ilkSatir(is.hata) || ilkSatir(is.ozet) || durumAdlari[is.durum], altHata: true, sag: onceMetni(bitis(is)), sakin: true }));
+    const { ne, yap } = hataAcikla(is);
+    hataBolum.append(isSatiri(is, { alt: ne, altHata: true, ipucu: yap, sag: onceMetni(bitis(is)), sakin: true }));
   }
   ray.append(hataBolum);
 

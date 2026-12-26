@@ -1,4 +1,5 @@
 import { hamCiktiMi, hamCiktiOzeti } from './hamcikti.js';
+import { aracAdi, modelKunyesi, simdiNe, turlaraBol, turOzeti } from './sohbet-tur.js';
 
 const OLAY_GRUBU = 48;
 const GORSEL_TIPLERI = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -76,7 +77,10 @@ export function raporOzeti(metin) {
   const onayMi = (m) => /^[-*\s]*(?:\*\*)?ONAY GEREK[İI]YOR\b/u.test(m);
   const onaylar = bolumler.flatMap((b) => onayMi(b.ad) ? [`ONAY GEREKİYOR: ${icerik(b).replace(/^[-*]\s*/gmu, '')}`] : b.satirlar.filter(onayMi))
     .filter((m) => !ozet.includes(m));
-  const parcalar = [...giris.map(yollariSadelestir), yollariSadelestir(ozet), ...onaylar.map(yollariSadelestir)];
+  // Dosyaya dokunmayan kısa sohbet cevabında ajanın kendi iş notu tekrar edilmez; tam rapor yine açılabilir.
+  const degisen = bul('DEĞİŞEN DOSYALAR');
+  const yalnizSohbet = giris.length && degisen && yok(icerik(degisen));
+  const parcalar = [...giris.map(yollariSadelestir), yalnizSohbet ? '' : yollariSadelestir(ozet), ...onaylar.map(yollariSadelestir)];
   if (!yok(soru)) parcalar.push('Soru: ' + yollariSadelestir(soru));
   return { ozet: parcalar.filter(Boolean).join('\n\n'), durum };
 }
@@ -149,7 +153,8 @@ function araciYaz(satir, olay) {
   kart.dataset.durum = arac.durum;
   nokta.setAttribute('role', 'img');
   nokta.setAttribute('aria-label', { calisiyor: 'Çalışıyor', tamam: 'Tamam', hata: 'Hata' }[arac.durum] || '');
-  ad.textContent = arac.ad;
+  ad.textContent = aracAdi(arac.ad);
+  ad.title = arac.ad;
   ozet.textContent = arac.ozet;
   ozet.title = arac.ozet;
   if (kart.open) aracGovdesi(kart.lastElementChild, olay);
@@ -258,7 +263,7 @@ function kararKarti(satir, olay, bicimle, { karar, bolumuAl, karariYenile, planU
   satir.replaceChildren(kart);
 }
 
-export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) {
+export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, katalogAdi }) {
   const kaydir = $('sohbet-kaydir');
   const panel = $('sohbet');
   const olayListesi = $('sohbet-olaylar');
@@ -292,6 +297,11 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
   let sonSatirlar = [];
   let gunlukZamani;
   let tamGunluk = false;
+  let turKirli = false;
+  let yenilemeZamani;
+  const acikTurlar = new Set();
+  const saatBicimi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const gunBicimi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { day: 'numeric', month: 'short' });
 
   function sonunaGit() {
     altta = true;
@@ -324,6 +334,112 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
       .catch((sorun) => {
         throw Object.assign(new Error(hataMesaji(sorun, 'Bu işlem henüz kullanılamıyor.')), { status: sorun.status });
       });
+  }
+
+  function zamanYaz(t) {
+    const an = new Date(t);
+    if (!Number.isFinite(an.getTime())) return '';
+    const saat = saatBicimi.format(an);
+    return an.toDateString() === new Date().toDateString() ? saat : gunBicimi.format(an) + ' ' + saat;
+  }
+
+  function kunyeOgesi(kim, t) {
+    const { ajan, ad, efor } = modelKunyesi(kim, katalogAdi);
+    if (!ad) return;
+    const kunye = el('div', 'sohbet-kunye');
+    if (ajan) kunye.dataset.ajan = ajan;
+    kunye.append(el('i'), el('b', '', ad));
+    if (kim.yardimci) kunye.append(el('span', '', 'yardımcı ajan'));
+    if (efor) kunye.append(el('span', '', efor));
+    const zaman = zamanYaz(t);
+    if (zaman) kunye.append(el('time', '', zaman));
+    return kunye;
+  }
+
+  function turAltOgesi(tur, ozet, acik) {
+    const alt = el('div', 'sohbet-tur-alt');
+    if (tur.adimlar.length && ozet) {
+      const ac = el('button', 'sohbet-tur-ac', ozet);
+      ac.type = 'button';
+      ac.title = 'Bu cevap için yapılan adımları göster ya da gizle';
+      ac.setAttribute('aria-expanded', String(acik));
+      ac.addEventListener('click', () => {
+        if (!acikTurlar.delete(tur.anahtar)) acikTurlar.add(tur.anahtar);
+        altta = false;
+        turKirli = true;
+        cizilecek();
+      });
+      alt.append(ac);
+    }
+    const kopyala = el('button', 'sohbet-kopyala', 'Kopyala');
+    kopyala.type = 'button';
+    kopyala.addEventListener('click', async () => {
+      const metin = tur.cevaplar.map(({ sira }) => dizilecek[sira]?.olay.metin).filter(Boolean).join('\n\n');
+      try {
+        await navigator.clipboard.writeText(metin);
+        kopyala.textContent = 'Kopyalandı';
+      } catch { kopyala.textContent = 'Kopyalanamadı'; }
+      setTimeout(() => { kopyala.textContent = 'Kopyala'; }, 1600);
+    });
+    alt.append(kopyala);
+    return alt;
+  }
+
+  // Her cevabın üstünde kimin yazdığı, turun sonunda ne yaptığı görünür. Yalnız değişen satıra dokunulur.
+  function turlariYaz() {
+    if (!turKirli) return;
+    turKirli = false;
+    const turlar = turlaraBol(dizilecek.slice(0, dizilen).map(({ olay }) => olay), icOlayMi);
+    const calisiyor = hedef?.is?.durum === 'calisiyor';
+    const ekip = new Map();
+    turlar.forEach((tur, no) => {
+      const acik = acikTurlar.has(tur.anahtar);
+      const suruyor = calisiyor && no === turlar.length - 1;
+      for (const sira of tur.adimlar) dizilecek[sira].el?.toggleAttribute('data-tur-acik', acik);
+      let onceki;
+      tur.cevaplar.forEach(({ sira, kim }, i) => {
+        const kayit = dizilecek[sira];
+        const { ad, efor, ajan } = modelKunyesi(kim, katalogAdi);
+        if (ad) {
+          const satir = ekip.get(ad) || { ad, ajan, eforlar: new Set(), adet: 0 };
+          satir.adet++;
+          if (efor) satir.eforlar.add(efor);
+          ekip.set(ad, satir);
+        }
+        const anahtar = JSON.stringify([ad, efor, Boolean(kim.yardimci)]);
+        const kunyeli = Boolean(ad) && anahtar !== onceki;
+        onceki = anahtar;
+        const son = i === tur.cevaplar.length - 1 && !suruyor;
+        const ozet = son ? turOzeti(tur.adimlar.map((s) => dizilecek[s].olay)) : '';
+        const imza = JSON.stringify([kunyeli && anahtar, son && ozet, son && acik]);
+        if (kayit.turImza === imza) return;
+        kayit.turImza = imza;
+        kayit.kunye?.remove();
+        kayit.turAlt?.remove();
+        kayit.kunye = kunyeli ? kunyeOgesi(kim, kayit.olay.t) : undefined;
+        kayit.turAlt = son ? turAltOgesi(tur, ozet, acik) : undefined;
+        turEkleriniTak(kayit);
+      });
+    });
+    ekibiYaz([...ekip.values()]);
+  }
+
+  function turEkleriniTak(kayit) {
+    if (kayit.kunye) kayit.el.prepend(kayit.kunye);
+    if (kayit.turAlt) kayit.el.append(kayit.turAlt);
+  }
+
+  function ekibiYaz(ekip) {
+    const kutu = $('sohbet-ekip');
+    if (!kutu) return;
+    kutu.hidden = !ekip.length;
+    kutu.replaceChildren(...ekip.map(({ ad, ajan, eforlar, adet }) => {
+      const oge = el('span');
+      if (ajan) oge.dataset.ajan = ajan;
+      const guc = eforlar.size === 1 ? ' · ' + [...eforlar][0] : '';
+      oge.append(el('i'), document.createTextNode(ad + guc + (ekip.length > 1 ? ` · ${adet} cevap` : '')));
+      return oge;
+    }));
   }
 
   function olayYaz(kayit) {
@@ -375,7 +491,8 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
         ham.append(el('summary', '', 'Ham çıktı'), el('pre', 'sohbet-ham', metin));
         satir.replaceChildren(el('p', '', hamCiktiOzeti(metin)), ham);
       } else {
-        satir.textContent = metin;
+        // Uygulamanın görsel için eklediği teknik not satırları operatörün sözü değildir.
+        satir.textContent = olay.tur === 'operator' ? metin.replace(/^\s*(?:\[Image: (?:original|source)[^\]\n]*\]\s*)+$/gmu, '').trim() || 'Görsel' : metin;
         if (olay.gorsel || olay.gorselOnizleme?.length) {
           const adet = olay.gorsel || olay.gorselOnizleme.length;
           const onizlemeler = operatorGorselleri(olay);
@@ -407,6 +524,7 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
         }
       }
     }
+    turEkleriniTak(kayit);
   }
 
   function operatorGorselleri(olay) {
@@ -503,7 +621,15 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
       geriAl.hidden = geriAlGizli;
       if (geriAlGizli) geriAl.dispatchEvent(new Event('geri-al-sifirla'));
     }
-    $('sohbet-dusunuyor').hidden = hedef?.serit || is?.durum !== 'calisiyor' || akanlar > 0;
+    const dusunuyor = $('sohbet-dusunuyor');
+    dusunuyor.hidden = hedef?.serit || is?.durum !== 'calisiyor' || akanlar > 0;
+    if (!dusunuyor.hidden) {
+      const surenArac = dizilecek.findLast(({ olay }) => olay.tur === 'operator' || olay.arac?.durum === 'calisiyor')?.olay.arac;
+      const { ad } = modelKunyesi({ model: is?.model, ajan: is?.ajan }, katalogAdi);
+      const yazi = [ad, simdiNe(surenArac)].filter(Boolean).join(' ') + '…';
+      const yer = dusunuyor.querySelector?.('span');
+      if (yer && yer.textContent !== yazi) yer.textContent = yazi;
+    }
     const { baglam, maliyet } = is || {};
     const baglamEl = $('sohbet-baglam');
     baglamEl.hidden = !(baglam && baglam.pencere > 0);
@@ -538,9 +664,11 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
       const siradaki = onceki ? onceki.nextElementSibling : olayListesi.firstElementChild;
       if (siradaki !== kayit.el) olayListesi.insertBefore(kayit.el, siradaki);
       dizilen++;
+      turKirli = true;
     }
     for (const kayit of degisen) if (kayit.el) olayYaz(kayit);
     degisen.clear();
+    turlariYaz();
     durumuYaz();
     if (!panel.hidden) {
       const odaklandi = kararOdaginiUygula();
@@ -585,6 +713,7 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
     Object.assign(kayit, { olay, imza, parca, canli, surum: tarihSurumu ?? ++surum });
     if (canli && !onceki && olay.tur === 'sonuc' && /^tur bitti, \d+ sn$/.test(olay.metin)) turSonunuOku();
     if (kayit.el) degisen.add(kayit);
+    if (!parca || !onceki) turKirli = true;
     if (canli && !parca && olay.arac?.durum !== 'calisiyor' && olay.tur !== 'dusunce') {
       const duyuru = olay.plan?.durum === 'bekliyor' ? 'Plan onay bekliyor.'
         : olay.izin?.durum === 'bekliyor' ? 'Araç izin bekliyor.'
@@ -662,6 +791,15 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
     }
   }
 
+  function gecmisiTazele() {
+    if (yenilemeZamani) return;
+    const secilen = hedef;
+    yenilemeZamani = setTimeout(async () => {
+      if (secilen === hedef) await gecmisiYukle();
+      yenilemeZamani = undefined;
+    }, 1200);
+  }
+
   async function gecmisiYukle() {
     if (!hedef) return;
     if (hedef.serit) return gunluguYukle();
@@ -700,6 +838,7 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
 
   function durum(is) {
     if (!hedef || !is) return;
+    if (hedef.is?.durum !== is.durum) turKirli = true;
     hedef.is = is;
     if (hedef.serit) {
       if (!tamGunluk && is.sonSatirlar) gunluguYaz(is.sonSatirlar);
@@ -714,6 +853,11 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
     }
     for (const olay of is.etkinlik || []) {
       const kayit = olaylar.get(kimlik(olay));
+      // Claude uygulamasındaki oturumun canlı özeti 300 harfte kesilir; yeni mesaj tam metniyle geçmişten okunur.
+      if (is.tur === 'oturum' && akisVar) {
+        if (!kayit || (kayit.olay.arac && olay.arac && kayit.olay.arac.durum !== olay.arac.durum)) gecmisiTazele();
+        continue;
+      }
       if (kayit && !kayit.parca && (akisVar || kayit.canli)) continue;
       if (kayit?.parca && akisVar) continue;
       ekle(olay, { canli: !yukleniyor && !akisVar && !kayit });
@@ -754,6 +898,10 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku }) 
     sec(yeniHedef) {
       ++gecmisIstegi;
       clearTimeout(gunlukZamani);
+      clearTimeout(yenilemeZamani);
+      yenilemeZamani = undefined;
+      acikTurlar.clear();
+      ekibiYaz([]);
       hedef = yeniHedef;
       bekleyenOdak = undefined;
       olaylar = new Map();

@@ -231,7 +231,10 @@
       </div>
       <div id="sohbet" class="sohbet" role="tabpanel" aria-labelledby="sekme-sohbet" hidden>
         <div id="sohbet-ust" class="sohbet-ust" hidden>
-          <h2 id="sohbet-baslik" class="kes"></h2>
+          <div class="sohbet-baslik-kutu">
+            <h2 id="sohbet-baslik" class="kes"></h2>
+            <p id="sohbet-ekip" class="sohbet-ekip" aria-label="Bu sohbette cevap veren modeller" hidden></p>
+          </div>
           <span id="sohbet-sira" role="status" hidden></span>
           <button id="sohbet-ayrinti" type="button" aria-pressed="false" title="Ajan talimatı, araç adımları ve tam raporu göster">Ayrıntılar</button>
           <button id="sohbet-durdur" type="button" hidden>Bu turu durdur</button>
@@ -248,7 +251,7 @@
             <div id="sohbet-gunluk" class="sohbet-gunluk" role="region" aria-label="Şerit günlüğü" hidden></div>
             <div id="sohbet-olaylar"></div>
             <div id="sohbet-soru" hidden></div>
-            <p id="sohbet-dusunuyor" class="sohbet-dusunuyor" hidden><span>düşünüyor…</span></p>
+            <p id="sohbet-dusunuyor" class="sohbet-dusunuyor" hidden><i aria-hidden="true"></i><span>düşünüyor…</span></p>
           </div>
         </div>
         <button id="sohbet-yeni" class="sohbet-yeni" type="button" hidden>↓ yeni mesaj</button>

@@ -1092,7 +1092,7 @@ html:not([data-hareket=az]) .balon[data-tip=is] header span:before{animation:bal
 #deneme label:has(:checked) strong{color:#99e5cb}
 html:not([data-hareket=az]) #deneme[open]{animation:merkez-gir .32s cubic-bezier(.22,1,.36,1)}
 /* Sade sohbet: iç satırlar yalnız Ayrıntılar açıkken görünür (§32). */
-#sohbet:not([data-ayrinti]) .sohbet-olay[data-ic]{display:none}
+#sohbet:not([data-ayrinti]) .sohbet-olay[data-ic]:not([data-tur-acik]){display:none}
 #sohbet-ayrinti{font-size:12px;padding:4px 10px;border-radius:14px;opacity:.75}
 #sohbet-ayrinti[aria-pressed=true]{opacity:1;background:#ffe8d91c}
 .sohbet-rapor-tam{margin-top:8px;font-size:12.5px}
@@ -1317,3 +1317,47 @@ html:not([data-hareket=az]) #deneme[open]{animation:merkez-gir .32s cubic-bezier
 .baglanti-uyari[hidden]{display:none}
 @media(max-width:760px){.baglanti-uyari{top:108px;max-width:calc(100vw - 24px);white-space:normal;text-align:center}}
 .inci .uygulama #sohbet .sohbet-icerik{padding:16px 20px 48px}
+
+/* Sohbet: cevabı kimin yazdığı (üstte), ne yaptığı (altta), kimlerin katıldığı (başlıkta). */
+.sohbet-baslik-kutu{flex:1 1 0;min-width:0}
+.sohbet-baslik-kutu h2{margin:0}
+.sohbet-ekip{display:flex;flex-wrap:wrap;gap:2px 14px;margin:2px 0 0;color:var(--text-2);font:500 13px/1.4 var(--font)}
+.sohbet-ekip[hidden]{display:none}
+.sohbet-ekip span,.sohbet-kunye{display:inline-flex;align-items:center;gap:7px}
+.sohbet-kunye{color:var(--text-2);font:500 13px/1.4 var(--font)}
+.sohbet-kunye b{color:var(--text);font-weight:700}
+.sohbet-kunye span::before{content:'·';margin-right:7px;color:var(--muted)}
+.sohbet-kunye time{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+:is(.sohbet-ekip,.sohbet-kunye) i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+:is(.sohbet-ekip,.sohbet-kunye) :is([data-ajan=claude] i),.sohbet-kunye[data-ajan=claude] i{background:var(--claude)}
+:is(.sohbet-ekip,.sohbet-kunye) :is([data-ajan=gpt] i),.sohbet-kunye[data-ajan=gpt] i{background:var(--gpt)}
+:is(.sohbet-ekip,.sohbet-kunye) :is([data-ajan=gemini] i),.sohbet-kunye[data-ajan=gemini] i{background:var(--neon)}
+.sohbet-tur-alt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:2px}
+.sohbet-tur-alt button{min-height:30px;padding:4px 0;border:0;background:none;box-shadow:none;color:var(--muted);font:500 13px/1.4 var(--font);text-align:left;cursor:pointer}
+.sohbet-tur-alt button:hover,.sohbet-tur-alt button:focus-visible{color:var(--text)}
+.sohbet-tur-ac::after{content:'›';display:inline-block;margin-left:7px;transition:transform .18s ease-out}
+.sohbet-tur-ac[aria-expanded=true]::after{transform:rotate(90deg)}
+.sohbet-kopyala{margin-left:auto}
+#sohbet .sohbet-icerik{max-width:none}
+#sohbet .sohbet-olay[data-tur=metin]>:is(p,ul,ol,blockquote,h1,h2,h3){max-width:74ch}
+#sohbet .sohbet-olay[data-tur=metin]{gap:10px}
+#sohbet .sohbet-olay :is(ul,ol){display:grid;gap:5px}
+#sohbet .sohbet-olay h1,#sohbet .sohbet-olay h2{margin-top:8px;font-size:18px}
+#sohbet .sohbet-olay h3{margin-top:4px;font-size:16px}
+#sohbet .sohbet-olay hr{width:100%;border:0;border-top:1px solid var(--line)}
+#sohbet .sohbet-olay blockquote{margin:0;padding:2px 0 2px 16px;color:var(--text-2);font-style:italic}
+#sohbet .sohbet-olay a{color:var(--accent-ice,#ffdfbf);text-underline-offset:3px}
+#sohbet .sohbet-olay :not(pre)>code{padding:1px 6px;border-radius:6px;background:#ffffff12;font-size:.88em}
+.sohbet-tablo{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+.sohbet-tablo table{border-collapse:collapse;width:100%}
+.inci .uygulama #sohbet .sohbet-tablo table{table-layout:auto}
+.sohbet-tablo :is(th,td){padding:9px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.sohbet-tablo th{background:#ffffff0a;color:var(--text);font-weight:700}
+.sohbet-tablo tr:last-child td{border-bottom:0}
+.sohbet-dusunuyor:not([hidden]){display:inline-flex;align-items:center;gap:9px;font:500 14px/1.5 var(--font);color:var(--text-2)}
+.sohbet-dusunuyor i{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:nabiz 1.8s ease-in-out infinite}
+.sohbet-dusunuyor span{animation:none}
+@media (max-width:760px){
+ .inci .uygulama #sohbet .sohbet-baslik-kutu{flex:1 1 calc(100% - 49px);order:0}
+}
+#sohbet .sohbet-arac summary b{flex:none;white-space:nowrap;overflow-wrap:normal}

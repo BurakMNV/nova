@@ -393,10 +393,10 @@ describe('Yedek şerit', () => {
     await vi.waitFor(() => expect(manager.getAkis(is.id)?.at(-1)?.tur).toBe('sonuc'));
     expect(manager.getAkis(is.id)?.slice(-3).map((olay) => [olay.tur, olay.metin])).toEqual([
       ['metin', "Claude limitte (sıfırlanma 15:30); iş GPT'ye devredildi."],
-      ['metin', rapor.slice(0, 1500)],
+      ['metin', rapor],
       ['sonuc', 'GPT yedek şeridi bitti.'],
     ]);
-    expect(manager.sonYanitOku(is.id)?.metin).toBe(rapor.slice(0, 1500));
+    expect(manager.sonYanitOku(is.id)?.metin).toBe(rapor);
 
     vi.setSystemTime('2026-12-11T12:31:00.000Z');
     const acilan = komutAyarla(baslat);

@@ -573,6 +573,10 @@ function etkinlikHazirla(yeni: Omit<Etkinlik, 'id'> & { id?: string }): Etkinlik
   if (yeni.todo !== undefined) hazir.todo = yeni.todo.map((t) => ({ ...t }));
   if (yeni.plan) hazir.plan = planBilgisiOlustur(yeni.plan.tamMetin ?? yeni.plan.metin, yeni.plan.durum);
   if (yeni.izin) hazir.izin = { ...yeni.izin };
+  if (yeni.model) hazir.model = yeni.model;
+  if (yeni.efor) hazir.efor = yeni.efor;
+  if (yeni.ajan) hazir.ajan = yeni.ajan;
+  if (yeni.yardimci) hazir.yardimci = true;
   return hazir;
 }
 
