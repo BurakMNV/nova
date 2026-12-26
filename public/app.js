@@ -3016,7 +3016,8 @@ function orkestraProjeleriYaz() {
   for (const is of isler) {
     if (!is?.proje) continue;
     const kayit = projeBilgi.get(is.proje) || { aktif: 0, sonMs: 0, sonIs: '' };
-    if (gorunurAktif(is)) kayit.aktif += 1;
+    // Cevabını verip bekleyen sohbet "aktif" değil, boştadır.
+    if (gorunurAktif(is) && isGorunenDurum(is) !== 'bosta') kayit.aktif += 1;
     const t = Date.parse(is.sonHareket || is.bitti || is.basladi);
     if (Number.isFinite(t) && t > kayit.sonMs) {
       kayit.sonMs = t;

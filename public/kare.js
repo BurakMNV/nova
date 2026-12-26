@@ -28,3 +28,26 @@ export function kareButcesi() {
     },
   };
 }
+
+// Pencere arkadayken tarayıcı WebGL görüntüsünü bellekten atabilir; kalan boş tuval simsiyahtır ve
+// alttaki sabit resmi örter. Gizlenince tuvali kaldır; dönen işlev yeni kare çizilince geri getirir.
+export function tuvaliKoru(tuval, signal) {
+  const bak = () => { if (document.hidden) tuval.style.visibility = 'hidden'; };
+  bak();
+  document.addEventListener('visibilitychange', bak, { signal });
+  return () => { if (tuval.style.visibility && !document.hidden) tuval.style.visibility = ''; };
+}
+
+// Ekran kartı bağlantısı kopunca (sürücü sıfırlanması, uyku) sahneyi yeniden kurar. Bir dakika içinde
+// altı denemeden sonra durur; o zaman sabit resim kalır.
+let deneme = 0, sonKopma = -Infinity;
+export function sahneKoptu(kur) {
+  const simdi = performance.now();
+  if (simdi - sonKopma > 60000) deneme = 0;
+  sonKopma = simdi;
+  const dene = () => {
+    if (deneme >= 6) return;
+    setTimeout(() => { if (!kur()) dene(); }, Math.min(8000, 500 * 2 ** deneme++));
+  };
+  dene();
+}

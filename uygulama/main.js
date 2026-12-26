@@ -176,6 +176,8 @@ const sunucu = DUMAN_MODU
 // Duman testi disinda tek ornek kilidi zorunludur; userData ve AppUserModelId onceden ayarlanir.
 let kilitAlindi = true;
 if (!DUMAN_MODU) {
+  // Ekran kartı birkaç kez sıfırlanınca Chromium sayfaya 3B çizimi yasaklar; sahne geri gelebilsin.
+  app.disableDomainBlockingFor3DAPIs?.();
   kilitAlindi = app.requestSingleInstanceLock();
   if (!kilitAlindi) {
     kapanisBitti = true;

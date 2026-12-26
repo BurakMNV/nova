@@ -1,4 +1,4 @@
-import { kareButcesi } from './kare.js';
+import { kareButcesi, sahneKoptu, tuvaliKoru } from './kare.js';
 import { orbTarget, orbInterpolate } from './orb-state.js';
 
 /* Nova · Personal AI Assistant — Tek Geçişli Yüksek Çözünürlüklü (HD) WebGL2 Sahnesi
@@ -273,10 +273,13 @@ export function startKobaltStage(root, orb, motion) {
     stencil: false,
     powerPreference: 'low-power',
   });
-  if (!gl) return;
+  if (!gl) { layer.remove(); return false; }
 
   const stageProg = compile(gl, VERTEX, STAGE_FRAG);
-  if (!stageProg) return;
+  if (!stageProg) { layer.remove(); return false; }
+  const ac = new AbortController();
+  const { signal } = ac;
+  const tuvaliGoster = tuvaliKoru(layer, signal);
   gl.useProgram(stageProg);
   const u = Object.fromEntries(
     ['t', 'aspect', 'zoom', 'voice', 'speaking', 'listen', 'pulse', 'shock', 'hover', 'celebrate', 'stateColor', 'stateGlow', 'stateRipple', 'statePhase', 'center', 'radius', 'mouse']
@@ -284,6 +287,10 @@ export function startKobaltStage(root, orb, motion) {
   );
 
   let ready = false;
+  // Sahne duraklatılmışken de (Sohbet, Analiz…) boyut değişince ya da pencere geri gelince bir kare çizilir.
+  let tekKare = false;
+  // Küre gizli sekmede ölçülemez; ölçüsüz çizim ekranı griye boyar, o ana dek sabit resim kalır.
+  let olculdu = false;
   let frame = 0, last = 0, elapsed = 0, audio = 0, talk = 0, listen = 0, ink = 0, shock = 0, hover = 0, targetHover = 0, celebrate = 0;
   let timer;
   let tx = 0, ty = 0, x = 0, y = 0, quality = 1, slow = 0, fast = 0;
@@ -305,14 +312,16 @@ export function startKobaltStage(root, orb, motion) {
     gl.uniform1f(u.zoom, box.width < 760 ? 1.65 : 1.0);
     gl.uniform1f(u.aspect, box.width / box.height);
     if (core.width) {
+      olculdu = true;
       gl.uniform2f(u.center, (core.left + core.width / 2 - box.left) / box.width, (core.top + core.height / 2 - box.top) / box.height);
       gl.uniform1f(u.radius, (orb.offsetWidth * 0.49) / box.height);
     }
+    tekKare = true;
     schedule();
   }
 
   function schedule(now) {
-    if (frame || timer !== undefined || !ready || document.hidden || motion.matches) return;
+    if (frame || timer !== undefined || !ready || !olculdu || document.hidden || (motion.matches && !tekKare)) return;
     if (now === undefined) frame = requestAnimationFrame(render);
     else timer = butce.sonra(now, () => {
       timer = undefined;
@@ -329,7 +338,7 @@ export function startKobaltStage(root, orb, motion) {
 
   function render(now) {
     frame = 0;
-    if (!ready || document.hidden || motion.matches) return;
+    if (!ready || document.hidden || (motion.matches && !tekKare)) return;
     const state = orb.parentElement?.dataset.ses || 'uyku';
     const fps = state === 'konusuyor' || state === 'dinliyor' || state === 'dusunuyor' || state === 'calisiyor' || ink > 0.24 || shock > 0.4 || celebrate > 0.2 ? 60 : 18;
     if (!butce.hazir(now, fps)) {
@@ -382,12 +391,15 @@ export function startKobaltStage(root, orb, motion) {
     gl.uniform1f(u.statePhase, orbPhase);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!layer.classList.contains('ready')) layer.classList.add('ready');
+    tuvaliGoster();
+    tekKare = false;
     schedule(now);
   }
 
   const art = new Image();
   art.decoding = 'async';
   art.onload = () => {
+    if (signal.aborted) return;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art);
@@ -406,8 +418,6 @@ export function startKobaltStage(root, orb, motion) {
   };
   art.src = new URL('./kobalt/astral-v3.webp', import.meta.url).href;
 
-  const ac = new AbortController();
-  const { signal } = ac;
   const observer = new ResizeObserver(resize);
   observer.observe(root);
   observer.observe(orb);
@@ -420,6 +430,7 @@ export function startKobaltStage(root, orb, motion) {
     observer.disconnect();
     ac.abort();
     layer.remove();
+    sahneKoptu(() => startKobaltStage(root, orb, motion));
   }, { signal });
   root.addEventListener('pointermove', (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; }, { passive: true, signal });
   orb.addEventListener('pointerenter', () => { targetHover = 1; }, { signal });
@@ -431,8 +442,10 @@ export function startKobaltStage(root, orb, motion) {
     cancelSchedule();
     last = 0;
     butce.sifirla();
+    tekKare = true;
     schedule();
   }
   document.addEventListener('visibilitychange', resetSchedule, { signal });
   motion.addEventListener('change', resetSchedule, { signal });
+  return true;
 }

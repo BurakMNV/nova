@@ -395,7 +395,8 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, ka
     turlar.forEach((tur, no) => {
       const acik = acikTurlar.has(tur.anahtar);
       const suruyor = calisiyor && no === turlar.length - 1;
-      for (const sira of tur.adimlar) dizilecek[sira].el?.toggleAttribute('data-tur-acik', acik);
+      // İç düşünce notları (çoğu İngilizce) adımlarla açılmaz; yalnız Ayrıntılar'da görünür.
+      for (const sira of tur.adimlar) dizilecek[sira].el?.toggleAttribute('data-tur-acik', acik && dizilecek[sira].olay.tur !== 'dusunce');
       let onceki;
       tur.cevaplar.forEach(({ sira, kim }, i) => {
         const kayit = dizilecek[sira];
@@ -641,7 +642,7 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, ka
     maliyetEl.hidden = !Number.isFinite(maliyet);
     if (!maliyetEl.hidden) maliyetEl.textContent = 'Maliyet ' + usd.format(maliyet);
     $('sohbet-olcum').hidden = panel.hidden || (baglamEl.hidden && maliyetEl.hidden);
-    const mesaj = !hedef ? 'Bir iş veya oturum seçin.' : hedef.serit ? (sonSatirlar.length ? '' : 'Henüz günlük satırı yok.')
+    const mesaj = !hedef ? 'Bir iş veya oturum seçin.' : hedef.serit ? (sonSatirlar.length || dizilecek.length ? '' : 'Henüz günlük satırı yok.')
       : gecmisHatasi || (!dizilecek.length && !sonTodo?.length && !is?.soru && !akanlar
         ? yukleniyor ? 'Konuşma yükleniyor…' : 'Henüz sohbet olayı yok.' : '');
     if (bilgi.textContent !== mesaj) bilgi.textContent = mesaj;
@@ -761,6 +762,13 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, ka
       if (secilen !== hedef) return;
       tamGunluk = true;
       gunluguYaz(etkinlik.map(({ metin }) => metin));
+      const { is } = secilen;
+      if (!etkinlik.length && is?.raporVar && is.durum !== 'calisiyor') {
+        // Doğrudan GPT/Gemini'ye giden iş canlı günlük tutmaz; cevabı raporundadır.
+        const { metin } = await istek('/api/is/' + encodeURIComponent(secilen.isId) + '/rapor');
+        if (secilen !== hedef) return;
+        if (metin?.trim()) ekle({ id: 'rapor:' + secilen.isId, tur: 'metin', t: is.bitti, metin, ajan: is.ajan, model: is.model, efor: is.efor });
+      }
     } catch (sorun) {
       if (secilen !== hedef) return;
       tamGunluk = false;
