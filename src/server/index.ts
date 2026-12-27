@@ -39,6 +39,9 @@ import { createGuard } from './security.ts';
 import { YerelKomutlar } from './yerel-komut.ts';
 import { BilgisayarKatalogServisi } from './bilgisayar-katalog.ts';
 import { YerelModel, windowsEkranGoruntusu, yerelModelAyariOku } from './yerel-model.ts';
+import { EkranGoreviServisi } from './ekran-gorevi.ts';
+import { skydiveAcikMi, SkydiveKoprusu } from './skydive.ts';
+import { skydiveApi } from './skydive-api.ts';
 
 try {
   process.loadEnvFile(path.join(VERI_KOKU, '.env'));
@@ -117,6 +120,14 @@ const bilgisayarKatalog = new BilgisayarKatalogServisi({
   gunlukYaz: (satir) => {
     try { aliceKasa.gunlugeYaz('bilgisayar', satir); } catch { /* günlük hatası eylemi bozmasın */ }
   },
+  ekranGorevi: () => ekranGorevi,
+});
+const skydive = new SkydiveKoprusu();
+const ekranGorevi: EkranGoreviServisi = new EkranGoreviServisi({
+  skydive,
+  acikMi: () => skydiveAcikMi(),
+  calistir: (istek) => bilgisayarKatalog.calistir(istek),
+  gunlukYaz: (satir) => aliceKasa.gunlugeYaz('bilgisayar', satir),
 });
 
 const defter = new DefterKaynagi(config.claudeHome, config.bitenSaat, bildir);
@@ -167,6 +178,7 @@ await app.register(websocket);
 guvenlikKancasiEkle(app, guard);
 const ekipOku = (tazele = false) => ekipDurumuOku(tazele, config.agyYolu);
 await app.register(kurulumApi, { dataDir: DATA_DIR, config, durumOku: ekipOku });
+await app.register(skydiveApi, { skydive, ekranGorevi });
 
 app.get('/', async (_req, reply) => {
   const indexPath = path.join(PUBLIC_DIR, 'index.html');
@@ -385,6 +397,7 @@ async function kapan(neden: string): Promise<void> {
     () => defter.kapat(),
     () => oturumlar.kapat(),
     () => aliceOnaylari.kapat(),
+    () => ekranGorevi.dur(),
     () => bilgisayarKatalog.kapat(),
     () => durum.kapat(),
     () => app.close(),

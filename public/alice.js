@@ -2,6 +2,7 @@ import { gorselOnizleme, gorselSuz } from './kutu.js';
 import { EK_SAYI_SINIRI, EK_SINIRI_BAYT, baglantilariBul, ekDurumMetni, ekMesajiParcalari, yaziMesaji, YAZI_SINIRI } from './ek.js';
 import { oyunModuKomutu, uyandirmaSonrasi, yerelKomutCoz } from './yerel-komut.js';
 import { ACMA_RAMP_MS, KISIK_KAZANC, KISMA_RAMP_MS, YANKI_CARPANI, sozKesmeBaslangic, sozKesmeDurumu } from './soz-kesme.js';
+import { ekranGoreviKur } from './ekran-gorevi.js';
 
 const LIVE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
 const KOBALT_GORUNUM = () => Boolean(globalThis.document?.documentElement?.classList?.contains?.('kobalt'));
@@ -407,6 +408,7 @@ const ILERLEME = {
     tikla: 'Uygulamada tıklıyorum',
     yaz: 'Uygulamaya yazıyorum',
     tus: 'Kısayol tuşu gönderiyorum',
+    ekranda_yap: 'Ekranda işe başlıyorum',
   },
   is_yonet: { durdur:'İşi durduruyorum', kapat:'İşi kapatıyorum', ayar:'İşin ayarını değiştiriyorum', cevapla:'Cevabını iletiyorum' },
   baskana_ilet: 'İşi uygun ajana iletiyorum',
@@ -577,6 +579,7 @@ const ARAC_GRUPLARI = {
     tikla: 'bilgisayar_tikla',
     yaz: 'bilgisayar_yaz',
     tus: 'bilgisayar_tus',
+    ekranda_yap: 'bilgisayar_katalog',
   }],
 };
 
@@ -1668,6 +1671,13 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     sesAkisiniBitir(kayit);
   }
 
+  const ekranGorevi = ekranGoreviKur({
+    istek,
+    soyle: (yazi) => {
+      yerelSonucuGoster(yazi);
+      if (oturum?.hazir) zamanlayiciDolduSoyle(yazi);
+    },
+  });
   const pilot = pilotKoruyucuOlustur({
     onDurdur: () => {
       durumuYaz('Durdurdum');
@@ -2313,6 +2323,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
           const listeMetin = sonuc.digerleri.map((d) => `• ${d.ad} (${d.klasorAdi})`).join('\n');
           kartGoster({ baslik: 'Benzer dosyalar', metin: listeMetin.slice(0, 800), sohbet: tur.hedef, kaynak: 'sonuc' });
         }
+        if (args.eylem === 'ekranda_yap' && (args.islem ?? 'basla') === 'basla' && typeof ekranGorevi !== 'undefined') ekranGorevi.basladi(sonuc);
         if (args.eylem === 'zamanlayici' && sonuc?.sureSn > 0 && typeof zamanlayiciTakipEt === 'function') {
           zamanlayiciTakipEt(sonuc.sureSn);
         }
@@ -2453,6 +2464,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     const duyulan = icerik?.inputTranscription?.text?.trim();
     if (duyulan) {
       kayit.duyulan += ' ' + duyulan;
+      if (ekranGorevi.calisiyor() && sozKesmeSozuMu(duyulan)) void ekranGorevi.dur();
       if ((kayit.kaynaklar.size > 0 || kayit.oynayanTur || kayit.tur?.sesBasladi) &&
           (sozKesmeSozuMu(duyulan) || sozKesmeSozuMu(kayit.duyulan))) {
         oynatmayiKes(kayit);
