@@ -61,9 +61,9 @@ describe('Sade sohbet', () => {
 
 describe('Proje seçilmeden gönderme', () => {
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  it('tarayıcının İngilizce balonu yerine Türkçe uyarı gösterir', () => {
+  it('tarayıcının İngilizce balonunu ve proje seçimi engelini kullanmaz', () => {
     expect(app).not.toMatch(/reportValidity\(/);
-    expect(app).toMatch(/proje\.focus\(\);\s*hataGoster\(komutHata,'Önce bir proje seç\.'\)/);
+    expect(app).not.toContain("hataGoster(komutHata,'Önce bir proje seç.')");
   });
 });
 

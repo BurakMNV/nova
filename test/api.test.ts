@@ -133,8 +133,9 @@ describe('Sunucu yaşam döngüsü API’si', () => {
       expect(komutBaslat).not.toHaveBeenCalled();
       expect(mesajGonder).not.toHaveBeenCalled();
       const projesiz=await app.inject({method:'POST',url:'/api/komut',headers,payload:{metin:'butonu düzelt'}});
-      expect(projesiz.statusCode).toBe(400);
-      expect(projesiz.json().hata).toBe('Önce bir proje seç.');
+      expect(projesiz.statusCode).toBe(200);
+      expect(projesiz.json().ekip.proje).toBe('Tüm bilgisayar');
+      expect(komutBaslat).toHaveBeenCalledWith(genel, expect.stringContaining('Belirli klasör seçilmedi.'), expect.anything());
     } finally {await app.close();}
   });
 
@@ -435,6 +436,7 @@ function testUygulamasiKur(secenek?: { projeler?: string[]; projeKokleri?: strin
   apiKaydet(app, {
     envanterOku: async () => [],
     durumOku: () => ornekDurum,
+    aramaKokleri: { evKlasoru: secenek?.projeKokleri?.[0] ?? os.tmpdir(), diskKokleri: [] },
     projeKokleri: secenek?.projeKokleri ?? [],
     raporOku: (id) => (id === 'rapor-1' ? 'Rapor içeriği' : undefined),
     isVarMi: (id) => mevcutIsler.has(id),
@@ -510,27 +512,20 @@ describe('API doğrulaması ve güvenlik', () => {
     }
   });
 
-  it('POST /api/komut eksik proje için 400, olmayan klasör için öneriyle 404 döndürür', async () => {
-    const { app, guard, baslatilanlar } = testUygulamasiKur();
+  it('POST /api/komut olmayan klasör için aranan yerlerle 404 döndürür', async () => {
+    const kok = mkdtempSync(path.join(process.cwd(), 'test-arama-'));
+    geciciKlasorler.push(kok);
+    const { app, guard, baslatilanlar } = testUygulamasiKur({ projeKokleri: [kok] });
     const headers = { host, 'x-orkestra-token': guard.token };
     try {
-      const eksikProje = await app.inject({
-        method: 'POST',
-        url: '/api/komut',
-        headers,
-        payload: { metin: 'yeni özellik yaz' },
-      });
-      expect(eksikProje.statusCode).toBe(400);
-      expect(eksikProje.json()).toHaveProperty('hata');
-
       const olmayanKlasor = await app.inject({
         method: 'POST',
         url: '/api/komut',
         headers,
-        payload: { proje: path.join(os.tmpdir(), 'kesinlikle-olmayan-klasor-99999'), metin: 'test' },
+        payload: { proje: path.join(kok, 'kesinlikle-olmayan-klasor-99999'), metin: 'test' },
       });
       expect(olmayanKlasor.statusCode).toBe(404);
-      expect(olmayanKlasor.json()).toEqual({ hata: 'proje klasörü bulunamadı', oneri: 'klasorOlustur' });
+      expect(olmayanKlasor.json()).toMatchObject({ hata: expect.stringContaining('Baktığım yerler'), oneri: 'klasorOlustur' });
 
       const varOlanKlasor = mkdtempSync(path.join(os.tmpdir(), 'orkestra-api-'));
       geciciKlasorler.push(varOlanKlasor);

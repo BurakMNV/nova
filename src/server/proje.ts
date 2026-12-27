@@ -1,6 +1,10 @@
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { VERI_KOKU } from './config.ts';
 import type { ProjeGrubu, ProjeKarti } from '../shared/model.ts';
+
+export const GENEL_KLASOR = path.join(VERI_KOKU, 'data', 'genel');
+export const GENEL_ETIKET = 'Tüm bilgisayar';
 
 /** Windows'ta klasör adında olamayan karakterler, ayrıca baş/son nokta ve boşluk yasak. */
 const YASAK = /[<>:"/\\|?*\u0000-\u001f]/;
@@ -231,7 +235,7 @@ export function projeKartlariOlustur(
   }
 
   const projeKartlari: ProjeKarti[] = projeler.map((yol) => {
-    const ad = yolModulu(yol).basename(yol) || yol;
+    const ad = normYol(yol) === normYol(GENEL_KLASOR) ? GENEL_ETIKET : yolModulu(yol).basename(yol) || yol;
     const grup = projeGrubuBelirle(yol, ad, gruplar);
     const sonT = sonZamanlar.get(normYol(yol))?.iso;
     return {

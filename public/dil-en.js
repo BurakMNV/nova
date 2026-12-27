@@ -1778,5 +1778,15 @@ window.NOVA_EN = {
 "Zaten ekranda bir iş yapıyorum. Önce onu durdur.":"I'm already working on the screen. Stop that first.",
 "Çok uzun sürdü, durdum. İşi daha küçük parçalara böl.":"It took too long, so I stopped. Split the task into smaller parts.",
 "Gemini kotası doldu, ekrandaki işi durdurdum.":"The Gemini quota ran out, so I stopped the task on screen.",
-"Ekranda iş yapmak için Gemini anahtarı gerekiyor.":"Working on the screen needs a Gemini key."
+"Ekranda iş yapmak için Gemini anahtarı gerekiyor.":"Working on the screen needs a Gemini key.",
+"Tüm bilgisayar":"Whole computer",
+"Klasör seçmen gerekmez. İstersen buradan bir proje seç.":"No need to pick a folder. You can pick a project here if you want.",
+"Gizli dosya eklenemez.":"Secret files cannot be attached.",
+"Gizli dosya açılamaz.":"Secret files cannot be opened.",
+"Klasör artık yok.":"The folder no longer exists.",
+"Dosya artık yok.":"The file no longer exists.",
+"bağlantı yolu":"link path",
+"yerel diskler":"local drives",
+"{0} sonuç buldum, ilki {1} ({2}).":"Found {0} results, first is {1} ({2}).",
+"{0} benzer sonuç daha var.":"{0} more similar results."
 };

@@ -15,7 +15,7 @@ afterEach(() => { for (const k of silinecek.splice(0)) rmSync(k, { recursive: tr
 describe('asistan istemi: kilitli çekirdek + kullanıcı alanları', () => {
   it('kişiye özel değer kodda yok; ayardan gelir', () => {
     const bos = sistemIstemiKur('Nova');
-    expect(bos).toContain('izinli yollara (kullanıcının ev klasörü ve ayarlarda izin verilen ek kökler)');
+    expect(bos).toContain('izinli yollara (yerel sabit diskler)');
     const op = sistemIstemiKur('Nova', { kurum: 'Örnek Ekip', izinliYollar: '~ ve proje kökü', ton: 'kısa ve net' });
     expect(op).toContain('(Örnek Ekip)');
     expect(op).toContain('izinli yollara (~ ve proje kökü)');

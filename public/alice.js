@@ -1968,6 +1968,9 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
         let iletim;
         try {
           iletim = await baskanaIlet({ ...args, ...(projeArg ? { proje: projeArg } : {}), talimat, gorseller: ekler }, tur.hedef, signal);
+        } catch (sorun) {
+          if (sorun.adaylar) return { hata: sorun.message, adaylar: sorun.adaylar, iletilmedi: true };
+          throw sorun;
         } finally {
           if (ekler.length) gorselIletiliyor = false;
         }
@@ -2028,7 +2031,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
             kartZamani = setTimeout(() => { kart.hidden = true; }, 2000);
           }
         }
-        return { ...sonuc, baslik: temizBaslik, ozet };
+        const duzeltilenYollar = sonuc.ekip?.duzeltilenYollar;
+        return { ...sonuc, baslik: temizBaslik, ozet, ...(duzeltilenYollar?.length ? { proje: sonuc.ekip.proje, duzeltilenYollar } : {}) };
       }
       case 'gorsel_kart': {
         if (!kartGoster?.({ ...args, sohbet:tur.hedef, kaynak:'gorsel_kart' })) return { hata:'Kart alanlarını, uzunluklarını ve sayıları kontrol et.' };
@@ -2060,6 +2064,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
         try {
           return await istek('/api/klasor?' + sorgu, undefined, { signal, aliceAraci: true });
         } catch (sorun) {
+          if (sorun.adaylar) return { hata: sorun.message, adaylar: sorun.adaylar };
           if (sorun.ust || sorun.izinli) return { hata: sorun.message, ust: sorun.ust, izinli: sorun.izinli };
           throw sorun;
         }
@@ -2074,6 +2079,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
           const sonuc = await istek('/api/dosya?' + sorgu, undefined, { signal, aliceAraci: true });
           return typeof sonuc?.icerik === 'string' ? { ...sonuc, icerik: gizliDesenleriTemizle(sonuc.icerik) } : sonuc;
         } catch (sorun) {
+          if (sorun.adaylar) return { hata: sorun.message, adaylar: sorun.adaylar };
           if (sorun.izinli) return { hata: sorun.message, izinli: sorun.izinli };
           throw sorun;
         }

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { izinliKokleriCoz } from '../src/server/klasor.ts';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,6 +35,7 @@ describe('Nova klasör API’si', () => {
     apiKaydet(app, {
       envanterOku: async () => [],
       allowedRoots: [kok],
+      aramaKokleri: { evKlasoru: kok, diskKokleri: [kok] },
       durumOku: () => durum.anlik(), komutBaslat,
       projeEklendi: (yol) => { projeEklendi(yol); durum.projeEkle(yol); },
       aliceOnaylari: new AliceOnayMerkezi(() => {}),
@@ -75,7 +76,7 @@ describe('Nova klasör API’si', () => {
       proje, metin: 'test', klasorOlustur: true,
     } });
     expect(yanit.statusCode).toBe(400);
-    expect(yanit.json()).toEqual({ hata: 'klasor-izinsiz', izinli: [homedir(), kok] });
+    expect(yanit.json()).toEqual({ hata: 'klasor-izinsiz', izinli: izinliKokleriCoz([kok]) });
     expect((await listele(proje)).statusCode).toBe(400);
     expect(komutBaslat).not.toHaveBeenCalled();
   });
@@ -129,7 +130,7 @@ describe('Nova klasör API’si', () => {
     expect((await listele(kok, undefined, false)).statusCode).toBe(403);
     const yanit = await listele(path.join(kok, 'olmayan', 'alt'));
     expect(yanit.statusCode).toBe(404);
-    expect(yanit.json()).toEqual({ hata: 'yok', ust: kok });
+    expect(yanit.json()).toMatchObject({ hata: expect.stringContaining('Baktığım yerler'), ust: kok });
   });
 
   it('yeniden eskiye 200 öğe ve Türkçe-duyarsız aramada 30 eşleşme verir', async () => {

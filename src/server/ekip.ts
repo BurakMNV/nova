@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { ModelAjani } from '../shared/model.ts';
 import { cleanEnv, findTools } from './runner/env.ts';
 import { yerelDosyaYaz } from './config.ts';
+import { baglantiMi, gizliDosyaMi } from './klasor.ts';
 
 /**
  * Genel ekip: bağlı her sağlayıcı (Claude, GPT, Gemini) lider ya da işçi olabilir.
@@ -130,7 +131,6 @@ export function isciBlogu(isciler: readonly Saglayici[], klasor: string, claudeH
   ].join('\n');
 }
 
-const GIZLI_DOSYA = /(^|[\\/])(\.env(\..*)?|\.npmrc|\.netrc|\.pgpass|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|\.credentials\.json|auth\.json|oauth_creds\.json|secrets?\.(json|ya?ml|toml)|.*\.(pem|key|p12|pfx|kdbx))$/i;
 const GIZLI_KLASOR = /(^|[\\/])(\.ssh|\.gnupg|\.aws|\.azure|\.kube)([\\/]|$)/i;
 
 export interface BaglamSonucu {
@@ -150,8 +150,9 @@ export function baglamDogrula(girdiler: readonly string[], varMi: (yol: string) 
       continue;
     }
     if (!path.isAbsolute(girdi)) { reddedilen.push({ girdi, neden: 'tam yol gerekli' }); continue; }
-    if (GIZLI_DOSYA.test(girdi) || GIZLI_KLASOR.test(girdi)) { reddedilen.push({ girdi, neden: 'gizli bilgi içerebilir' }); continue; }
+    if (gizliDosyaMi(girdi) || GIZLI_KLASOR.test(girdi)) { reddedilen.push({ girdi, neden: 'gizli bilgi içerebilir' }); continue; }
     if (!varMi(girdi)) { reddedilen.push({ girdi, neden: 'bulunamadı' }); continue; }
+    if (varMi === existsSync && baglantiMi(girdi)) { reddedilen.push({ girdi, neden: 'bağlantı yolu' }); continue; }
     if (!gecerli.includes(girdi)) gecerli.push(girdi);
   }
   return { gecerli, reddedilen };

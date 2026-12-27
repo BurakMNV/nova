@@ -435,7 +435,6 @@ export function startKobaltStage(root, orb, motion) {
   root.addEventListener('pointermove', (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; }, { passive: true, signal });
   orb.addEventListener('pointerenter', () => { targetHover = 1; }, { signal });
   orb.addEventListener('pointerleave', () => { targetHover = 0; }, { signal });
-  document.getElementById('komut-metin')?.addEventListener('input', () => { ink = Math.min(1, ink + 0.48); }, { signal });
   window.addEventListener('orkestra:nabiz', () => { shock = 1; ink = Math.min(1, ink + 0.72); }, { signal });
   window.addEventListener('orkestra:teslim', () => { celebrate = 1; shock = Math.max(shock, 0.75); ink = Math.min(1, ink + 0.85); }, { signal });
   function resetSchedule() {

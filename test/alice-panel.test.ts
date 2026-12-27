@@ -139,13 +139,16 @@ describe('Nova panel hedefleri', () => {
     const { aliceIlet, istek } = panelKur();
     const secim = { isId: 'panel', sessionId: 'yonetilen', proje: '/a' };
     const signal = new AbortController().signal;
-    for (const proje of ['Kuaför Randevu', 'Takvim']) {
+    for (const proje of ['Takvim']) {
       const yanit = await aliceIlet({ talimat: 'takip', proje, yeniIs: true }, secim, signal);
       expect(yanit.hata).toMatch(/^Hangi proje\? Adaylar: /);
     }
     expect(istek).not.toHaveBeenCalled();
     await aliceIlet({ talimat: 'takip', proje: 'Randevu' }, secim, signal);
     expect(istek).toHaveBeenCalledExactlyOnceWith('/api/komut', expect.objectContaining({ proje: '/b', devam: undefined }), { signal, aliceAraci: true });
+    // Listede olmayan adı sunucu bütün diskte arar.
+    await aliceIlet({ talimat: 'takip', proje: 'Kuaför Randevu', yeniIs: true }, secim, signal);
+    expect(istek).toHaveBeenLastCalledWith('/api/komut', expect.objectContaining({ proje: 'Kuaför Randevu' }), { signal, aliceAraci: true });
   });
 
   it('panelde kayıtlı olmayan mutlak yolu sunucuya iletir ve klasör oluşturma önerisini korur', async () => {

@@ -50,6 +50,8 @@ import { CLAUDE_ID, ModelKaynagi, modelCoz, modelleriDuzListele, yerelGruplar, V
 import { ESKI_GEMINI_AJANI } from '../../shared/model.ts';
 import { oturumAkisOku, oturumAkisOkuIdIle } from '../kaynaklar/oturumlar.ts';
 import { claudeModHesapla } from '../kaynaklar/limitler.ts';
+import { serbestOkumaMi } from '../klasor.ts';
+import { GENEL_KLASOR } from '../proje.ts';
 import { cleanEnv, packagedNpmDirs } from './env.ts';
 import { akisDurumuOlustur, sdkMesajCevir, type AkisDurumu, type SonYanitKaydi } from './olay.ts';
 import { AsyncQueue } from './queue.ts';
@@ -1319,6 +1321,9 @@ export class JobManager {
             return await this.planSor(info, toolUseID, toolInput, signal);
           }
           if (info.mod === 'bypassPermissions') {
+            return { behavior: 'allow', updatedInput: toolInput };
+          }
+          if (path.resolve(info.cwd) === GENEL_KLASOR && serbestOkumaMi(toolName, toolInput, info.cwd)) {
             return { behavior: 'allow', updatedInput: toolInput };
           }
           return await this.izinSor(info, toolName, toolInput, toolUseID, signal);

@@ -184,7 +184,8 @@ html.inci{
 .inci .uygulama .orta-sekmeler button{min-width:74px;height:30px;font-size:12px}
 .inci .uygulama .orta-sekmeler button[aria-selected=true]{background:#fff9}
 .inci .uygulama .orta-sekmeler button[aria-selected=true]{background:linear-gradient(#ffffff30,#ffffff24);box-shadow:inset 0 1px #ffffff1a}
-.inci .uygulama #cekirdek-panel{height:calc(100% - 9cqh);min-height:0;container-type:normal}
+.inci .uygulama #cekirdek-panel{position:absolute;inset:0 0 auto 0;height:max(220px,calc(83.6cqh - 180px));min-height:0;container-type:normal}
+.inci .uygulama[data-odak] #cekirdek-panel{height:max(240px,calc(83.6cqh - 136px))}
 .inci .uygulama #cekirdek{--diam:min(58cqh,46cqw,545px);overflow:visible;z-index:4;pointer-events:none}
 .inci .uygulama #cekirdek :is(#alice-konus,#alice-tekrar){pointer-events:auto}
 .inci .uygulama #cekirdek .pusula{display:none}
@@ -275,7 +276,7 @@ html.inci{
  .inci .uygulama #cekirdek{--diam:min(48cqh,48cqw)}
  .inci .uygulama #sayaclar{gap:20px;font-size:12px}
  .inci .uygulama #cekirdek .merkez strong,.inci .uygulama #cekirdek .merkez strong span{font-size:clamp(32px,9cqh,47px)}
- .inci .uygulama #cekirdek-panel{height:calc(100% - 4cqh)}
+ .inci .uygulama #cekirdek-panel{height:max(200px,calc(88.6cqh - 210px))}
  .inci .uygulama #cekirdek .merkez{gap:5px}
 }
 @media(max-height:550px){.inci body .uygulama{height:590px}}
@@ -311,13 +312,7 @@ html.inci{
 .inci:not([data-hareket=az]) .uygulama :is(button:not(.profil,#alice-konus),.proje-panel [role=option]){transition:scale .26s cubic-bezier(.22,1,.36,1),background-color .2s,color .2s,box-shadow .24s,border-color .24s}
 .inci:not([data-hareket=az]) .uygulama :is(.arac,#odak-dugme,#komut-gonder):hover{scale:1.07}
 .inci:not([data-hareket=az]) .uygulama button:not(.profil,#alice-konus):active{scale:.95;transition-duration:.08s}
-.inci:not([data-hareket=az]) .uygulama #komut{transition:box-shadow .48s,border-color .45s,translate .45s cubic-bezier(.2,.95,.24,1)}
-.inci .uygulama #komut:focus-within{border-color:#f3d0bc69;box-shadow:0 12px 24px #07040c73,inset 0 0 20px #f4dbb717,0 0 20px #cd97d533}
-.inci:not([data-hareket=az]) .uygulama #komut:focus-within{translate:0 -3px}
-.inci .uygulama #komut #komut-metin{outline:none;caret-color:#ffdeb1}
-.inci .uygulama #komut.writing{box-shadow:0 12px 24px #0c091460,0 0 22px #f8afcf38,inset 0 0 24px #d59ee120}
-.inci .uygulama #komut.writing:before{animation:ink 1.6s ease-in-out alternate infinite}
-@keyframes ink{from{translate:-16% 0;opacity:.7}to{translate:18% 0;opacity:1}}
+.inci .uygulama #komut #komut-metin,.inci .uygulama #komut #komut-metin:focus{outline:none;box-shadow:none;caret-color:#ffdeb1}
 .inci .uygulama #komut :is(#kutu-liste,#proje-panel,#proje-yeni-form){background:linear-gradient(130deg,#302838f5,#15131ff5);backdrop-filter:blur(30px);border:1px solid #fff3;transform-origin:bottom left;border-radius:18px;box-shadow:0 12px 24px #08051285}
 .inci .uygulama #cekirdek[data-ses=konusuyor] #alice-konus::after{opacity:calc(.2 + .6 * var(--level,var(--ses,.4)))}
 .inci .uygulama #cekirdek[data-ses=konusuyor] #merkez-alt{font:500 14px var(--font);letter-spacing:.08em;color:#fff1e1;text-transform:capitalize}
@@ -414,8 +409,7 @@ html.inci{
   padding:12px 15px;
   box-shadow:none;
 }
-.inci .uygulama #komut::before,
-.inci .uygulama #komut.writing::before{
+.inci .uygulama #komut::before{
   display:none;
   content:none;
   animation:none;
@@ -489,36 +483,6 @@ html.inci{
 }
 .inci .uygulama #komut:hover > .komut-kenar{
   opacity:.95;
-}
-.inci .uygulama #komut:focus-within{border-color:transparent;box-shadow:none}
-.inci .uygulama #komut:focus-within > .komut-kenar{
-  opacity:1;
-}
-.inci:not([data-hareket=az]) .uygulama #komut:focus-within > .komut-kenar::before{
-  animation-duration:4.4s;
-}
-.inci .uygulama #komut:focus-within::after{
-  box-shadow:
-    inset 0 1px 0 rgba(255,252,246,.38),
-    inset 0 -2px 20px rgba(246,166,216,.26),
-    inset 0 0 24px rgba(255,214,168,.14),
-    0 12px 24px rgba(6,3,14,.56),
-    0 0 22px rgba(232,158,218,.34);
-}
-.inci .uygulama #komut.writing{box-shadow:none}
-.inci .uygulama #komut.writing > .komut-kenar{
-  opacity:1;
-}
-.inci:not([data-hareket=az]) .uygulama #komut.writing > .komut-kenar::before{
-  animation-duration:2.6s;
-}
-.inci .uygulama #komut.writing::after{
-  box-shadow:
-    inset 0 1px 0 rgba(255,252,248,.44),
-    inset 0 -3px 22px rgba(248,172,220,.32),
-    inset 0 0 24px rgba(214,166,255,.22),
-    0 12px 24px rgba(10,6,20,.54),
-    0 0 24px rgba(248,168,216,.38);
 }
 
 /* Apple-style frosted-glass popover menus for settings selects & dropdowns */
@@ -743,7 +707,6 @@ html.inci{
 .inci:not([data-hareket=az]) .uygulama #cekirdek #alice-konus{animation:orb-giris .85s cubic-bezier(.22,1,.36,1) .06s backwards,sedef 6.4s ease-in-out infinite}
 .inci:not([data-hareket=az]) .uygulama #cekirdek .merkez{animation:sahne-giris .75s cubic-bezier(.22,1,.36,1) .14s both}
 .inci:not([data-hareket=az]) .uygulama #sayaclar{animation:sahne-giris .72s cubic-bezier(.22,1,.36,1) .22s both}
-.inci:not([data-hareket=az]) .uygulama #komut:focus-within{translate:none}
 .inci:not([data-hareket=az]) .uygulama #komut{animation:sahne-giris .78s cubic-bezier(.22,1,.36,1) .28s backwards}
 .inci:not([data-hareket=az]) .uygulama #cekirdek .merkez strong span:after{animation:nokta-parla 3.4s ease-in-out infinite}
 .inci:not([data-hareket=az]) .uygulama #cekirdek #alice-konus:before{
@@ -1268,6 +1231,7 @@ html:not([data-hareket=az]) #deneme[open]{animation:merkez-gir .32s cubic-bezier
 .proje-panel{display:flex;flex-direction:column;overflow:hidden}
 .proje-panel[hidden]{display:none}
 .proje-liste{min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-top:30px}
+.proje-bolum-genel:not(:last-child){padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid var(--line)}
 .proje-ara-kutu{flex:none;padding:2px 2px 8px}
 .proje-ara-kutu[hidden]{display:none}
 .uygulama #komut #proje-ara{width:100%;box-sizing:border-box;height:34px;padding:0 12px;border-radius:10px;font:400 13px var(--font);color:inherit;border:1px solid rgba(255,238,224,.18);background:rgba(255,246,238,.06)}

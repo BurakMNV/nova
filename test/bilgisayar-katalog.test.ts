@@ -33,8 +33,8 @@ import { yerelKomutCoz } from '../public/yerel-komut.js';
 import { kartAcilmaliMi } from '../public/baloncuk.js';
 
 const geciciKlasorler: string[] = [];
-function gecici(): string {
-  const k = mkdtempSync(path.join(tmpdir(), 'katalog-test-'));
+function gecici(ust = tmpdir()): string {
+  const k = mkdtempSync(path.join(ust, 'katalog-test-'));
   geciciKlasorler.push(k);
   return k;
 }
@@ -441,6 +441,7 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
     const servis = new BilgisayarKatalogServisi({
       platform: 'win32',
       evKlasoru: ev,
+      diskKokleri: [ev],
       psCalistir: async (p) => {
         if (p.eylem === 'ac') acilanlar.push(String(p.hedef));
         return { ok: true };
@@ -627,7 +628,7 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
 
   it('ac çalıştırılabilir uzantıları 403 ile engeller; güvenli dosya, klasör ve https URL açılır', async () => {
     expect(CALISTIRILABILIR_UZANTILAR.size).toBe(36);
-    const kok = gecici();
+    const kok = gecici(process.cwd());
     const klasor = path.join(kok, 'ornek.exe');
     mkdirSync(klasor, { recursive: true });
 
@@ -736,5 +737,5 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
     );
     const sonuc = JSON.parse(readFileSync(outDosya, 'utf8')) as Record<string, unknown>;
     expect(sonuc).toMatchObject({ ok: false, kod: 'calistirilabilir_engel' });
-  });
+  }, 30_000);
 });

@@ -139,9 +139,7 @@ html.inci.kobalt {
 .inci.kobalt .uygulama .orta-sekmeler::before,
 .inci.kobalt .uygulama .orta-sekmeler button[aria-selected=true]::before,
 .inci.kobalt .uygulama #sayaclar::before,
-.inci.kobalt .nova-ornek-cip::before,
 .inci.kobalt .uygulama #komut::before,
-.inci.kobalt .uygulama #komut.writing::before,
 .inci.kobalt #komut :is(.ust-dugme, #proje, .mikrofon, [data-ayar])::before,
 .inci.kobalt #komut #proje-yeni::after,
 .inci.kobalt #balonlar .balon-menu::before,
@@ -515,8 +513,7 @@ html[data-hareket=az].kobalt .uygulama #cekirdek .alice-kure::after {
   transition: var(--cam-gecis);
 }
 
-.inci.kobalt .uygulama #komut:hover::before,
-.inci.kobalt .uygulama #komut:focus-within::before {
+.inci.kobalt .uygulama #komut:hover::before {
   --cam-kenar: var(--cam-kenar-mavi-etkin);
 }
 
@@ -549,15 +546,6 @@ html[data-hareket=az].kobalt .uygulama #cekirdek .alice-kure::after {
 .inci.kobalt .uygulama #komut:focus-within {
   border-color: transparent;
   box-shadow: none;
-}
-
-.inci.kobalt .uygulama #komut:focus-within::after,
-.inci.kobalt .uygulama #komut.writing::after {
-  background:
-    var(--cam-zemin-ust-parlama),
-    radial-gradient(300px circle at var(--mx, 50%) var(--my, 12%), rgba(154, 212, 255, 0.18), transparent 72%),
-    var(--cam-zemin-etkin);
-  box-shadow: var(--cam-ic-parlama-etkin), var(--cam-hale-etkin);
 }
 
 .inci.kobalt .uygulama #komut #komut-metin {
@@ -864,6 +852,9 @@ html[data-hareket=az].kobalt .uygulama #cekirdek .alice-kure::after {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+.inci.kobalt .uygulama #komut #proje-panel .proje-bolum-genel:not(:last-child) {
+  border-bottom-color: rgba(168, 216, 255, 0.10);
+}
 
 .inci.kobalt .uygulama #komut #proje-panel :is(.proje-bolum-adet, .proje-satir-zaman) {
   font-size: var(--yazi-xs);
@@ -959,8 +950,7 @@ html[data-hareket=az].kobalt .uygulama #cekirdek .alice-kure::after {
 .inci.kobalt body button.yer-tut:focus-visible,
 .inci.kobalt .sol-ayrinti button:focus-visible,
 .inci.kobalt #sohbet .sohbet-kapat:focus-visible,
-.inci.kobalt #sol .sol-bolum-dugme:focus-visible,
-.inci.kobalt .nova-ornek-cip:focus-visible {
+.inci.kobalt #sol .sol-bolum-dugme:focus-visible {
   outline: 2px solid #8ad2ff;
   outline-offset: 2px;
 }
@@ -2083,11 +2073,6 @@ html.kobalt[data-sekme-paneli] #cekirdek .alice-kure::after {
     height: 44px;
     padding-inline: 12px;
   }
-  .inci.kobalt .nova-ornek-cip {
-    min-height: 44px;
-    height: 44px;
-    padding-inline: 16px;
-  }
 }
 
 /* Tanıtım: kademeli açılış koreografisi (küre -> halkalar -> ad -> komut kutusu, 900 ms, transform+opacity) */
@@ -2113,59 +2098,8 @@ html.kobalt[data-sekme-paneli] #cekirdek .alice-kure::after {
   animation: nova-katman-gir 420ms cubic-bezier(.22, 1, .36, 1) 300ms backwards;
 }
 
-.inci.kobalt:not([data-hareket=az]) .uygulama :is(#sayaclar, #nova-ornek-cipler, #komut) {
+.inci.kobalt:not([data-hareket=az]) .uygulama :is(#sayaclar, #komut) {
   animation: nova-katman-gir 440ms cubic-bezier(.22, 1, .36, 1) 460ms backwards;
-}
-
-/* Boş durumda 3 örnek görev çipi */
-.nova-ornek-cipler {
-  order: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 0 auto 10px;
-  z-index: 5;
-}
-
-.nova-ornek-cipler[hidden] {
-  display: none;
-}
-
-.nova-ornek-cip {
-  position: relative;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: var(--cam-zemin-ust-parlama), var(--cam-zemin-hap);
-  backdrop-filter: var(--cam-blur);
-  -webkit-backdrop-filter: var(--cam-blur);
-  color: #edf5ff;
-  font-family: var(--yazi);
-  font-size: var(--yazi-xs);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  box-shadow: var(--cam-ic-parlama), var(--cam-hale-hap);
-  transition: var(--cam-gecis);
-}
-
-.nova-ornek-cip:hover,
-.nova-ornek-cip:focus-visible {
-  --cam-kenar: var(--cam-kenar-mavi-etkin);
-  border-color: transparent;
-  background: var(--cam-zemin-ust-parlama), var(--cam-zemin-hap-etkin);
-  color: #ffffff;
-  box-shadow: var(--cam-ic-parlama-etkin), var(--cam-hale-etkin);
-  transform: translateY(-1px);
-}
-
-.kobalt .uygulama:has(#orkestra-sekme-panel:not([hidden])) #nova-ornek-cipler,
-.kobalt .uygulama:has(#sohbet:not([hidden])) #nova-ornek-cipler,
-.kobalt .uygulama[data-odak] #nova-ornek-cipler {
-  display: none;
 }
 
 /* OpenUltron pilot güvenliği: UI otomasyonu çalışırken ince mavi ekran çerçevesi ve durum etiketi */

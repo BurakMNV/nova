@@ -4,7 +4,8 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, realpath, lstat } from 'node:fs/promises';
+import { setImmediate as mola } from 'node:timers/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { Type, type FunctionDeclaration } from '@google/genai';
@@ -12,7 +13,7 @@ import { z } from 'zod';
 import { ROOT, VERI_KOKU } from './config.ts';
 // @ts-expect-error Tarayıcı modülündeki saf maskeleme yardımcıları.
 import { bulutMetniMaskele, gizliDesenleriTemizle, hassasVeriTemizle } from '../../public/alice.js';
-import { aliceDosyaYoluCoz, aliceKlasorYoluCoz } from './klasor.ts';
+import { ALICE_KLASOR_KOKLERI, aliceDosyaYoluCoz, aliceKlasorYoluCoz, baglantiMi, gizliDosyaMi, gizliKlasor, sistemYolu } from './klasor.ts';
 import {
   BilgisayarUi,
   BilgisayarUiHatasi,
@@ -26,8 +27,8 @@ import { sade } from './yonlendirici.ts';
 
 export const KATALOG_ZAMAN_ASIMI_MS = 8_000;
 export const KATALOG_UYGULAMA_AC_ZAMAN_ASIMI_MS = 12_000;
-export const DOSYA_ARA_ZAMAN_ASIMI_MS = 4_000;
-export const DOSYA_ARA_AZAMI_DERINLIK = 6;
+export const DOSYA_ARA_ZAMAN_ASIMI_MS = 8_000;
+export const DOSYA_ARA_AZAMI_DERINLIK = Infinity;
 export const DOSYA_ARA_AZAMI_SONUC = 20;
 export const ARAC_GUNLUGU_AZAMI_BAYT = 5 * 1024 * 1024;
 
@@ -392,6 +393,7 @@ export interface KatalogOnaySonucu {
 }
 
 export interface BulunanDosya {
+  tur: 'klasor' | 'dosya';
   ad: string;
   yol: string;
   klasor: string;
@@ -415,6 +417,7 @@ export interface KatalogCalistirBaglam {
   ui: BilgisayarUi;
   evKlasoru: string;
   projeKokleri: readonly string[];
+  diskKokleri?: readonly string[];
   projelerOku: () => readonly { ad: string; yol: string }[];
   uygulamaEslemeOku: () => Record<string, string>;
   gunlukYaz?: (satir: string) => void;
@@ -480,165 +483,166 @@ const DOLGU_KELIMELER = new Set([
   'masaustundeki', 'masaustunde', 'indirilenlerdeki', 'indirilenlerde',
   'belgelerdeki', 'belgelerde', 'videolardaki', 'videolarda', 'resimlerdeki', 'resimlerde',
   'olan', 'bir', 've', 'ile', 'icin',
+  'klasor', 'klasoru', 'klasorunu', 'klasorune', 'klasorunde', 'klasorundeki', 'dizin', 'dizini', 'git',
 ]);
 
-function kokSorgudanCikar(ham: string): StandartKok | undefined {
-  const n = normMetin(ham);
-  if (/\bmasaustu\w*/.test(n)) return 'masaustu';
-  if (/\bindirilen\w*/.test(n)) return 'indirilenler';
-  if (/\bbelgeler\w*/.test(n)) return 'belgeler';
-  if (/\bvideolar\w*/.test(n)) return 'videolar';
-  if (/\bresimler\w*/.test(n)) return 'resimler';
-  if (/\bmuzik\w*/.test(n)) return 'muzik';
-  return undefined;
-}
-
-export function dosyaSorgusuAyristir(sorguHam?: string, turHam?: DosyaTuru, kokHam?: string): {
-  kelimeler: string[];
-  tur?: DosyaTuru;
-  kok?: StandartKok;
-} {
-  let tur: DosyaTuru | undefined = turHam;
-  let kok: StandartKok | undefined = kokHam ? standartKlasorYolu(kokHam)?.anahtar : undefined;
-  const ham = typeof sorguHam === 'string' ? sorguHam : '';
-  if (!kok && ham) kok = kokSorgudanCikar(ham);
+export function dosyaSorgusuAyristir(sorguHam = '', tur?: DosyaTuru, kokHam?: string) {
+  let kok = kokHam ? standartKlasorYolu(kokHam)?.anahtar : undefined;
+  let metin = normMetin(sorguHam);
+  // "Videolar" bir adın parçası da olabilir. Yalnız açık yer bildirimini ayır.
+  const yer = metin.match(/^(\w+) (?:klasor|dizin)(?:unde|inde)(?:ki)?\b/) ??
+    metin.match(/^(masaustu|indirilenler|belgeler|videolar|resimler|muzik)(?:nde|nda|da|de|te)(?:ki)?\b/) ??
+    metin.match(/^(\w+)(?: klasoru)?$/);
+  if (yer && KOK_ESANLAM[yer[1]!]) {
+    kok ??= KOK_ESANLAM[yer[1]!];
+    metin = metin.slice(yer[0].length);
+  }
   const kelimeler: string[] = [];
-  for (const parca of normMetin(ham).split(' ')) {
-    if (!parca || parca.length < 2) continue;
+  for (const parca of metin.split(' ')) {
+    if (!parca || DOLGU_KELIMELER.has(parca)) continue;
     const turAday = TUR_KELIME_HARITASI[parca];
-    if (turAday) {
-      if (!tur) tur = turAday;
-      continue;
-    }
-    if (DOLGU_KELIMELER.has(parca)) continue;
-    kelimeler.push(parca);
+    if (turAday) tur ??= turAday;
+    else kelimeler.push(parca);
   }
   return { kelimeler, tur, kok };
 }
 
-export async function yerelDosyaAra(secenek: {
+function adAnahtari(ad: string): string {
+  return normMetin(ad).replace(/\bve\b/g, '').replace(/([a-z]{3,})(?:lar|ler)\b/g, '$1').replaceAll(' ', '');
+}
+
+export interface AramaKokleri {
+  evKlasoru: string;
+  projeKokleri: readonly string[];
+  projeler?: readonly { ad: string; yol: string }[];
+  diskKokleri?: readonly string[];
+}
+
+export async function yerelDosyaAra(secenek: AramaKokleri & {
   sorgu?: string;
   tur?: DosyaTuru;
   siralama?: 'en_yeni' | 'en_eski' | 'ad';
   kok?: string;
-  evKlasoru: string;
-  projeKokleri: readonly string[];
   zamanAsimiMs?: number;
   azamiDerinlik?: number;
   azamiSonuc?: number;
+  // Yanlış yolu düzeltirken uzantı, sayı ve "son" gibi gerçek ad parçalarını koru.
+  yolTuru?: 'klasor' | 'dosya' | 'ikisi';
 }): Promise<{ bulunanlar: BulunanDosya[]; arananYerler: string[]; zamanAsimi: boolean }> {
   const { kelimeler, tur, kok } = dosyaSorgusuAyristir(secenek.sorgu, secenek.tur, secenek.kok);
-  const siralama = secenek.siralama ?? 'en_yeni';
-  const bitisMs = Date.now() + (secenek.zamanAsimiMs ?? DOSYA_ARA_ZAMAN_ASIMI_MS);
-  const azamiDerinlik = secenek.azamiDerinlik ?? DOSYA_ARA_AZAMI_DERINLIK;
-  const azamiSonuc = secenek.azamiSonuc ?? DOSYA_ARA_AZAMI_SONUC;
-
-  const hamKokler: Array<{ yol: string; etiket: string }> = [];
-  if (kok) {
-    const ozel = standartKlasorYolu(kok, secenek.evKlasoru);
-    if (ozel) hamKokler.push({ yol: ozel.yol, etiket: ozel.etiket });
-  } else {
-    for (const k of ['masaustu', 'indirilenler', 'belgeler', 'videolar', 'resimler'] as const) {
-      const s = standartKlasorYolu(k, secenek.evKlasoru)!;
-      hamKokler.push({ yol: s.yol, etiket: s.etiket });
-    }
-    for (const pk of secenek.projeKokleri) {
-      if (pk && pk.trim()) hamKokler.push({ yol: path.resolve(pk), etiket: path.basename(pk) || pk });
-    }
-  }
-
-  const gorulenKok = new Set<string>();
-  const kokler: Array<{ yol: string; etiket: string }> = [];
-  for (const k of hamKokler) {
-    const anahtar = k.yol.toLowerCase();
-    if (gorulenKok.has(anahtar)) continue;
-    if (!existsSync(k.yol)) continue;
-    gorulenKok.add(anahtar);
-    kokler.push(k);
-  }
-
-  const arananYerler = kokler.map((k) => k.etiket);
-  const uzantilar = tur ? DOSYA_TUR_UZANTILARI[tur] : undefined;
+  const aranan = adAnahtari(secenek.sorgu ?? '');
+  const parcalar = kelimeler.map(adAnahtari).filter(Boolean);
+  const uzantilar = !secenek.yolTuru && tur ? DOSYA_TUR_UZANTILARI[tur] : undefined;
+  const sadeceKlasor = secenek.yolTuru === 'klasor' || (!secenek.yolTuru && /\bklasor\w*\b/.test(normMetin(secenek.sorgu ?? '')) && !kok);
+  const sure = Math.max(0, Math.min(secenek.zamanAsimiMs ?? Infinity, DOSYA_ARA_ZAMAN_ASIMI_MS));
+  const bitis = Date.now() + sure;
+  const azami = secenek.azamiSonuc ?? DOSYA_ARA_AZAMI_SONUC;
   const bulunanlar: BulunanDosya[] = [];
-  let zamanAsimi = false;
+  const arananYerler: string[] = [];
+  const derinlikSiniri = secenek.azamiDerinlik ?? DOSYA_ARA_AZAMI_DERINLIK;
+  const eslesen = new Set<string>();
+  let dur = false;
 
-  async function tara(dizin: string, derinlik: number): Promise<void> {
-    if (Date.now() >= bitisMs) {
-      zamanAsimi = true;
-      return;
+  function uygun(ad: string, klasor: boolean): boolean {
+    if (klasor ? secenek.yolTuru === 'dosya' || !!uzantilar : sadeceKlasor) return false;
+    if (uzantilar && !uzantilar.has(path.extname(ad).toLowerCase())) return false;
+    const anahtar = adAnahtari(ad);
+    if (secenek.yolTuru) {
+      if (!klasor && path.extname(ad).toLowerCase() !== path.extname(secenek.sorgu ?? '').toLowerCase()) return false;
+      if (aranan && anahtar === aranan) return true;
+      // Eksik klasör adında tek kısa parçayla başka projeye yönlendirme.
+      if (!klasor || parcalar.length < 2 || tur || kok) return false;
     }
-    if (derinlik > azamiDerinlik) return;
-    let girdiler;
-    try {
-      girdiler = await readdir(dizin, { withFileTypes: true });
-    } catch {
-      return;
+    if (!parcalar.length) return !klasor && (!!uzantilar || !!kok);
+    return parcalar.every(k => anahtar.includes(k));
+  }
+
+  async function ekle(yol: string, klasor: boolean) {
+    const key = yol.toLowerCase();
+    if (eslesen.has(key) || gizliDosyaMi(yol)) return;
+    eslesen.add(key);
+    const bilgi = await lstat(yol).catch(() => undefined);
+    if (dur || !bilgi || (klasor ? !bilgi.isDirectory() : !bilgi.isFile())) return;
+    const ust = path.dirname(yol);
+    bulunanlar.push({
+      ad: path.basename(yol), yol, tur: klasor ? 'klasor' : 'dosya',
+      klasor: klasor ? yol : ust, klasorAdi: path.basename(ust) || ust,
+      boyut: bilgi.size, degisti: bilgi.mtime.toISOString(), mtimeMs: bilgi.mtimeMs,
+    });
+  }
+
+  // Bir seviyeyi küçük gruplar halinde oku. Aynı seviyedeki adayları birlikte döndür.
+  async function tara(kokler: { yol: string; etiket: string }[], son: number) {
+    // Önceki aşama süreye takıldıysa alt ağacı disk taramasında yeniden ziyaret edebil.
+    const gorulen = new Set<string>();
+    let seviye: string[] = [];
+    for (const { yol, etiket } of kokler) {
+      if (dur || Date.now() >= son) return;
+      if (!yol || gorulen.has(yol.toLowerCase())) continue;
+      gorulen.add(yol.toLowerCase());
+      if (!arananYerler.includes(etiket)) arananYerler.push(etiket);
+      const gercek = await realpath(yol).catch(() => undefined);
+      if (!gercek || gercek.toLowerCase() !== path.resolve(yol).toLowerCase()) continue;
+      if (uygun(path.basename(yol), true) || uygun(etiket, true)) await ekle(yol, true);
+      seviye.push(yol);
     }
-    const altDizinler: string[] = [];
-    for (const girdi of girdiler) {
-      if (Date.now() >= bitisMs) {
-        zamanAsimi = true;
-        return;
+    for (let derinlik = 0; seviye.length && !bulunanlar.length && derinlik <= derinlikSiniri; derinlik++) {
+      const alt: string[] = [];
+      for (let i = 0; i < seviye.length; i += 12) {
+        if (dur || Date.now() >= son || bulunanlar.length >= azami) return;
+        await Promise.all(seviye.slice(i, i + 12).map(async dizin => {
+          const girdiler = await readdir(dizin, { withFileTypes: true }).catch(() => []);
+          let sayi = 0;
+          for (const g of girdiler) {
+            if (++sayi % 128 === 0) await mola();
+            if (dur || Date.now() >= son) return;
+            const ad = g.name;
+            if (g.isSymbolicLink() || ad.startsWith('.') || sistemYolu(ad)) continue;
+            const klasor = g.isDirectory();
+            if (klasor ? ATLANAN_KLASORLER.has(ad.toLowerCase()) : !g.isFile()) continue;
+            const yol = path.join(dizin, ad);
+            if (klasor && !gorulen.has(yol.toLowerCase())) {
+              gorulen.add(yol.toLowerCase());
+              alt.push(yol);
+            }
+            if (uygun(ad, klasor)) await ekle(yol, klasor);
+          }
+        }));
       }
-      const ad = girdi.name;
-      const kucuk = ad.toLowerCase();
-      if (girdi.isSymbolicLink()) continue;
-      const tamYol = path.join(dizin, ad);
-      if (girdi.isDirectory()) {
-        if (ATLANAN_KLASORLER.has(kucuk) || (kucuk.startsWith('.') && kucuk !== '.claude')) continue;
-        if (derinlik < azamiDerinlik) altDizinler.push(tamYol);
-        continue;
-      }
-      if (!girdi.isFile()) continue;
-      if (uzantilar) {
-        const uz = path.extname(ad).toLowerCase();
-        if (!uzantilar.has(uz)) continue;
-      }
-      if (kelimeler.length > 0) {
-        const normAd = normMetin(ad);
-        const normYol = normMetin(tamYol);
-        const hepsiVar = kelimeler.every((k) => normAd.includes(k) || normYol.includes(k));
-        if (!hepsiVar) continue;
-      }
-      const bilgi = await stat(tamYol).catch(() => undefined);
-      if (!bilgi) continue;
-      const klasor = path.dirname(tamYol);
-      bulunanlar.push({
-        ad,
-        yol: tamYol,
-        klasor,
-        klasorAdi: path.basename(klasor) || klasor,
-        boyut: bilgi.size,
-        degisti: bilgi.mtime.toISOString(),
-        mtimeMs: bilgi.mtimeMs,
-      });
-    }
-    for (const alt of altDizinler) {
-      if (Date.now() >= bitisMs) {
-        zamanAsimi = true;
-        return;
-      }
-      await tara(alt, derinlik + 1);
+      seviye = alt;
     }
   }
 
-  for (const k of kokler) {
-    if (Date.now() >= bitisMs) {
-      zamanAsimi = true;
-      break;
+  async function ara() {
+    const standart = KOK_ADLARI.map(k => standartKlasorYolu(k, secenek.evKlasoru)!);
+    if (kok && !secenek.yolTuru) {
+      await tara(standart.filter(k => k.anahtar === kok), Math.min(bitis, Date.now() + 400));
+      if (bulunanlar.length) return;
     }
-    await tara(k.yol, 0);
+    const projeler = [...(secenek.projeler ?? []), ...secenek.projeKokleri.map(yol => ({ yol, ad: path.basename(yol) }))]
+      .filter(p => path.isAbsolute(p.yol) && !gizliKlasor(p.yol) &&
+        (process.platform !== 'win32' || ALICE_KLASOR_KOKLERI.includes(path.parse(p.yol).root.toUpperCase())))
+      .map(p => ({ yol: path.resolve(p.yol), etiket: p.ad || p.yol }));
+    await tara([...projeler, ...standart], Math.min(bitis, Date.now() + 600));
+    if (!bulunanlar.length) {
+      const diskler = secenek.diskKokleri ?? ALICE_KLASOR_KOKLERI;
+      await tara(diskler.map(yol => ({ yol, etiket: yol })), bitis);
+    }
   }
 
-  if (siralama === 'en_eski') {
-    bulunanlar.sort((a, b) => a.mtimeMs - b.mtimeMs || a.ad.localeCompare(b.ad, 'tr-TR'));
-  } else if (siralama === 'ad') {
-    bulunanlar.sort((a, b) => a.ad.localeCompare(b.ad, 'tr-TR'));
-  } else {
-    bulunanlar.sort((a, b) => b.mtimeMs - a.mtimeMs || a.ad.localeCompare(b.ad, 'tr-TR'));
+  // Yavaş bir dosya sistemi çağrısı da yanıt süresini aşmasın.
+  let saat: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([ara(), new Promise<void>(coz => { saat = setTimeout(coz, sure); })]);
+  } finally {
+    dur = true;
+    clearTimeout(saat);
   }
-
-  return { bulunanlar: bulunanlar.slice(0, azamiSonuc), arananYerler, zamanAsimi };
+  bulunanlar.sort((a, b) => {
+    const fark = secenek.siralama === 'ad' ? 0 : secenek.siralama === 'en_eski' ? a.mtimeMs - b.mtimeMs : b.mtimeMs - a.mtimeMs;
+    return fark || a.ad.localeCompare(b.ad, 'tr-TR');
+  });
+  return { bulunanlar: bulunanlar.slice(0, azami), arananYerler, zamanAsimi: Date.now() >= bitis };
 }
 
 function hedefCozAc(hedefHam: string, baglam: KatalogCalistirBaglam): { hedef: string; etiket: string; dosyaMi: boolean } | undefined {
@@ -656,25 +660,26 @@ function hedefCozAc(hedefHam: string, baglam: KatalogCalistirBaglam): { hedef: s
   // 3. Kayıtlı proje adı
   const normHedef = normMetin(temiz);
   const eslesenProjeler = baglam.projelerOku().filter((p) => normMetin(p.ad) === normHedef);
-  if (eslesenProjeler.length === 1 && existsSync(eslesenProjeler[0]!.yol)) {
+  if (eslesenProjeler.length === 1 && !baglantiMi(eslesenProjeler[0]!.yol) && !gizliKlasor(eslesenProjeler[0]!.yol)) {
     const projeYol = eslesenProjeler[0]!.yol;
     return { hedef: projeYol, etiket: eslesenProjeler[0]!.ad, dosyaMi: statSync(projeYol).isFile() };
   }
 
   // 4. İzinli köklerdeki dosya/klasör yolu
+  if (gizliKlasor(path.dirname(temiz)) || sistemYolu(temiz)) return undefined;
   const dosya = aliceDosyaYoluCoz(temiz);
   if (dosya?.var) return { hedef: dosya.gercekYol, etiket: path.basename(dosya.gercekYol) || dosya.yol, dosyaMi: dosya.dosya };
   const klasor = aliceKlasorYoluCoz(temiz, true);
   if (klasor?.var) return { hedef: klasor.gercekYol, etiket: path.basename(klasor.gercekYol) || klasor.yol, dosyaMi: false };
 
   // 5. projeKokleri içindeki doğrudan yollar (test veya özel proje kökü)
-  if (path.isAbsolute(temiz) && existsSync(temiz)) {
+  if (process.platform !== 'win32' && path.isAbsolute(temiz) && existsSync(temiz)) {
     const cozulmus = path.resolve(temiz);
     const kokIcinde = baglam.projeKokleri.some((kok) => {
       const r = path.relative(path.resolve(kok), cozulmus);
       return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
     });
-    if (kokIcinde) return { hedef: cozulmus, etiket: path.basename(cozulmus) || cozulmus, dosyaMi: statSync(cozulmus).isFile() };
+    if (kokIcinde && !baglantiMi(cozulmus)) return { hedef: cozulmus, etiket: path.basename(cozulmus) || cozulmus, dosyaMi: statSync(cozulmus).isFile() };
   }
 
   return undefined;
@@ -795,6 +800,9 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
       const cozulmus = hedefCozAc(girdi.hedef, baglam);
       if (!cozulmus) {
         throw new BilgisayarKatalogHatasi(400, 'Bu yol, klasör veya URL izinli değil ya da bulunamadı.', 'hedef_izinsiz');
+      }
+      if (cozulmus.dosyaMi && (gizliDosyaMi(girdi.hedef) || gizliDosyaMi(cozulmus.hedef))) {
+        throw new BilgisayarKatalogHatasi(403, 'Gizli dosya açılamaz.', 'gizli_dosya');
       }
       if (cozulmus.dosyaMi && (calistirilabilirUzantiMi(cozulmus.hedef) || calistirilabilirUzantiMi(girdi.hedef))) {
         throw new BilgisayarKatalogHatasi(403, CALISTIRILABILIR_ENGEL_MESAJI, 'calistirilabilir_engel');
@@ -1126,7 +1134,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
   },
   {
     ad: 'dosya_bul_ac',
-    aciklama: 'Dosyayı yerel köklerde ara ve en yenisini varsayılan uygulamayla aç.',
+    aciklama: 'Dosya veya klasörü ara ve en yenisini aç.',
     risk: 'yok',
     zamanAsimiMs: KATALOG_ZAMAN_ASIMI_MS,
     sema: z.object({
@@ -1143,9 +1151,11 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
         kok: girdi.kok,
         evKlasoru: baglam.evKlasoru,
         projeKokleri: baglam.projeKokleri,
+        projeler: baglam.projelerOku(),
+        diskKokleri: baglam.diskKokleri,
       });
       if (arama.bulunanlar.length === 0) {
-        const yerler = arama.arananYerler.join(', ') || 'izinli klasörler';
+        const yerler = arama.arananYerler.join(', ') || 'yerel diskler';
         return {
           ok: false,
           kod: 'dosya_bulunamadi',
@@ -1169,7 +1179,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
       const acSonuc = await baglam.psCalistir({ eylem: 'ac', hedef: secilen.yol }, KATALOG_ZAMAN_ASIMI_MS);
       if (acSonuc.ok !== true) throw new BilgisayarKatalogHatasi(500, String(acSonuc.hata ?? 'Dosya açılamadı.'), 'ac_hatasi');
       const digerleri = arama.bulunanlar.filter((d) => d.yol !== secilen.yol).slice(0, 4);
-      const ek = digerleri.length > 0 ? ` ${arama.bulunanlar.length - 1} benzer dosya daha var.` : '';
+      const ek = digerleri.length > 0 ? ` ${arama.bulunanlar.length - 1} benzer sonuç daha var.` : '';
       return {
         ok: true,
         acilan: secilen,
@@ -1182,7 +1192,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
   },
   {
     ad: 'dosya_bul',
-    aciklama: 'Dosyayı yerel köklerde ara ve yollarıyla listele (açmadan).',
+    aciklama: 'Yerel disklerde dosya veya klasör ara, tam yolları listele.',
     risk: 'yok',
     zamanAsimiMs: KATALOG_ZAMAN_ASIMI_MS,
     sema: z.object({
@@ -1199,9 +1209,11 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
         kok: girdi.kok,
         evKlasoru: baglam.evKlasoru,
         projeKokleri: baglam.projeKokleri,
+        projeler: baglam.projelerOku(),
+        diskKokleri: baglam.diskKokleri,
       });
       if (arama.bulunanlar.length === 0) {
-        const yerler = arama.arananYerler.join(', ') || 'izinli klasörler';
+        const yerler = arama.arananYerler.join(', ') || 'yerel diskler';
         return {
           ok: false,
           kod: 'dosya_bulunamadi',
@@ -1217,7 +1229,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
         arananYerler: arama.arananYerler,
         mesaj: arama.bulunanlar.length === 1
           ? `${ilk.ad} buldum (${ilk.klasorAdi}).`
-          : `${arama.bulunanlar.length} dosya buldum, en yenisi ${ilk.ad} (${ilk.klasorAdi}).`,
+          : `${arama.bulunanlar.length} sonuç buldum, ilki ${ilk.ad} (${ilk.klasorAdi}).`,
       };
     },
   },
@@ -1422,6 +1434,7 @@ export interface BilgisayarKatalogSecenek {
   ui?: BilgisayarUi;
   evKlasoru?: string;
   projeKokleri?: readonly string[];
+  diskKokleri?: readonly string[];
   projelerOku?: () => readonly { ad: string; yol: string }[];
   uygulamaDosyasi?: string;
   gunlukYaz?: (satir: string) => void;
@@ -1436,6 +1449,7 @@ export class BilgisayarKatalogServisi {
   private readonly ui: BilgisayarUi;
   private readonly evKlasoru: string;
   private readonly projeKokleri: readonly string[];
+  private readonly diskKokleri?: readonly string[];
   private readonly projelerOku: () => readonly { ad: string; yol: string }[];
   private readonly uygulamaDosyasi?: string;
   private readonly gunlukYaz?: (satir: string) => void;
@@ -1458,6 +1472,7 @@ export class BilgisayarKatalogServisi {
     });
     this.evKlasoru = secenek.evKlasoru ?? homedir();
     this.projeKokleri = secenek.projeKokleri ?? [];
+    this.diskKokleri = secenek.diskKokleri;
     this.projelerOku = secenek.projelerOku ?? (() => []);
     this.uygulamaDosyasi = secenek.uygulamaDosyasi;
     this.gunlukYaz = secenek.gunlukYaz;
@@ -1562,6 +1577,7 @@ export class BilgisayarKatalogServisi {
       ui: this.ui,
       evKlasoru: this.evKlasoru,
       projeKokleri: this.projeKokleri,
+      diskKokleri: this.diskKokleri,
       projelerOku: this.projelerOku,
       uygulamaEslemeOku: () => this.uygulamaEslemeOku(),
       gunlukYaz: this.gunlukYaz,

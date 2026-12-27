@@ -74,6 +74,7 @@ function uygulamaKur(secenek?: {
   guvenlikKancasiEkle(app, guard);
   apiKaydet(app, {
     envanterOku: async () => secenek?.envanter ?? [],
+    aramaKokleri: { evKlasoru: path.join(os.tmpdir(), 'orkestra-bos-ev'), diskKokleri: [] },
     durumOku: () => ({
       ...ornekDurum,
       aliceOnaylari: secenek?.aliceOnaylari?.listele() ?? [],
@@ -719,7 +720,7 @@ describe('POST /api/alice/onay-iste ve POST /api/alice/onay', () => {
     }
   });
 
-  it('#2 onay-iste hedef zorunluluğunu, isId varlığını ve projeKartlari üzerinden kısa ad çözümünü doğrular', async () => {
+  it('#2 onay-iste genel hedefi, isId varlığını ve projeKartlari üzerinden kısa ad çözümünü doğrular', async () => {
     const projeTek = mkdtempSync(path.join(os.tmpdir(), 'orkestra-tek-'));
     const projeCift1 = mkdtempSync(path.join(os.tmpdir(), 'orkestra-cift1-'));
     const projeCift2 = mkdtempSync(path.join(os.tmpdir(), 'orkestra-cift2-'));
@@ -738,15 +739,15 @@ describe('POST /api/alice/onay-iste ve POST /api/alice/onay', () => {
     const headers = { host, 'x-orkestra-token': guard.token };
 
     try {
-      // Hedef yok → 400 { hata: 'hedef gerekli' }
+      // Hedef yoksa da önce onay kartı beklenir.
       const hedefsiz = await app.inject({
         method: 'POST',
         url: '/api/alice/onay-iste',
         headers,
         payload: { islem: 'İncele', ozet: 'x', talimat: 'y' },
       });
-      expect(hedefsiz.statusCode).toBe(400);
-      expect(hedefsiz.json()).toEqual({ hata: 'hedef gerekli' });
+      expect(hedefsiz.statusCode).toBe(200);
+      expect(hedefsiz.json().onayId).toBeTruthy();
 
       // Olmayan isId → 404
       const yokIs = await app.inject({
@@ -778,7 +779,7 @@ describe('POST /api/alice/onay-iste ve POST /api/alice/onay', () => {
         payload: { islem: 'Yayınla', ozet: 'x', talimat: 'y', proje: 'bulunmayan' },
       });
       expect(yokProje.statusCode).toBe(404);
-      expect(yokProje.json()).toEqual({ hata: 'hedef proje bulunamadı', oneri: 'klasorOlustur' });
+      expect(yokProje.json()).toMatchObject({ hata: expect.stringContaining('Baktığım yerler'), oneri: 'klasorOlustur' });
 
       // Tek eşleşen kısa ad → 200 ve kayıtta hedef.proje tam yol olur
       const tek = await app.inject({

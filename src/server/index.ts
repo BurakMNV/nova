@@ -317,7 +317,6 @@ apiKaydet(app, {
   komutBaslat: (proje, metin, secenek) => komutYonlendir(jobs, proje, metin, secenek ?? {}),
   ekipDurumu: ekipOku,
   baglamPaketiOku: baglamPaketiOkuyucu(DATA_DIR),
-  genelKlasor: () => path.join(DATA_DIR, 'baglanti-isleri'),
   mesajGonder: (id, metin, gorseller, onayId, secim) => jobs.send(id, metin, gorseller, onayId, secim),
   ayarDegistir: (id, ayar) => jobs.setAyar(id, ayar),
   planCevapla: (id, onay, not, dogrulama) => jobs.planKarari(id, onay, not, dogrulama),

@@ -1,14 +1,37 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-export const ALICE_KLASOR_KOKLERI = [homedir()] as const;
+/** Sürücü harfi tek başına yeterli değil: ağ ve çıkarılabilir diskleri dışarıda bırak. */
+function sabitDiskler(): string[] {
+  if (process.platform !== 'win32') return [homedir()];
+  try {
+    const kernel = createRequire(import.meta.url)('koffi').load('kernel32.dll');
+    const maske = kernel.func('uint32_t GetLogicalDrives()')();
+    const tur = kernel.func('uint32_t GetDriveTypeW(const char16_t *)');
+    const kokler: string[] = [];
+    for (let i = 0; i < 26; i++) {
+      const kok = String.fromCharCode(65 + i) + ':\\';
+      if ((maske & (1 << i)) && tur(kok) === 3 /* DRIVE_FIXED */) kokler.push(kok);
+    }
+    if (kokler.length) return kokler;
+  } catch { /* koffi yüklenemezse ev klasörüne düş */ }
+  return [homedir()];
+}
+
+export const ALICE_KLASOR_KOKLERI: readonly string[] = Object.freeze(sabitDiskler());
+const SISTEM_KLASORU = /^(?:windows(?:\.old)?|program files(?: \(x86\))?|programdata|appdata|system volume information|\$recycle\.bin|recovery|perflogs|windowsapps)$/i;
+
+export function sistemYolu(yol: string): boolean {
+  return yol.split(/[\\/]/).some((ad) => SISTEM_KLASORU.test(ad));
+}
 
 export function izinliKokleriCoz(ekKokler?: readonly string[]): string[] {
   const gorulen = new Set<string>();
   const sonuc: string[] = [];
-  for (const ham of [homedir(), ...(ekKokler ?? [])]) {
+  for (const ham of [...ALICE_KLASOR_KOKLERI, ...(ekKokler ?? [])]) {
     const temiz = ham?.trim();
     if (!temiz) continue;
     const cozulmus = path.resolve(temiz);
@@ -22,13 +45,20 @@ export function izinliKokleriCoz(ekKokler?: readonly string[]): string[] {
 
 const AZAMI_DOSYA_BAYT = 256 * 1024;
 const AZAMI_DOSYA_KARAKTER = 8000;
-const GIZLI_DOSYA_RE = /^(?:\.env(?:\..+)?|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|.*\.(?:pem|key|p12|pfx|jks)|.*(?:credentials|secret).*\.json)$/i;
+const GIZLI_DOSYA_RE = /^(?:\.env(?:\..+)?|\.npmrc|\.netrc|\.pgpass|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|.*\.(?:pem|key|p12|pfx|jks|kdbx)|.*(?:credentials|secret).*\.json|credentials|auth\.json|oauth_creds\.json|secrets?\.(?:ya?ml|toml)|.*(?:sifre|sfre|parola|password|passwrd|passwd).*)$/i;
 
 function kokKlasoruMu(yol: string): boolean {
   return path.parse(yol).root === yol;
 }
 
+function yolEsitMi(a: string, b: string): boolean {
+  const na = path.resolve(a);
+  const nb = path.resolve(b);
+  return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
+
 function izinliMi(yol: string, kokIzni = false, kokler: readonly string[] = ALICE_KLASOR_KOKLERI): boolean {
+  if (sistemYolu(yol)) return false;
   return kokler.some((kok) => {
     const goreli = path.relative(kok, yol);
     if (goreli === '') return kokIzni || !kokKlasoruMu(kok);
@@ -90,7 +120,7 @@ export function aliceKlasorYoluCoz(
     }
     const gercek = realpathSync.native(aday);
     const gercekYol = path.resolve(gercek, path.relative(aday, yol));
-    if (!izinliMi(gercekYol, kokIzni, kokler)) return undefined;
+    if (!izinliMi(gercekYol, kokIzni, kokler) || !yolEsitMi(gercekYol, yol)) return undefined;
     const klasor = statSync(gercek).isDirectory();
     if (klasor) return { yol, ust: aday, var: aday === yol, gercekYol };
     aday = path.dirname(aday);
@@ -113,26 +143,45 @@ export function aliceDosyaYoluCoz(
     throw hata;
   }
   const gercek = realpathSync.native(yol);
-  if (!izinliMi(gercek, false, kokler)) return undefined;
+  if (!izinliMi(gercek, false, kokler) || !yolEsitMi(gercek, yol)) return undefined;
   const bilgi = statSync(gercek);
   return { yol, var: true, gercekYol: gercek, dosya: bilgi.isFile() };
 }
 
-function gizliKlasor(yol: string): boolean {
-  return yol.split(/[\\/]/).some((ad) => /^(node_modules|system volume information|\$recycle\.bin)$/i.test(ad) || (ad.startsWith('.') && !/^\.(claude|codex|gemini|agents)$/i.test(ad)));
+export function gizliKlasor(yol: string): boolean {
+  return sistemYolu(yol) || yol.split(/[\\/]/).some((ad) => /^node_modules$/i.test(ad) || (ad.startsWith('.') && !/^\.(claude|codex|gemini|agents)$/i.test(ad)));
 }
 
-function gizliDosyaMi(yol: string): boolean {
-  const ad = path.basename(yol);
+export function gizliDosyaMi(yol: string): boolean {
+  const ad = aramaMetni(path.basename(yol)).replace(/[. ]+$/, '');
   if (GIZLI_DOSYA_RE.test(ad)) return true;
   return /[\\/]data[\\/]token$/i.test(yol);
+}
+
+/** Klasör seçilmemiş işte yalnız okuma ve ad arama kart sormadan geçer; gizli, sistem ve bağlantı yolları sorulur. */
+export function serbestOkumaMi(arac: string, girdi: Record<string, unknown>, cwd: string): boolean {
+  if (!['Read', 'Glob', 'Grep'].includes(arac) || (arac === 'Grep' && girdi.output_mode === 'content')) return false;
+  const ham = arac === 'Read' ? girdi.file_path : girdi.path ?? cwd;
+  if (typeof ham !== 'string' || !ham) return false;
+  if (arac === 'Glob' && typeof girdi.pattern === 'string' && (path.isAbsolute(girdi.pattern) || girdi.pattern.includes('..'))) return false;
+  const tam = path.resolve(cwd, ham);
+  const hedef = aliceDosyaYoluCoz(tam) ?? aliceKlasorYoluCoz(tam, true);
+  return !!hedef?.var && !gizliDosyaMi(hedef.yol) && !gizliKlasor(hedef.yol);
+}
+
+/** Proje kökü gibi ikinci bir yoldan da bağlantı hedeflerine geçilmesin. */
+export function baglantiMi(yol: string): boolean {
+  try {
+    const gercek = realpathSync.native(yol);
+    return !yolEsitMi(gercek, yol);
+  } catch { return true; }
 }
 
 function aramaMetni(metin: string): string {
   return metin.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
 }
 
-export async function aliceKlasorListele(yol: string, gercekYol: string, ara?: string, ekKokler?: readonly string[]) {
+export async function aliceKlasorListele(yol: string, gercekYol: string, ara?: string) {
   const ogeler: { ad: string; tur: 'dosya' | 'klasor'; boyut: number; degisti: string }[] = [];
   if (gizliKlasor(yol) || gizliKlasor(gercekYol)) return { yol, ogeler };
 
@@ -141,11 +190,8 @@ export async function aliceKlasorListele(yol: string, gercekYol: string, ara?: s
     if (aranan && !aramaMetni(ad).includes(aranan)) continue;
     const ogeYolu = path.join(gercekYol, ad);
     const bilgi = await lstat(ogeYolu).catch(() => undefined);
-    if (!bilgi) continue;
-    let klasor = bilgi.isDirectory();
-    if (bilgi.isSymbolicLink()) {
-      try { klasor = aliceKlasorYoluCoz(ogeYolu, true, ekKokler)?.var === true; } catch { /* Bağlantı hedefi okunamadı. */ }
-    }
+    if (!bilgi || bilgi.isSymbolicLink() || sistemYolu(ad) || gizliDosyaMi(ogeYolu)) continue;
+    const klasor = bilgi.isDirectory();
     ogeler.push({ ad, tur: klasor ? 'klasor' : 'dosya', boyut: bilgi.size, degisti: bilgi.mtime.toISOString() });
   }
   ogeler.sort((a, b) => b.degisti.localeCompare(a.degisti) || a.ad.localeCompare(b.ad, 'tr-TR'));
@@ -153,7 +199,7 @@ export async function aliceKlasorListele(yol: string, gercekYol: string, ara?: s
 }
 
 export async function aliceDosyaOku(yol: string, gercekYol: string, baslangicSatir = 1, satirSayisi = 120) {
-  if (gizliDosyaMi(yol) || gizliDosyaMi(gercekYol)) {
+  if ([yol, gercekYol].some((p) => gizliDosyaMi(p) || gizliKlasor(path.dirname(p)))) {
     throw new Error('gizli-dosya');
   }
   const bas = Math.max(1, Math.floor(baslangicSatir));

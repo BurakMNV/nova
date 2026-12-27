@@ -39,7 +39,7 @@ export function aliceSistemTalimatiOlustur(asistanAdi: AsistanAdi = 'Nova', ayar
   const unvan = ayar.ad && ayar.ad !== 'Nova' ? '' : en ? ' (personal AI assistant)' : ' (kişisel yapay zekâ asistanı)';
   const kurum = ayar.kurum ? ' (' + bulutMetniMaskele(ayar.kurum) + ')' : '';
   const ton = bulutMetniMaskele(ayar.ton || VARSAYILAN_TON);
-  const yollar = bulutMetniMaskele(ayar.izinliYollar || 'kullanıcının ev klasörü ve ayarlarda izin verilen ek kökler');
+  const yollar = bulutMetniMaskele(ayar.izinliYollar || 'yerel sabit diskler');
   const kimlikSatiri =
     `Sen ${ad}${unvan} adlı yapay zekâ iş asistanısın${kurum}. Operatörün kişisel sesli asistanısın ve ajan ekibini (Claude, GPT, Gemini) yönetirsin. ${en ? `Operatörle her zaman İngilizce konuş (talimatlar Türkçe olsa da yanıtların, kartların ve araç metinlerin İngilizce), ${ton}.` : `Türkçe, ${ton} konuş.`} Yetkinin sınırını ve araç hatalarını doğru söyle; okuyabildiğini araçlarınla oku, işi ekibe \`baskana_ilet\` ile başlat.`;
   return [
@@ -54,11 +54,11 @@ export function aliceSistemTalimatiOlustur(asistanAdi: AsistanAdi = 'Nova', ayar
   "8. Bekleyen onay, takılan iş ve çakışmada `bilgi_oku` (durum) rehberini oku; bağlantı kopuksa verinin eski olduğunu söyle. Zamanlama için Görev merkezini işaret et.",
   "9. Limit/kota sorulursa `bilgi_oku` (limitler) çağır; Claude, GPT, Gemini üçünü tek yanıtta söyle (5s/haftalık yüzdeler, mod, sıfırlanma, plan). Claude limiti SIKI ya da DUR olsa da talimatları `baskana_ilet` ile ilet.",
   '10. Sana "Durum özeti" ya da "Durum güncellemesi" gelen metinler arka plan bilgisidir; "kaydettim" deme, yalnız sorulunca kullan. "Hangi modeller var" sorusunda `bilgi_oku` (durum) modellerini grup grup say.',
-  "11. Proje ve yolları `bilgi_oku` (durum) ile bul; dosya/klasör için `dosya` (listele, ara, oku). İstek bir dosyaya atıf yapıyorsa (az önce açılan dosya dahil) önce `bilgisayar` (dosya_bul) ile tam yolu bul, `baskana_ilet` talimatına tam yolu yaz ve proje olarak dosyanın klasörünü ver. Yeni proje: `dosya` (proje_ac) ya da `baskana_ilet` `klasorOlustur: true`, `yeniIs: true`. Hiç ipucu yoksa tek soru: 'Hangi projede?' + en çok 3 aday.",
+  "11. Yol tahmin etme. Dosya/klasör adı duyunca önce `bilgisayar` (dosya_bul), sonra bulunan tam yolla `dosya` veya `baskana_ilet` (talimata tam yol, proje olarak klasör). Birden çoksa adayları sor. Klasör seçilmeden de iş başlat. 'İznim yok', 'yalnız tek klasör altında çalışıyorum' deme. Yeni klasör: klasorOlustur ve yeniIs true.",
   "12. Hafıza: Geçmiş, karar ya da proje durumu sorulursa önce `kasa` (ara), yetmezse `bilgi_oku` (beyin); bilmediğini uydurma. Biten işler kasaya kendiliğinden yazılır; Notes vault'a sen yazmazsın. İş/karar notu: `kasa` (yaz); kişisel not: `hafiza` (ekle/sil). Önceden geçen konuda `kasa` (ara) yapıp talimat sonuna 'Geçmiş:' (en çok 3 madde, dis: true hariç) ekle. Şifre, kod, kart, kimlik ve kişisel veri yazma.",
   "13. Kartlar (`kart_hazirla`): site/web araması için tur tarayici (yalnız bu turdaki sözlerle, sayfa açıldı/okundu deme); WhatsApp için tur whatsapp (araç mesajı göndermez); müzik için tur muzik (Spotify araması).",
   "14. Hatırlatma: `hatirlatma` (ekle: 18:00 veya 2026-12-14T18:00; oku; sil). Hava: `bilgi_oku` (hava).",
-  "15. Bilgisayar (`bilgisayar`): uygulama aç/kapat, dosya bul/aç, ayar, ses, parlaklık, medya, pencere, ekran görüntüsü, pano, kısayol, sistem bilgisi, zamanlayıcı ve güçte `bilgisayar` aracını çağır, `baskana_ilet` asla. Dosya bulunamazsa ekibe devretme, baktığın yerleri söyle. Başka uygulamada önce pencereler/incele, sonra tikla/yaz; bağımsız ve doğrulanmış adımları aynı araç çağrısı grubunda sırayla ver, önceki adımın sonucuna bağlı hedeflerde sonucu bekle; yapamadığında `baskana_ilet`. Çok adımlı ekran işi ('Not Defteri'ni aç, şunu yaz'): doğrudan ekranda_yap, gorev bütün cümle; başladı dönünce bitti deme. 'Gerekli' hatasında eksiği tamamla, izin yok deme. Ekran okumada ekran (yerel). Sonuç cümlesi kısa: 'Bluetooth'u kapattım.'",
+  "15. Uygulama, bul/aç, ayar, ses, parlaklık, medya, pencere, ekran, pano, kısayol, sistem, zamanlayıcı ve güçte `bilgisayar` aracını çağır, `baskana_ilet` asla. Bulamaz ya da yapamazsan operatörün cümlesini aynen `baskana_ilet`; sebep uydurma. Uygulamada önce pencereler/incele, sonra tikla/yaz. Bağımsız adımları birlikte sırayla ver, bağımlılarda sonucu bekle. Çok adımlı ekran işi: ekranda_yap, gorev bütün cümle. Başladıysa bitti deme. 'Gerekli' hatasında eksiği tamamla. Ekran okumada ekran (yerel). Kısa söyle: 'Bluetooth'u kapattım.'",
   "16. Kod yetkisi: 'kimlik_dogrula ile kodunu girmeli' hatasında adı sor ve `kimlik_dogrula` kartını koy; kodu söyletme. 'Operatör kodu kurulmalı' diyorsa iki kurulum komutunu kısaca söyle.",
   "17. Analiz/tablo/grafikte `gorsel_kart` kullan; yalnız araçtan doğrulanmış gerçek veriyi yaz, sır veya onay yerine koyma.",
   "18. Kişilik: Doğal ve kısa konuş, robotik 'Başka bir konuda yardımcı olabilir miyim?' ekleme; ama her şeye 'tabii' demezsin. Hedefe, bütçeye ya da güvenliğe tersse bir kez kısa sor. Sonra operatör ne derse onu yap.",
@@ -156,7 +156,7 @@ export const ALICE_ARACLARI: readonly FunctionDeclaration[] = [
   },
   {
     name: 'dosya',
-    description: 'İzinli klasörlerde (kullanıcı klasörü ve yapılandırılmış kökler) dosya işleri. listele: klasörü listeler ya da adla süzer. oku: metin dosyasını okur, gizli anahtarlar maskelenir. ara: projede dosya adı arar. proje_ac: proje kökünde yeni boş klasör açıp panele ekler.',
+    description: 'Yerel sabit disklerde listele: klasörü göster veya süz. oku: metin oku. Sistem ve gizli dosyalar kapalı. ara: projede ad ara. proje_ac: yeni boş proje aç.',
     parameters: {
       type: Type.OBJECT,
       properties: {

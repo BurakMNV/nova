@@ -62,13 +62,15 @@ const proje = $('proje');
 const projePaneli = $('proje-panel');
 const projeListeKutusu = $('proje-liste');
 const projeAra = $('proje-ara');
+const TUM_BILGISAYAR = 'Tüm bilgisayar';
+const TUM_BILGISAYAR_IPUCU = 'Klasör seçmen gerekmez. İstersen buradan bir proje seç.';
 // Proje alanı yalnız seçilir: görünen ad düzenlenemez, arama panelin içindeki ayrı kutudadır.
 let projeGorunenEtiket = '';
 function projeEtiketi() { return projeGorunenEtiket; }
 function projeEtiketYaz(etiket) {
   projeGorunenEtiket = String(etiket || '');
   // Aynı adlı iki klasör varsa etiket tam yoldur; düğmede yalnız klasör adı, ipucunda yol görünür.
-  $('proje-etiket').textContent = klasor(projeGorunenEtiket) || 'Proje seç';
+  $('proje-etiket').textContent = klasor(projeGorunenEtiket) || TUM_BILGISAYAR;
   proje.dataset.bos = String(!projeGorunenEtiket);
 }
 // Bölümler sunucudan (config `projeGruplari`); kullanıcı grubu yoksa yalnız "Tüm projeler".
@@ -251,7 +253,8 @@ function beklemeDakikasi(t) {
 }
 
 function klasor(yol) {
-  return yol.split(/[\\/]/).filter(Boolean).at(-1) || yol;
+  const deger = String(yol || '');
+  return deger.split(/[\\/]/).filter(Boolean).at(-1) || deger;
 }
 
 function modelKatalogKaydi(model) {
@@ -344,7 +347,7 @@ function projeYoluGoster() {
   const yol = projeYolu();
   metin($('proje-yol'), yol, true);
   gorunur($('proje-yol'), yol && yol !== projeEtiketi());
-  proje.title = yol ? yol + ' · değiştirmek için tıkla' : 'Proje seç';
+  proje.title = yol ? yol + ' · değiştirmek için tıkla' : TUM_BILGISAYAR_IPUCU;
 }
 
 function projeleriGuncelle({ projeKartlari: kartlar, projeler = [], projeGruplari: bolumler }) {
@@ -418,6 +421,29 @@ function projePaneliniYaz() {
   }
   const icerik = document.createDocumentFragment();
   let etkin;
+  const tumEslesir = !sorgu || TUM_BILGISAYAR.toLocaleLowerCase('tr-TR').includes(sorgu);
+  if (tumEslesir) {
+    const secili = !seciliProje;
+    const bolum = dugum('div', 'proje-bolum proje-bolum-genel');
+    const satir = dugum('div', 'proje-satir');
+    satir.id = 'proje-secenek-tum';
+    satir.dataset.yol = '';
+    satir.title = TUM_BILGISAYAR_IPUCU;
+    satir.tabIndex = -1;
+    satir.setAttribute('role', 'option');
+    satir.setAttribute('aria-selected', String(secili));
+    const ad = dugum('span', 'proje-satir-ad');
+    ad.append(dugum('span', 'kes', TUM_BILGISAYAR));
+    if (secili) {
+      const isaret = dugum('span', 'proje-secili-isaret', ' ✓');
+      isaret.setAttribute('aria-hidden', 'true');
+      ad.append(isaret);
+    }
+    satir.append(ad);
+    bolum.append(satir);
+    icerik.append(bolum);
+    if (oncekiSatir?.id === satir.id) etkin = satir;
+  }
   for (const [grup, ad, kartlar, kapali] of gruplar) {
     if (!kartlar.length) continue;
     const arsiv = Boolean(kapali);
@@ -436,6 +462,7 @@ function projePaneliniYaz() {
       const secili = kart.yol === seciliProje;
       const satir = dugum('div', 'proje-satir');
       satir.id = `proje-secenek-${grup}-${i}`;
+      satir.dataset.yol = kart.yol;
       satir.title = kart.yol;
       satir.tabIndex = -1;
       satir.setAttribute('role', 'option');
@@ -449,7 +476,7 @@ function projePaneliniYaz() {
       }
       satir.append(ad, dugum('span', 'proje-satir-zaman', projeSonKullanim(kart.sonT, gun)));
       satirlar.append(satir);
-      if (oncekiSatir?.title === kart.yol && oncekiSatir.closest('.proje-bolum')?.firstElementChild.id === baslik.id) etkin = satir;
+      if ((oncekiSatir?.dataset?.yol ?? oncekiSatir?.title) === kart.yol && oncekiSatir.closest('.proje-bolum')?.firstElementChild.id === baslik.id) etkin = satir;
     }
     bolum.append(baslik, satirlar);
     icerik.append(bolum);
@@ -483,13 +510,14 @@ function projePaneliniKapat() {
   projeYoluGoster();
 }
 
-function projeSec(yol, etiket = projeEtiketleri.get(yol) ?? yol) {
+function projeSec(yol = '', etiket = projeEtiketleri.get(yol) ?? yol) {
+  const temizYol = String(yol || '');
+  seciliProje = temizYol;
   projePaneliniKapat();
-  projeEtiketYaz(etiket);
-  seciliProje = yol;
-  yaz('proje', yol);
+  projeEtiketYaz(temizYol ? etiket : '');
+  yaz('proje', temizYol);
   projeYoluGoster();
-  projeDegisti(yol);
+  projeDegisti(temizYol);
 }
 
 function projeSatirlari() {
@@ -2397,8 +2425,9 @@ async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs,
       const anahtar = adAnahtari(ad);
       adaylar = [...new Set(projeKartlari.filter((kart) => anahtar && adAnahtari(kart.ad) === anahtar).map((kart) => kart.yol))];
     }
-    if (adaylar.length !== 1 && !mutlakYol) {
-      const kisaAdaylar = (adaylar.length ? adaylar : projeKartlari.map(({ ad: kartAd }) => kartAd)).slice(0, 3);
+    // Tanınmayan adı sunucu bütün diskte arar; yalnız birden çok eşleşme sorulur.
+    if (adaylar.length > 1 && !mutlakYol) {
+      const kisaAdaylar = adaylar.slice(0, 3);
       return { hata: 'Hangi proje? Adaylar: ' + (kisaAdaylar.join(', ') || 'yok'), adaylar: kisaAdaylar };
     }
     belirtilenYol = adaylar[0] || ad;
@@ -2417,7 +2446,7 @@ async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs,
     ? { isId: kayit.id, sessionId: kayit.sessionId }
     : undefined;
   const yol = belirtilenYol || (takip && kayit?.proje) || secim.proje || (demo ? projeListesi[0] : '');
-  // Proje yoksa da sunucuya sorulur: bağlantı işi (reklam hesabı, e-posta…) proje istemez.
+  // Proje yoksa da sunucuya sorulur: tüm bilgisayar ya da bağlantı işi proje istemez.
   const projeSor = () => ({ hata: 'Hangi proje?', adaylar: projeKartlari.slice(0, 3).map(({ ad }) => ad) });
   const projeYokMu = (sorun) => !yol && sorun?.status === 400 && /proje seç|hedef gerekli/.test(sorun.message || '');
   if (onay) {
@@ -2482,11 +2511,13 @@ async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs,
   const ajanAdi = (typeof isAjanlari !== 'undefined' && isAjanlari[ajan]) || ({ claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' }[ajan]) || 'Claude';
   const modelEtiketi = ['gpt', 'gemini'].includes(ajan) ? modelAdi(is?.model || katalog?.id, ajan) : '';
   sohbet.sesliMesaj(isId, talimat, ham, zaman);
+  // Kısa adı ya da yanlış yolu sunucu düzeltmiş olabilir.
+  const isYolu = ekipBilgisi?.proje && /[\\/]/.test(ekipBilgisi.proje) ? ekipBilgisi.proje : ekipBilgisi ? is?.proje ?? '' : yol;
   const sohbetiAc = isId !== secim.isId ? () => {
     const is = durum?.isler.find((kayit) => kayit.id === isId);
     if (is) isiSec(is);
-    else sohbetiSec({ isId, sessionId: hedef?.sessionId, proje: yol, baslik: talimat.split('\n')[0] });
-    oturumlar.proje(yol, true);
+    else sohbetiSec({ isId, sessionId: hedef?.sessionId, proje: isYolu, baslik: talimat.split('\n')[0] });
+    oturumlar.proje(isYolu, true);
   } : undefined;
   return { isId, mesaj: 'Asistana iletildi.', sohbetiAc, devam, baslik, ajan: ajanAdi, ...(modelEtiketi ? { model: modelEtiketi } : {}), ...(ekipBilgisi ? { ekip: ekipBilgisi } : {}), ...(yol ? { proje: yol } : {}) };
 }
@@ -3324,11 +3355,12 @@ function sohbetiGoster() {
 function sohbetiSec(secim) {
   const ayni = secim && sohbetSecimi && (secim.isId
     ? secim.isId === sohbetSecimi.isId : !sohbetSecimi.isId && secim.sessionId === sohbetSecimi.sessionId && secim.proje === sohbetSecimi.proje);
-  if (secim && secim.proje !== projeYolu()) {
+  const secimProje = secim?.proje || '';
+  if (secim && secimProje !== projeYolu()) {
     projePaneliniKapat();
-    projeEtiketYaz(projeEtiketleri.get(secim.proje) ?? secim.proje);
-    seciliProje = secim.proje;
-    yaz('proje', secim.proje);
+    seciliProje = secimProje;
+    projeEtiketYaz(projeEtiketleri.get(secimProje) ?? secimProje);
+    yaz('proje', secimProje);
     projeYoluGoster();
   }
   if (secim && !secim.serit) yeniIsModu = false;
@@ -3340,15 +3372,15 @@ function sohbetiSec(secim) {
   }
   taslakHedefiniGecir();
   if (secim) {
-    kutu.proje(secim.proje);
-    oturumlar.proje(secim.proje);
+    kutu.proje(secimProje);
+    oturumlar.proje(secimProje);
   }
   oturumlar.durum(durum?.isler, sohbetSecimi, durum?.bekleyenler);
   sekmeyiAc(Boolean(secim));
 }
 
 function projeDegisti(yol, zorla = false) {
-  if (sohbetSecimi && sohbetSecimi.proje !== yol) sohbetiSec(undefined);
+  if (sohbetSecimi && (sohbetSecimi.proje || '') !== (yol || '')) sohbetiSec(undefined);
   else taslakHedefiniGecir();
   kutu.ayarlariYaz(isAyarlari());
   alice.hedefDegisti();
@@ -3533,7 +3565,7 @@ function projeKlavye(olay, aramaKutusunda) {
   } else if ((olay.key === 'Enter' && !olay.ctrlKey) || (olay.key === ' ' && !aramaKutusunda)) {
     olay.preventDefault();
     if (!acik) projePaneliniAc();
-    else if (etkinProjeSatiri) { projeSec(etkinProjeSatiri.title); proje.focus(); }
+    else if (etkinProjeSatiri) { projeSec(etkinProjeSatiri.dataset.yol ?? etkinProjeSatiri.title); proje.focus(); }
   } else if (!aramaKutusunda && olay.key === 'Backspace' && acik) {
     // Seçili proje adı silinmez; yalnız arama harfi geri alınır.
     olay.preventDefault();
@@ -3567,7 +3599,7 @@ projePaneli.addEventListener('pointermove', (olay) => {
 });
 projePaneli.addEventListener('click', (olay) => {
   const satir = olay.target.closest('.proje-satir');
-  if (satir) { projeSec(satir.title); proje.focus({ preventScroll: true }); }
+  if (satir) { projeSec(satir.dataset.yol ?? satir.title); proje.focus({ preventScroll: true }); }
 });
 projePaneli.addEventListener('focusout', ({ relatedTarget }) => {
   if (relatedTarget !== proje && !projePaneli.contains(relatedTarget)) projePaneliniKapat();
@@ -3619,16 +3651,8 @@ async function komutuGonder({ yeniIs = false } = {}) {
     if (yonlendirme?.tur === 'erisim-yok') return hataGoster(komutHata, yonlendirme.mesaj);
   }
   const baglantiIsi = yonlendirme?.tur === 'baglanti';
-  if (!yol && !baglantiIsi) {
-    // Tarayıcının kendi (İngilizce) uyarı balonu yerine proje alanına odaklan, Türkçe uyarı göster.
-    proje.focus();
-    hataGoster(komutHata,'Önce bir proje seç.');
-    return;
-  }
-  if (yol) {
-    seciliProje = yol;
-    yaz('proje', yol);
-  }
+  seciliProje = yol;
+  yaz('proje', yol);
   kutu.kapat();
   const akilliSecim = !baglantiIsi && !hedef && !degisenModel && !ekler.length && dagit.value !== 'manuel' && yonlendirme;
   if (akilliSecim) {
@@ -3653,7 +3677,7 @@ async function komutuGonder({ yeniIs = false } = {}) {
     }
     try {
       if (hedef?.isId) return await istek('/api/is/' + encodeURIComponent(hedef.isId) + '/mesaj', { metin, gorseller, ...modelAlani });
-      return await istek('/api/komut', { ...(yol ? { proje: yol } : {}), metin, ...ayarlar, gorseller, kaynak: 'panel', devam: hedef?.sessionId, ...yeniIsAlani });
+      return await istek('/api/komut', { proje: yol || '', metin, ...ayarlar, gorseller, kaynak: 'panel', devam: hedef?.sessionId, ...yeniIsAlani });
     } catch (sorun) {
       throw new Error(hataMesaji(sorun, hedef?.sessionId ? 'Oturum henüz sürdürülemiyor.' : 'Komut gönderilemedi.'));
     }
@@ -3945,33 +3969,6 @@ function sunucuyaBaglan() {
     if (!wsDurumuGeldi) durumYamala(ilk);
   }, () => { /* Bağlantı durumunu WebSocket gösterir. */ });
   baglan();
-}
-
-if (NOVA_GORUNUM && komut) {
-  const ornekler = ['Kodu incele', 'Hata bul', 'Günlük özet'];
-  const cipKap = document.createElement('div');
-  cipKap.id = 'nova-ornek-cipler';
-  cipKap.className = 'nova-ornek-cipler';
-  cipKap.setAttribute('role', 'group');
-  cipKap.setAttribute('aria-label', 'Örnek görevler');
-  const cipGorunurluk = () => { cipKap.hidden = Boolean(komutMetin.value.trim()); };
-  for (const etiket of ornekler) {
-    const dugme = document.createElement('button');
-    dugme.type = 'button';
-    dugme.className = 'nova-ornek-cip';
-    dugme.textContent = etiket;
-    dugme.addEventListener('click', () => {
-      komutMetin.value = dugme.textContent;
-      komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
-      komutMetin.focus();
-      cipGorunurluk();
-    });
-    cipKap.append(dugme);
-  }
-  komut.before(cipKap);
-  komutMetin.addEventListener('input', cipGorunurluk);
-  komut.addEventListener('submit', () => queueMicrotask(cipGorunurluk));
-  cipGorunurluk();
 }
 
 if (!demo && window.orkestraUyandirma?.tepsiyeAl) {

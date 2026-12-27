@@ -2,6 +2,7 @@ import { envanterOnbellegi, type Sunucu } from './arac-erisim.ts';
 import { sade, yonlendir, type Yonlendirme } from './yonlendirici.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { homedir } from 'node:os';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type {
@@ -34,18 +35,20 @@ import {
   aracGunluguneYaz,
   BilgisayarKatalogHatasi,
   BilgisayarKatalogServisi,
+  DOSYA_ARA_ZAMAN_ASIMI_MS,
+  yerelDosyaAra,
 } from './bilgisayar-katalog.ts';
 import { YerelModelHatasi, type EkranGoruntusuAl, type YerelModel } from './yerel-model.ts';
 import { beyinOku } from './beyin.ts';
 import { CALISMA_MODLARI, MOD_ADI, kotaHavuzu } from './baskan.ts';
 import { BaskanKaynagi } from './baskan-kaynak.ts';
 import { VERI_KOKU } from './config.ts';
-import { aliceDosyaOku, aliceDosyaYoluCoz, aliceKlasorListele, aliceKlasorYoluCoz, izinliKokleriCoz } from './klasor.ts';
+import { aliceDosyaOku, aliceDosyaYoluCoz, aliceKlasorListele, aliceKlasorYoluCoz, gizliDosyaMi, gizliKlasor, izinliKokleriCoz } from './klasor.ts';
 import { SeritDurdurHatasi } from './kaynaklar/defter.ts';
 import type { AyrintiliLimitIstegi, LimitlerKaynagi } from './kaynaklar/limitler.ts';
 import { etkinliktenPlanOku, etkinliktenSonYanitOku } from './kaynaklar/etkinlik.ts';
 import { ModelKaynagi, modelCoz, yerelGruplar, type ModelSecimi } from './modeller.ts';
-import { mevcutKlasorMu, projeYoluDogrula, sessionIdGecerliMi } from './proje.ts';
+import { GENEL_ETIKET, GENEL_KLASOR, mevcutKlasorMu, projeYoluDogrula, sessionIdGecerliMi } from './proje.ts';
 import { GeriAlmaHatasi, PlanDegistiHatasi, type PlanKararDogrulama } from './runner/jobs.ts';
 import type { SaglikSonuc } from './saglik.ts';
 import { baglamBlogu, baglamDogrula, eksikBaglanti, isciBlogu, type EkipDurumu, type Saglayici } from './ekip.ts';
@@ -67,7 +70,8 @@ const GorselSemasi = z.object({
 });
 
 const KomutGovde = z.object({
-  proje: z.string().trim().min(1).optional(),
+  proje: z.string().trim().optional(),
+  klasor: z.string().trim().optional(),
   metin: z.string().trim().max(8000),
   kaynak: z.enum(['panel', 'alice']).optional(),
   model: ModelSemasi,
@@ -130,7 +134,7 @@ const CevapGovde = z.object({
 
 const AliceOnayHedefSemasi = z.object({
   isId: z.string().trim().min(1).max(200).optional(),
-  proje: z.string().trim().min(1).max(500).optional(),
+  proje: z.string().trim().max(500).optional(),
 });
 
 const AliceOnayIsteGovde = z.object({
@@ -139,7 +143,8 @@ const AliceOnayIsteGovde = z.object({
   talimat: z.string().trim().min(1).max(4000),
   model: ModelSemasi,
   isId: z.string().trim().min(1).max(200).optional(),
-  proje: z.string().trim().min(1).max(500).optional(),
+  proje: z.string().trim().max(500).optional(),
+  klasor: z.string().trim().max(500).optional(),
   hedef: AliceOnayHedefSemasi.optional(),
   klasorOlustur: z.boolean().optional(),
 });
@@ -194,8 +199,9 @@ export interface ApiBagimlilik {
   baskan?: BaskanKaynagi;
   /** Ajanlarda tanımlı MCP bağlantılarının listesi (varsayılan: yerel ayar dosyaları, 30 sn önbellek). */
   envanterOku?: () => Promise<Sunucu[]>;
-  /** Proje seçilmeden gelen bağlantı işlerinin çalıştığı klasör. */
+  /** Proje seçilmeden gelen işlerin çalıştığı klasör. */
   genelKlasor?: () => string;
+  aramaKokleri?: { evKlasoru: string; diskKokleri: readonly string[] };
   durumOku: () => Durum;
   projeKokleri?: readonly string[];
   allowedRoots?: readonly string[];
@@ -400,11 +406,12 @@ function izinliProjeCoz(bag: ApiBagimlilik, hamProje: string): string | undefine
 type AliceProjeCozSonuc =
   | { ok: true; yol: string }
   | { ok: false; durum: 400; hata: 'klasor-izinsiz'; izinli: readonly string[] }
-  | { ok: false; durum: 404; hata: string; oneri: 'klasorOlustur' }
+  | { ok: false; durum: 404; hata: string; oneri?: 'klasorOlustur'; ust?: string; arananYerler?: string[] }
   | { ok: false; durum: 409; hata: string; adaylar: string[] };
 
 const izinsizKlasor = (ekKokler?: readonly string[]) => ({ hata: 'klasor-izinsiz' as const, izinli: izinliKokleriCoz(ekKokler) });
 const HEDEF_PROJE_YOK = { ok: false, durum: 404, hata: 'hedef proje bulunamadı', oneri: 'klasorOlustur' } as const;
+const GENEL_TALIMAT = 'Belirli klasör seçilmedi. Bütün bilgisayarda arayıp tam yolla çalışabilirsin. Aramada Glob, okumada Read kullan; bunlar onay istemez, terminal komutu her seferinde operatöre sorulur. Şifre ve anahtar dosyalarını açma.';
 
 function normProjeYol(yol: string): string {
   const cozulmus = path.resolve(yol).replace(/[\\/]+$/, '');
@@ -424,24 +431,11 @@ function aliceProjeCoz(bag: ApiBagimlilik, hamProje: string, klasorOlustur?: boo
     return { ok: true, yol: hedef.yol };
   }
 
-  const durum = bag.durumOku();
-  const kartlar = durum.projeKartlari && durum.projeKartlari.length > 0
-    ? durum.projeKartlari
-    : (durum.projeler ?? []).map((p) => {
-        const cozulmus = path.resolve(p);
-        return { yol: cozulmus, ad: path.basename(cozulmus) || cozulmus };
-      });
-
-  const yolGibi = path.isAbsolute(temiz) || /[\\/]/.test(temiz);
-  if (yolGibi) {
-    if (path.isAbsolute(temiz)) {
-      const arananNorm = normProjeYol(temiz);
-      const eslesen = kartlar.find((k) => normProjeYol(k.yol) === arananNorm);
-      if (eslesen && mevcutKlasorMu(eslesen.yol)) return { ok: true, yol: path.resolve(eslesen.yol) };
-      if (mevcutKlasorMu(temiz)) return { ok: true, yol: path.resolve(temiz) };
-    }
-    return HEDEF_PROJE_YOK;
+  if (path.isAbsolute(temiz)) {
+    return mevcutKlasorMu(temiz) ? { ok: true, yol: path.resolve(temiz) } : HEDEF_PROJE_YOK;
   }
+  if (/[\\/]/.test(temiz)) return HEDEF_PROJE_YOK;
+  const kartlar = aramaProjeleri(bag);
 
   const kucukTr = temiz.toLocaleLowerCase('tr');
   const kucukEn = temiz.toLowerCase();
@@ -466,11 +460,51 @@ function aliceProjeCoz(bag: ApiBagimlilik, hamProje: string, klasorOlustur?: boo
   return HEDEF_PROJE_YOK;
 }
 
+function aramaProjeleri(bag: ApiBagimlilik) {
+  let durum: Durum;
+  try { durum = bag.durumOku(); } catch { return []; }
+  return durum.projeKartlari?.length ? durum.projeKartlari : (durum.projeler ?? []).map((p) => {
+    const yol = path.resolve(p);
+    return { yol, ad: path.basename(yol) || yol };
+  });
+}
+
 function projeHatasiniGonder(reply: FastifyReply, { ok: _ok, durum, ...govde }: Exclude<AliceProjeCozSonuc, { ok: true }>) {
   return reply.code(durum).send(govde);
 }
 
+/** Eksik üst klasör varsa örneğin başka projedeki bir README.md'yi asla seçme. */
+async function eksikYoluBul(bag: ApiBagimlilik, yol: string, tur: 'klasor' | 'dosya' | 'ikisi', bitis = Date.now() + DOSYA_ARA_ZAMAN_ASIMI_MS): Promise<AliceProjeCozSonuc> {
+  const ust = path.dirname(yol);
+  const ustuAra = (tur === 'dosya' || (tur === 'ikisi' && !!path.extname(yol))) && !mevcutKlasorMu(ust);
+  const sorgu = path.basename(ustuAra ? ust : yol);
+  if (!sorgu || gizliDosyaMi(yol) || (ust !== '.' && gizliKlasor(ust))) return { ok: false, durum: 400, ...izinsizKlasor(bag.allowedRoots) };
+  const arama = await yerelDosyaAra({
+    sorgu, yolTuru: ustuAra ? 'klasor' : tur, zamanAsimiMs: bitis - Date.now(),
+    evKlasoru: homedir(), ...bag.aramaKokleri, projeKokleri: bag.projeKokleri ?? [],
+    projeler: aramaProjeleri(bag),
+  });
+  const adaylar = arama.bulunanlar.map((b) => ustuAra ? path.join(b.yol, path.basename(yol)) : b.yol)
+    .filter((p) => {
+      if (process.platform !== 'win32') return tur === 'klasor' ? mevcutKlasorMu(p) : baglamDogrula([p]).gecerli.length > 0;
+      const hedef = aliceDosyaYoluCoz(p, bag.allowedRoots);
+      return hedef?.var && (tur === 'ikisi' || hedef.dosya === (tur === 'dosya'));
+    });
+  if (adaylar.length === 1 && !arama.zamanAsimi) return { ok: true, yol: adaylar[0]! };
+  if (adaylar.length) return { ok: false, durum: 409, hata: 'proje belirsiz', adaylar };
+  const yerler = arama.arananYerler.join(', ') || 'yerel diskler';
+  return { ok: false, durum: 404, hata: `Bulamadım. Baktığım yerler: ${yerler}.`, arananYerler: arama.arananYerler,
+    ...(tur === 'klasor' ? { oneri: 'klasorOlustur' } : {}) };
+}
+
+async function projeBul(bag: ApiBagimlilik, proje: string, olustur: boolean, onayBekliyor: boolean): Promise<AliceProjeCozSonuc> {
+  const sonuc = aliceProjeCoz(bag, proje, olustur, onayBekliyor);
+  if (sonuc.ok || sonuc.durum !== 404 || olustur) return sonuc;
+  return eksikYoluBul(bag, proje, 'klasor');
+}
+
 export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
+  const genelKlasor = () => bag.genelKlasor?.() ?? GENEL_KLASOR;
   const envanterOku = bag.envanterOku ?? envanterOnbellegi();
   const modelKaynagi = new ModelKaynagi(path.join(VERI_KOKU, 'data'));
   const modellerOku = bag.modellerOku ?? (() => modelKaynagi.oku());
@@ -757,10 +791,16 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     const sorgu = KlasorSorgusu.safeParse(req.query);
     if (!sorgu.success) return reply.code(400).send({ hata: 'mutlak klasör yolu gerekli' });
     try {
-      const hedef = aliceKlasorYoluCoz(sorgu.data.yol, true, bag.allowedRoots);
+      let hedef = aliceKlasorYoluCoz(sorgu.data.yol, true, bag.allowedRoots);
       if (!hedef) return reply.code(400).send(izinsizKlasor(bag.allowedRoots));
-      if (!hedef.var) return reply.code(404).send({ hata: 'yok', ust: hedef.ust });
-      return await aliceKlasorListele(hedef.yol, hedef.gercekYol, sorgu.data.ara, bag.allowedRoots);
+      if (!hedef.var) {
+        const bulunan = await eksikYoluBul(bag, hedef.yol, 'klasor');
+        if (!bulunan.ok) return projeHatasiniGonder(reply, bulunan.durum === 404 ? { ...bulunan, ust: hedef.ust } : bulunan);
+        hedef = aliceKlasorYoluCoz(bulunan.yol, true, bag.allowedRoots);
+        if (!hedef?.var) return reply.code(404).send({ hata: 'Klasör artık yok.' });
+      }
+      const sonuc = await aliceKlasorListele(hedef.yol, hedef.gercekYol, sorgu.data.ara);
+      return hedef.yol === sorgu.data.yol ? sonuc : { ...sonuc, duzeltilenYol: hedef.yol };
     } catch (err) {
       return reply.code(400).send({ hata: hataMesaji(err) });
     }
@@ -770,12 +810,19 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     const sorgu = DosyaSorgusu.safeParse(req.query);
     if (!sorgu.success) return reply.code(400).send({ hata: 'mutlak dosya yolu gerekli' });
     try {
-      const hedef = aliceDosyaYoluCoz(sorgu.data.yol, bag.allowedRoots);
+      if (gizliDosyaMi(sorgu.data.yol)) throw new Error('gizli-dosya');
+      let hedef = aliceDosyaYoluCoz(sorgu.data.yol, bag.allowedRoots);
       if (!hedef) return reply.code(400).send(izinsizKlasor(bag.allowedRoots));
-      if (!hedef.var) return reply.code(404).send({ hata: 'dosya bulunamadı' });
+      if (!hedef.var) {
+        const bulunan = await eksikYoluBul(bag, hedef.yol, 'dosya');
+        if (!bulunan.ok) return projeHatasiniGonder(reply, bulunan);
+        hedef = aliceDosyaYoluCoz(bulunan.yol, bag.allowedRoots);
+        if (!hedef?.var) return reply.code(404).send({ hata: 'Dosya artık yok.' });
+      }
       if (!hedef.dosya) return reply.code(400).send({ hata: 'bu yol bir dosya değil; klasör için dosya (eylem: listele) kullan' });
       const sonuc = await aliceDosyaOku(hedef.yol, hedef.gercekYol, sorgu.data.baslangicSatir, sorgu.data.satirSayisi);
-      return { ...sonuc, icerik: gizliTemizle(sonuc.icerik, [process.env.GEMINI_API_KEY]) };
+      return { ...sonuc, ...(hedef.yol !== sorgu.data.yol ? { duzeltilenYol: hedef.yol } : {}),
+        icerik: gizliTemizle(sonuc.icerik, [process.env.GEMINI_API_KEY]) };
     } catch (err) {
       const mesaj = hataMesaji(err);
       if (mesaj === 'gizli-dosya') return reply.code(403).send({ hata: 'gizli bilgi içeren dosyalar okunamaz' });
@@ -840,7 +887,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     try {
       let secim = await modelSec(parsed.data.model);
       if (secim && 'hata' in secim) return reply.code(400).send(secim);
-      let { proje } = parsed.data;
+      let proje = parsed.data.proje || parsed.data.klasor;
       let metin = parsed.data.kaynak === 'alice' ? hassasTemizle(parsed.data.metin) : parsed.data.metin;
       // Nova'dan açılan iş panelde tam yetki seçili olsa da en çok acceptEdits ile başlar:
       // komutlar ve dosya dışı işler yine panelde izin kartı ister.
@@ -860,7 +907,13 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
           otomatikSecim = true;
         }
       }
-      if (!proje) return reply.code(400).send({ hata: 'Önce bir proje seç.' });
+      // Nova'nın bulamadığı yol işi durdurmaz: ekip bütün bilgisayarda kendisi arar.
+      const devret = parsed.data.kaynak === 'alice' && !parsed.data.klasorOlustur;
+      const bulunamayan: string[] = [];
+      const bulunamadiYaz = (girdi: string, cozum: Exclude<AliceProjeCozSonuc, { ok: true }>) => {
+        const adaylar = 'adaylar' in cozum ? cozum.adaylar : undefined;
+        bulunamayan.push(girdi + (adaylar?.length ? ` (olabilecekler: ${adaylar.slice(0, 5).join(' | ')})` : ''));
+      };
       const { lider: istenenLider, isci = [], baglamPaketi } = parsed.data;
       const ekipDurumu = bag.ekipDurumu ? await bag.ekipDurumu() : undefined;
       if (otomatikSecim && ekipDurumu && secim && !ekipDurumu[secim.ajan].bagli) secim = undefined;
@@ -886,12 +939,44 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         if (!girdiler) return reply.code(404).send({ hata: `"${baglamPaketi}" adlı bağlam paketi yok.` });
         paketGirdileri = girdiler;
       }
-      const baglam = baglamDogrula([...paketGirdileri, ...(parsed.data.baglam ?? [])]);
+      const girdiler = [...paketGirdileri, ...(parsed.data.baglam ?? [])];
+      const duzeltmeler = new Map<string, string>();
+      const bitis = Date.now() + DOSYA_ARA_ZAMAN_ASIMI_MS;
+      if (proje && !parsed.data.klasorOlustur) {
+        const cozum = await projeBul(bag, proje, false, false);
+        if (cozum.ok) {
+          if (proje !== cozum.yol) duzeltmeler.set(proje, cozum.yol);
+          proje = cozum.yol;
+        } else {
+          if (!devret || cozum.durum === 400) return projeHatasiniGonder(reply, cozum);
+          bulunamadiYaz(proje, cozum);
+          proje = undefined;
+        }
+      }
+      const genel = !proje;
+      proje ||= genelKlasor();
+      const atilan = new Set<string>();
+      let baglam = baglamDogrula(girdiler);
+      for (const { girdi, neden } of baglam.reddedilen) {
+        if (neden !== 'bulunamadı' || duzeltmeler.has(girdi)) continue;
+        const cozum = await eksikYoluBul(bag, girdi, 'ikisi', bitis);
+        if (cozum.ok) { duzeltmeler.set(girdi, cozum.yol); continue; }
+        if (!devret || cozum.durum === 400) return projeHatasiniGonder(reply, cozum);
+        bulunamadiYaz(girdi, cozum);
+        atilan.add(girdi);
+      }
+      if (duzeltmeler.size || atilan.size) baglam = baglamDogrula(girdiler.filter(g => !atilan.has(g.trim())).map(g => duzeltmeler.get(g.trim()) ?? g));
       if (baglam.reddedilen.length) {
         const ilk = baglam.reddedilen[0]!;
         return reply.code(400).send({ hata: `Bağlam reddedildi: ${ilk.girdi} (${ilk.neden}).`, reddedilen: baglam.reddedilen });
       }
-      const ekler = [baglamBlogu(baglam.gecerli), isciBlogu(isci as Saglayici[], proje, undefined, ekipDurumu)].filter(Boolean);
+      for (const [eski, yeni] of duzeltmeler) {
+        if (path.isAbsolute(eski)) metin = metin.replaceAll(eski, () => yeni);
+      }
+      const aranacak = [...new Set(bulunamayan)].join('; ');
+      const ekler = [genel && GENEL_TALIMAT,
+        aranacak && `Asistan şu yolu bulamadı, tahmin olabilir: ${aranacak}. Doğrusunu bütün diskte sen ara; bulamazsan nereye baktığını yaz.`,
+        baglamBlogu(baglam.gecerli), isciBlogu(isci as Saglayici[], proje, undefined, ekipDurumu)].filter(Boolean);
       if (ekler.length) metin = [metin, ...ekler].filter(Boolean).join('\n\n');
       const secenek: KomutSecenekleri = {
         ...(parsed.data.kaynak ? { kaynak: parsed.data.kaynak } : {}),
@@ -901,7 +986,9 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         ...(parsed.data.devam ? { devam: parsed.data.devam } : {}),
         ...(yeniIs !== undefined ? { yeniIs } : {}),
       };
-      if (parsed.data.klasorOlustur === true) {
+      if (genel) {
+        mkdirSync(proje, { recursive: true });
+      } else if (parsed.data.klasorOlustur === true) {
         const cozum = aliceProjeCoz(bag, proje, true);
         if (!cozum.ok) return projeHatasiniGonder(reply, cozum);
         proje = cozum.yol;
@@ -910,8 +997,11 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       }
       const sonuc = await bag.komutBaslat(proje, metin, secenek);
       // Devir kartı lider, işçi, proje ve bağlamı gösterir.
-      const ekipVar = lider || isci.length || baglam.gecerli.length;
-      return ekipVar ? { ...sonuc, ekip: { lider: secim?.ajan ?? lider ?? 'claude', isci, proje, baglam: baglam.gecerli } } : sonuc;
+      const ekipVar = lider || isci.length || baglam.gecerli.length || genel || duzeltmeler.size;
+      if (!ekipVar) return sonuc;
+      const duzeltilenYollar = [...duzeltmeler.values()];
+      return { ...sonuc, ekip: { lider: secim?.ajan ?? lider ?? 'claude', isci, proje: genel ? GENEL_ETIKET : proje,
+        baglam: baglam.gecerli, ...(duzeltilenYollar.length ? { duzeltilenYollar } : {}) } };
     } catch (err) {
       return reply.code(400).send({ hata: hataMesaji(err) });
     }
@@ -1187,8 +1277,8 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     }
     const kodHatasi = kodIzniHatasi();
     if (kodHatasi) return reply.code(403).send({ hata: kodHatasi });
-    const hamProje = parsed.data.proje ?? parsed.data.hedef?.proje;
-    const klasorOlustur = parsed.data.klasorOlustur === true;
+    const hamProje = parsed.data.proje ?? parsed.data.klasor ?? parsed.data.hedef?.proje;
+    const klasorOlustur = !!hamProje && parsed.data.klasorOlustur === true;
     const isId = klasorOlustur ? undefined : parsed.data.isId ?? parsed.data.hedef?.isId;
     if (isId && !bag.isVarMi(isId)) {
       return reply.code(404).send({ hata: 'hedef iş bulunamadı' });
@@ -1196,13 +1286,15 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     try {
       let proje: string | undefined;
       if (hamProje) {
-        const cozum = aliceProjeCoz(bag, hamProje, klasorOlustur, true);
+        const cozum = await projeBul(bag, hamProje, klasorOlustur, true);
         if (!cozum.ok) return projeHatasiniGonder(reply, cozum);
         proje = cozum.yol;
       }
       let secim = await modelSec(parsed.data.model);
       if (secim && 'hata' in secim) return reply.code(400).send(secim);
-      const talimat = hassasTemizle(parsed.data.talimat);
+      let talimat = hassasTemizle(parsed.data.talimat);
+      const duzeltilenYol = hamProje && proje !== hamProje ? proje : undefined;
+      if (duzeltilenYol && hamProje && path.isAbsolute(hamProje)) talimat = talimat.replaceAll(hamProje, () => duzeltilenYol);
       const y = await yonlendirmeYap([parsed.data.islem, parsed.data.talimat].join('\n'), secim?.ajan, proje);
       if (y.tur === 'erisim-yok') {
         return reply.code(409).send({ hata: y.mesaj, yonlendirme: { tur: y.tur, baglanti: y.baglanti } });
@@ -1210,7 +1302,10 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       if (y.tur === 'baglanti' || kritikIs([parsed.data.islem, parsed.data.ozet, parsed.data.talimat].join(' '))) {
         return elleOnay(reply, hassasTemizle(parsed.data.islem), talimat, { isId, proje });
       }
-      if (!isId && !proje) return reply.code(400).send({ hata: 'hedef gerekli' });
+      if (!isId && !proje) {
+        proje = genelKlasor();
+        talimat += '\n\n' + GENEL_TALIMAT;
+      }
       const kayit = bag.aliceOnaylari.iste({
         islem: parsed.data.islem,
         ozet: hassasTemizle(parsed.data.ozet),
@@ -1220,7 +1315,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         ...(proje ? { proje } : {}),
         ...(klasorOlustur ? { klasorOlustur } : {}),
       });
-      return { onayId: kayit.onayId };
+      return { onayId: kayit.onayId, ...(duzeltilenYol ? { duzeltilenYol } : {}) };
     } catch (err) {
       return reply.code(400).send({ hata: hataMesaji(err) });
     }
@@ -1357,11 +1452,10 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     },
   });
   const bilgisayarKatalog = bag.aliceGunluk?.bilgisayarKatalog ?? new BilgisayarKatalogServisi({
+    ...bag.aramaKokleri,
     ui: bag.aliceGunluk?.bilgisayarUi ?? varsayilanBilgisayarUi,
     projeKokleri: bag.projeKokleri ?? [],
-    projelerOku: () => {
-      try { return bag.durumOku().projeKartlari ?? []; } catch { return []; }
-    },
+    projelerOku: () => aramaProjeleri(bag),
     uygulamaDosyasi: path.join(VERI_KOKU, 'data', 'alice-uygulamalar.json'),
     ekKritikKontrol: kritikIs,
     gunlukYaz: (satir) => {
@@ -1552,6 +1646,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         }
         if (onay.hedef.proje) {
           const { klasorOlustur } = onay.hedef;
+          if (onay.hedef.proje === genelKlasor()) mkdirSync(onay.hedef.proje, { recursive: true });
           const cozum = aliceProjeCoz(bag, onay.hedef.proje, klasorOlustur);
           if (!cozum.ok) {
             projeHatasi = cozum;

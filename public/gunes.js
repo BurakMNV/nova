@@ -389,24 +389,6 @@ import { startKobaltStage } from './kobalt-sahne.js';
 startKobaltStage(app,orb,motion);
 
 const composer=$('komut');
-const field=$('komut-metin');
-let stopWriting, typingEffect;
-field.addEventListener('input',()=>{
-  clearTimeout(stopWriting);
-  if(motion.matches)return;
-  composer.classList.add('writing');
-  stopWriting=setTimeout(()=>composer.classList.remove('writing'),420);
-  if(typingEffect?.playState==='running')return;
-  typingEffect=$('komut-gonder').animate([{scale:1},{scale:1.065,offset:.32},{scale:1}],{duration:340,easing});
-});
-let previousHeight;
-new ResizeObserver(([entry])=>{
-  const h=entry.contentRect.height;
-  if(previousHeight && h!==previousHeight && !motion.matches && Math.abs(h-previousHeight)<100){
-    composer.animate([{translate:'0 '+(h-previousHeight)*.48+'px'},{translate:'0 0'}],{duration:245,easing});
-  }
-  previousHeight=h;
-}).observe(field);
 for (const selector of ['proje-panel','kutu-liste','proje-yeni-form','sohbet','cekirdek-panel']){
   const target=$(selector);
   new MutationObserver(()=>{

@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { inflateRawSync } from 'node:zlib';
 import { GoogleGenAI, createPartFromUri, type Part } from '@google/genai';
 import { gizliTemizle } from './alice.ts';
+import { gizliDosyaMi } from './klasor.ts';
 import { kasaSlug, type AliceKasasi } from './alice-kasa.ts';
 
 export type EkTuru = 'gorsel' | 'video' | 'ses' | 'belge' | 'metin' | 'baglanti' | 'dosya';
@@ -319,6 +320,7 @@ export class AliceEkleri {
   async dosyaEkle(girdi: { ad: string; tip?: string; akis: Readable }): Promise<EkSonucu> {
     const ad = ekAdiTemizle(girdi.ad);
     if (!ad) throw new EkHatasi(400, 'Dosya adı gerekli.');
+    if (gizliDosyaMi(girdi.ad) || gizliDosyaMi(ad)) throw new EkHatasi(403, 'Gizli dosya eklenemez.');
     const tur = ekTuruBul(ad, girdi.tip);
     const mime = mimeBul(ad, girdi.tip ?? '');
     const yer = this.klasor();

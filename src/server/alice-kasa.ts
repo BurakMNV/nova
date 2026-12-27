@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import path from 'node:path';
 import type { Is, IsDurumu } from '../shared/model.ts';
 import { gizliTemizle } from './alice.ts';
+import { gizliDosyaMi } from './klasor.ts';
 
 const KLASORLER = ['Gunluk', 'Isler', 'Projeler', 'Kararlar', '.alice', '.obsidian'] as const;
 const BITMIS: ReadonlySet<IsDurumu> = new Set(['tamam', 'hata', 'ihlal', 'yarida', 'kapali']);
@@ -161,7 +162,7 @@ export class AliceKasasi {
         if (girdi.name.startsWith('.')) continue;
         const yol = path.join(klasor, girdi.name);
         if (girdi.isDirectory()) gez(yol);
-        else if (girdi.isFile() && girdi.name.endsWith('.md')) sonuc.push(yol);
+        else if (girdi.isFile() && girdi.name.endsWith('.md') && !gizliDosyaMi(yol)) sonuc.push(yol);
       }
     };
     gez(this.kok);
