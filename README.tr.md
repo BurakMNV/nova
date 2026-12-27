@@ -120,6 +120,9 @@ Nova bilgisayarında işlem yapabildiği için önce sormak üzere kuruldu:
   dosyaları açmak engellidir.
 - **Hassas alanlara dokunulmaz.** Uygulama içinde yazarken parola, kart ve kimlik numarası alanlarına
   asla yazılmaz, değerleri okunmaz; banka ve ödeme sayfaları onay ister.
+- **Skydive ile ekranda iş (isteğe bağlı).** Ayarlar → Skydive'dan [Open Skydive](https://github.com/Valen-Team/open-skydive)'a
+  bağlanırsan Nova söylediğin çok adımlı işi ekrana bakıp kendisi yapar. Adıyla bulamadığı düğmelerde ve gönderme, silme gibi
+  adımlarda Skydive onayını ister. İş sürerken paylaştığın alanın görüntüsü kendi Gemini anahtarınla Google'a gider; varsayılan kapalıdır.
 - **İstediğin an durdur.** Nova ekranı kontrol ederken **iki kez Esc**'e bas.
 - **Yalnız yerel.** Panel `127.0.0.1`'e bağlanır ve kuruluma özel bir belirteç kullanır; ağına asla açılmaz.
 
