@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -8,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BilgisayarKatalogServisi } from '../src/server/bilgisayar-katalog.ts';
 import { BilgisayarUiHatasi } from '../src/server/bilgisayar-ui.ts';
 import { EkranGoreviServisi, planCoz, type EkranPlani } from '../src/server/ekran-gorevi.ts';
-import { SkydiveKoprusu, skydiveAcikMi } from '../src/server/skydive.ts';
+import { SkydiveMotoru, skydiveAcikMi, type MotorSureci } from '../src/server/skydive.ts';
 import { skydiveApi } from '../src/server/skydive-api.ts';
 // @ts-expect-error Tarayıcı modülü.
 import { ekranGoreviKur } from '../public/ekran-gorevi.js';
@@ -22,54 +21,49 @@ const gecici = () => {
   temizlik.push(() => rmSync(k, { recursive: true, force: true }));
   return k;
 };
-const BELIRTEC = 'b'.repeat(64);
 
-/** Skydive v0.6.6 köprüsünün konuştuğu protokol (desktop/bridge.mjs): Bearer + oturum başlığı, /v1/status, observe, act, stop. */
-async function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok' | 'devral'; http?: boolean; kayit?: Record<string, unknown> } = {}) {
-  const klasor = path.join(gecici(), 'mcp');
-  mkdirSync(klasor);
-  const d = { sharing: true, guide: false, dryRun: false, phase: 'idle' } as Record<string, unknown>;
-  const eylemler: Array<{ actions: Array<Record<string, unknown>>; goal: string }> = [];
+/** motor.mjs'in konuştuğu iletiyle sahte süreç: fare ve klavyeye dokunmaz. */
+function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok'; sonuc?: Record<string, unknown> } = {}) {
+  const eylemler: Array<Array<Record<string, unknown>>> = [];
   const olaylar: string[] = [];
+  let surec!: EventEmitter & { connected: boolean };
   let dilsiz = false;
-  const sunucu: Server = createServer(async (req, res) => {
-    if (dilsiz) return;
-    const yolla = (kod: number, veri: unknown) => { res.writeHead(kod, { 'content-type': 'application/json' }); res.end(JSON.stringify(veri)); };
-    if (req.headers.authorization !== `Bearer ${BELIRTEC}` || (!secenek.http && req.headers['x-skydive-session'] !== 'oturum-kimligi-0001')) return yolla(401, { error: 'x' });
-    let ham = '';
-    for await (const p of req) ham += p;
-    olaylar.push(String(req.url));
-    if (req.url === '/v1/status') return yolla(200, { ok: true, ...d });
-    if (req.url === '/v1/observe') return yolla(200, { ok: true, image: 'data:image/jpeg;base64,/9j/4AAQ' });
-    if (req.url === '/v1/stop') { d.phase = 'idle'; return yolla(200, { ok: true }); }
-    const govde = JSON.parse(ham) as (typeof eylemler)[number];
-    eylemler.push(govde);
-    if (govde.actions.every((a) => a.name === 'scroll')) {
-      d.phase = 'running';
-      setTimeout(() => { d.phase = 'done'; }, 5);
-    } else {
-      d.phase = 'review';
-      if (secenek.onay !== 'yok') setTimeout(() => { d.phase = secenek.onay === 'red' ? 'idle' : secenek.onay === 'devral' ? 'paused' : 'done'; }, 15);
-    }
-    return yolla(200, { ok: true, state: { phase: d.phase } });
+  const baslat = vi.fn(() => {
+    const s = Object.assign(new EventEmitter(), {
+      connected: true,
+      send(m: { id: number; komut: string; eylemler?: Array<Record<string, unknown>> }) {
+        olaylar.push(m.komut);
+        if (dilsiz) return true;
+        if (m.komut === 'yap') eylemler.push(m.eylemler!);
+        const y = m.komut === 'gozle' ? { tamam: true, mime: 'image/png', veri: 'iVBO' } : m.komut === 'yap' ? { tamam: true, ...secenek.sonuc } : { tamam: true };
+        setTimeout(() => s.emit('message', { id: m.id, ...y }), 1);
+        return true;
+      },
+      disconnect() { s.connected = false; setTimeout(() => s.emit('exit', 0), 1); },
+      kill: () => true,
+    });
+    surec = s;
+    setTimeout(() => s.emit('message', { olay: 'hazir' }), 1);
+    return s;
   });
-  // Windows dosya yolunda soket açamaz; Skydive orada adlandırılmış kanal kullanır.
-  const win = process.platform === 'win32';
-  const socketPath = win ? `\\\\.\\pipe\\open-skydive-${randomUUID()}` : path.join(klasor, 's-0001.sock');
-  await new Promise<void>((coz, red) => { sunucu.once('error', red); if (secenek.http) sunucu.listen(0, '127.0.0.1', coz); else sunucu.listen(socketPath, coz); });
-  temizlik.push(() => { sunucu.closeAllConnections(); sunucu.close(); });
-  const adres = secenek.http ? { port: (sunucu.address() as { port: number }).port }
-    : { version: 2, transport: 'ipc', socketPath, sessionId: 'oturum-kimligi-0001' };
-  const kopruYaz = (ek: Record<string, unknown> = {}) => writeFileSync(path.join(klasor, 'bridge.json'),
-    JSON.stringify({ pid: process.pid, token: BELIRTEC, startedAt: new Date().toISOString(), ...adres, ...secenek.kayit, ...ek }));
-  kopruYaz();
-  const kopru = new SkydiveKoprusu({ platform: win ? 'win32' : 'linux', klasor, exe: path.join(klasor, 'yok.exe'), zamanAsimiMs: 200 });
-  return { kopru, d, eylemler, olaylar, klasor, kopruYaz, sustur: () => { dilsiz = true; } };
+  const motor = new SkydiveMotoru({ platform: 'win32', baslat: baslat as unknown as () => MotorSureci, zamanAsimiMs: 200 });
+  const onaylar: string[] = [];
+  const yap = motor.yap.bind(motor);
+  motor.yap = async (e, amac, gerek) => {
+    const faz = await yap(e, amac, gerek);
+    if (gerek) {
+      onaylar.push(amac);
+      if (secenek.onay !== 'yok') setTimeout(() => motor.onayla(motor.bekleyenOnay()!.no, secenek.onay !== 'red'), 10);
+    }
+    return faz;
+  };
+  temizlik.push(() => motor.kapat());
+  return { motor, eylemler, olaylar, onaylar, baslat, esc: () => surec.emit('message', { olay: 'esc' }), cok: () => { surec.connected = false; surec.emit('exit', 1); }, sustur: () => { dilsiz = true; }, bagli: () => surec.connected };
 }
 
 const plan = (p: Partial<EkranPlani>) => planCoz(JSON.stringify({ kritik: false, hassas: false, ozet: '', ...p }));
 
-function gorevKur(sky: Awaited<ReturnType<typeof sahteSkydive>>, planlar: Array<Partial<EkranPlani> | Error>, secenek: {
+function gorevKur(sky: ReturnType<typeof sahteSkydive>, planlar: Array<Partial<EkranPlani> | Error>, secenek: {
   pencere?: { baslik: string; surec: string };
   el?: (istek: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>;
   ogeler?: unknown; acik?: boolean; onayMs?: number;
@@ -84,7 +78,7 @@ function gorevKur(sky: Awaited<ReturnType<typeof sahteSkydive>>, planlar: Array<
     return plan(p);
   });
   const servis = new EkranGoreviServisi({
-    skydive: sky.kopru, acikMi: () => secenek.acik !== false, planla, platform: 'win32', beklemeMs: 1, yoklamaMs: 3, onayMs: secenek.onayMs ?? 1000,
+    skydive: sky.motor, acikMi: () => secenek.acik !== false, planla, platform: 'win32', beklemeMs: 1, yoklamaMs: 3, onayMs: secenek.onayMs ?? 1000,
     calistir: async (istek) => {
       if (istek.eylem === 'pencereler') return { ok: true, pencereler: [{ ...(secenek.pencere ?? { baslik: 'Not Defteri', surec: 'notepad' }), onPlanda: true }] };
       if (istek.eylem === 'incele') return { ok: true, ogeler: secenek.ogeler ?? [] };
@@ -100,58 +94,63 @@ function gorevKur(sky: Awaited<ReturnType<typeof sahteSkydive>>, planlar: Array<
 }
 const bulunamadi = () => { throw new BilgisayarUiHatasi(404, 'yok', 'hedef_bulunamadi'); };
 
-describe('Skydive köprüsü', () => {
-  it('özel kanalı ve eski sürümün 127.0.0.1 portunu konuşur', async () => {
-    for (const http of [false, true]) {
-      const { kopru } = await sahteSkydive({ http });
-      expect(await kopru.durum()).toEqual({ hal: 'hazir', faz: 'idle' });
-      expect(await kopru.gozle()).toEqual({ mime: 'image/jpeg', veri: '/9j/4AAQ' });
-    }
+describe('gömülü motor', () => {
+  it('iş istenince açılır, tek süreç kullanır, kapatınca kapanır ve yeniden açılabilir', async () => {
+    const { motor, baslat, bagli } = sahteSkydive();
+    expect(baslat).not.toHaveBeenCalled();
+    expect(await Promise.all([motor.durum(), motor.durum()])).toEqual([{ hal: 'hazir', faz: 'idle' }, { hal: 'hazir', faz: 'idle' }]);
+    expect(await motor.gozle()).toEqual({ mime: 'image/png', veri: 'iVBO' });
+    expect(baslat).toHaveBeenCalledTimes(1);
+    motor.kapat();
+    expect(bagli()).toBe(false);
+    expect((await motor.durum()).hal).toBe('hazir');
+    expect(baslat).toHaveBeenCalledTimes(2);
+    expect((await new SkydiveMotoru({ platform: 'linux' }).durum()).hal).toBe('desteklenmiyor');
   });
 
-  it('kurulu değil, köprü kapalı, kapanmış süreç, süresi dolmuş kayıt ve yanıt vermeme ayrılır', async () => {
-    const bos = gecici();
-    expect(await new SkydiveKoprusu({ klasor: path.join(bos, 'mcp'), exe: path.join(bos, 'yok.exe') }).durum()).toEqual({ hal: 'kurulu_degil' });
-    writeFileSync(path.join(bos, 'Open Skydive.exe'), '');
-    expect(await new SkydiveKoprusu({ klasor: path.join(bos, 'mcp'), exe: path.join(bos, 'Open Skydive.exe') }).durum()).toEqual({ hal: 'kopru_kapali' });
-    const sky = await sahteSkydive();
-    sky.kopruYaz({ pid: 2 ** 30 });
-    expect((await sky.kopru.durum()).hal).toBe('kopru_kapali');
-    sky.kopruYaz({ expiresAt: '2020-01-01T00:00:00Z' });
-    expect((await sky.kopru.durum()).hal).toBe('kopru_kapali');
-    sky.kopruYaz();
-    sky.sustur();
-    expect((await sky.kopru.durum()).hal).toBe('ulasilamiyor');
+  it('onay isteyen adım onaydan önce motora gitmez; eski kartın numarası yeni adımı onaylamaz', async () => {
+    const { motor, eylemler } = sahteSkydive({ onay: 'yok' });
+    expect(await motor.yap([{ name: 'click', x: 1, y: 2 }], 'ilk', true)).toBe('review');
+    const eski = motor.bekleyenOnay()!.no;
+    await expect(motor.yap([{ name: 'click', x: 3, y: 4 }], 'araya giren', false)).rejects.toMatchObject({ kod: 'skydive_mesgul' });
+    expect(motor.onayla(eski, false)).toBe(true);
+    await motor.yap([{ name: 'click', x: 5, y: 6 }], 'ikinci', true);
+    expect(motor.onayla(eski, true)).toBe(false);
+    await new Promise((c) => setTimeout(c, 10));
+    expect(eylemler).toEqual([]);
+    expect(motor.onayla(motor.bekleyenOnay()!.no, true)).toBe(true);
+    await vi.waitFor(async () => expect((await motor.durum()).faz).toBe('done'));
+    expect(eylemler).toEqual([[{ name: 'click', x: 5, y: 6 }]]);
   });
 
-  it('paylaşım yok, Guide only, prova ve meşgul halleri bildirilir', async () => {
-    const { kopru, d } = await sahteSkydive();
-    for (const [degisen, hal] of [[{ sharing: false }, 'paylasim_yok'], [{ suspended: true }, 'paylasim_yok'], [{ guide: true }, 'yalniz_isaret'], [{ dryRun: true }, 'prova'], [{ phase: 'review' }, 'mesgul']] as const) {
-      const onceki = { ...d };
-      Object.assign(d, degisen);
-      expect((await kopru.durum()).hal).toBe(hal);
-      for (const k of Object.keys(d)) delete d[k];
-      Object.assign(d, onceki);
-    }
+  it('motor çökerse ya da donarsa çağıran beklemez', async () => {
+    const a = sahteSkydive();
+    await a.motor.durum();
+    a.sustur();
+    const p = a.motor.gozle();
+    await new Promise((c) => setTimeout(c, 5));
+    a.cok();
+    await expect(p).rejects.toMatchObject({ kod: 'skydive_acilmadi' });
+    const b = sahteSkydive();
+    await b.motor.durum();
+    b.sustur();
+    await expect(b.motor.gozle()).rejects.toMatchObject({ kod: 'skydive_acilmadi' });
+    expect(b.bagli()).toBe(false);
   });
 
-  it('belirteci yalnız Skydive kanalına yollar: Windows\'ta başka kanal adı kabul edilmez', async () => {
-    const klasor = gecici();
-    const yaz = (socketPath: string) => writeFileSync(path.join(klasor, 'bridge.json'),
-      JSON.stringify({ transport: 'ipc', pid: process.pid, token: BELIRTEC, sessionId: 'oturum-kimligi-0001', socketPath }));
-    const kopru = new SkydiveKoprusu({ platform: 'win32', klasor, exe: path.join(klasor, 'yok.exe') });
-    yaz('\\\\.\\pipe\\baska-kanal-123456');
-    expect((await kopru.durum()).hal).toBe('kopru_kapali');
-    yaz('\\\\sunucu\\pipe\\open-skydive-abcdef123456-0123456789abcdef');
-    expect((await kopru.durum()).hal).toBe('kopru_kapali');
-    yaz('\\\\.\\pipe\\open-skydive-abcdef123456-0123456789abcdef');
-    expect((await kopru.durum()).hal).toBe('ulasilamiyor'); // kanal adı geçerli, dinleyen yok
+  it.runIf(process.platform === 'win32')('gerçek motor açılır, ekranı PNG olarak verir ve Nova bırakınca çıkar', async () => {
+    const motor = new SkydiveMotoru();
+    temizlik.push(() => motor.kapat());
+    expect((await motor.durum()).hal).toBe('hazir');
+    const { mime, veri } = await motor.gozle();
+    expect(mime).toBe('image/png');
+    expect(Buffer.from(veri.slice(0, 12), 'base64').subarray(1, 4).toString()).toBe('PNG');
   });
 });
 
 describe('ekranda_yap', () => {
   it('adıyla bulunan adımları Nova\'nın eliyle onaysız yapar, Türkçe metni bozmaz', async () => {
-    const sky = await sahteSkydive();
+    const sky = sahteSkydive();
     const g = gorevKur(sky, [
       { eylem: 'uygulama_ac', ad: 'not defteri' },
       { eylem: 'tikla', hedef: 'Yeni sekme', nokta: [10, 20] },
@@ -171,8 +170,8 @@ describe('ekranda_yap', () => {
     expect(g.gecmisler.at(-1)).toHaveLength(4);
   });
 
-  it('adıyla bulunamayan öğeyi Skydive koordinatla yapar ([y, x] → x, y) ve onayı bekler', async () => {
-    const sky = await sahteSkydive();
+  it('adıyla bulunamayan öğeyi motor koordinatla yapar ([y, x] → x, y); izni işte bir kez ister', async () => {
+    const sky = sahteSkydive();
     const g = gorevKur(sky, [
       { eylem: 'tikla', hedef: 'yeşil ikon', nokta: [250, 700], ozet: 'Yeşil ikona basıyorum' },
       { eylem: 'yaz', hedef: 'Ara', metin: 'çığ', nokta: [100, 500] },
@@ -182,35 +181,37 @@ describe('ekranda_yap', () => {
     await g.servis.basla('yeşil ikona bas');
     await vi.waitFor(() => expect(g.servis.durum()!.durum).toBe('onay_bekliyor'), { interval: 1 });
     expect(await g.bitene()).toMatchObject({ durum: 'bitti' });
-    expect(sky.eylemler.map((e) => e.actions)).toEqual([
+    expect(sky.eylemler).toEqual([
       [{ name: 'click', x: 700, y: 250 }],
       [{ name: 'click', x: 500, y: 100 }, { name: 'type', text: 'çığ' }],
       [{ name: 'scroll', dy: 500 }],
     ]);
-    expect(sky.eylemler[0]!.goal).toBe('Nova · Yeşil ikona basıyorum');
+    // Sıradan adımlara iş başına bir kez izin istenir.
+    expect(sky.onaylar).toEqual(['Yeşil ikona basıyorum']);
   });
 
-  it('kritik adım Nova\'nın elinden geçmez; Skydive\'a kapatılamayan onay notuyla gider', async () => {
+  it('kritik adım Nova\'nın elinden geçmez; her seferinde onay ister', async () => {
     for (const p of [
       { eylem: 'tikla', hedef: 'Gönder', nokta: [1, 2] }, { eylem: 'tikla', hedef: 'Abone ol', nokta: [1, 2] },
       { eylem: 'tus', tus: 'enter', kritik: true, ozet: 'Mesajı yolluyorum' },
     ] as Array<Partial<EkranPlani>>) {
-      const sky = await sahteSkydive();
+      const sky = sahteSkydive();
       const g = gorevKur(sky, [p, { eylem: 'bitti', ozet: 'ok' }]);
       await g.servis.basla('mesajı yolla');
       await g.bitene();
       expect(g.istekler).toEqual([]);
-      expect(sky.eylemler[0]!.actions[0]!.review).toMatch(/^Nova · /);
+      expect(sky.onaylar).toHaveLength(1);
     }
   });
 
   it('terminale yazmak hep onay ister', async () => {
-    const sky = await sahteSkydive();
+    const sky = sahteSkydive();
     const g = gorevKur(sky, [{ eylem: 'yaz', hedef: 'Terminal', metin: 'dir' }, { eylem: 'bitti', ozet: 'ok' }], { pencere: { baslik: 'PowerShell', surec: 'WindowsTerminal' } });
     await g.servis.basla('klasörü listele');
     await g.bitene();
     expect(g.istekler).toEqual([]);
-    expect(sky.eylemler[0]!.actions).toEqual([{ name: 'type', text: 'dir', review: expect.any(String) }]);
+    expect(sky.eylemler[0]).toEqual([{ name: 'type', text: 'dir' }]);
+    expect(sky.onaylar).toHaveLength(1);
   });
 
   it('parola, kart ve kod alanına iki yoldan da yazmaz', async () => {
@@ -224,28 +225,28 @@ describe('ekranda_yap', () => {
       [{ eylem: 'yaz', hedef: 'kutu', metin: 'abc' }, { el: bulunamadi, ogeler: 'okunamadı' }],
     ];
     for (const [p, secenek] of durumlar) {
-      const sky = await sahteSkydive();
+      const sky = sahteSkydive();
       const g = gorevKur(sky, [p], secenek);
       await g.servis.basla('giriş yap');
       expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('Parola') });
       expect(sky.eylemler).toEqual([]);
     }
-    const sky = await sahteSkydive();
+    const sky = sahteSkydive();
     await expect(gorevKur(sky, []).servis.basla('şifre: gizli123 yaz')).rejects.toMatchObject({ kod: 'hassas_veri' });
   });
 
   it('banka ya da ödeme sayfasında görüntü almadan durur', async () => {
-    const sky = await sahteSkydive();
+    const sky = sahteSkydive();
     const g = gorevKur(sky, [{ eylem: 'bitti' }], { pencere: { baslik: 'Garanti BBVA İnternet - Chrome', surec: 'chrome' } });
     await g.servis.basla('bakiyeme bak');
     expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('Banka') });
     expect(g.planla).not.toHaveBeenCalled();
-    expect(sky.olaylar).not.toContain('/v1/observe');
+    expect(sky.olaylar).not.toContain('gozle');
   });
 
-  it('Nova\'nın onay kartına ya da Skydive\'ın onay düğmesine basmaz', async () => {
-    for (const pencere of [{ baslik: 'Nova', surec: 'Nova' }, { baslik: 'Open Skydive', surec: 'Open Skydive' }, { baslik: 'Nova · Personal AI Assistant - Google Chrome', surec: 'chrome' }]) {
-      const sky = await sahteSkydive();
+  it('Nova\'nın kendi onay kartına basmaz', async () => {
+    for (const pencere of [{ baslik: 'Nova', surec: 'Nova' }, { baslik: 'Nova · Personal AI Assistant - Google Chrome', surec: 'chrome' }]) {
+      const sky = sahteSkydive();
       const g = gorevKur(sky, [{ eylem: 'tikla', hedef: 'Onayla', nokta: [5, 5] }, { eylem: 'bitti', ozet: 'x' }], { pencere });
       await g.servis.basla('onayla');
       await g.bitene();
@@ -255,63 +256,78 @@ describe('ekranda_yap', () => {
     }
   });
 
-  it('onay verilmezse, sen devralırsan ya da onay hiç gelmezse durur ve arkada iş bırakmaz', async () => {
-    for (const [onay, mesaj] of [['red', 'onaylanmadı'], ['devral', 'sen aldın'], ['yok', 'onayı gelmedi']] as const) {
-      const sky = await sahteSkydive({ onay });
+  it('iş izni kritik adımı kapsamaz: her kritik adım ayrıca sorulur, izin sonraki işe geçmez', async () => {
+    const sky = sahteSkydive();
+    const adimlar: Array<Partial<EkranPlani>> = [
+      { eylem: 'tikla', hedef: 'ikon', nokta: [1, 1], ozet: 'sıradan 1' }, { eylem: 'tikla', hedef: 'ikon 2', nokta: [2, 2], ozet: 'sıradan 2' },
+      { eylem: 'tikla', hedef: 'Sil', nokta: [3, 3], ozet: 'sil 1' }, { eylem: 'tikla', hedef: 'Gönder', nokta: [4, 4], ozet: 'gönder' }, { eylem: 'bitti', ozet: 'ok' },
+    ];
+    const g = gorevKur(sky, [...adimlar, adimlar[1]!, { eylem: 'bitti', ozet: 'ok' }], { el: bulunamadi });
+    await g.servis.basla('bir iş yap');
+    await g.bitene();
+    expect(sky.onaylar).toEqual(['sıradan 1', 'sil 1', 'gönder']);
+    await g.servis.basla('ikinci iş');
+    await g.bitene();
+    expect(sky.onaylar.at(-1)).toBe('sıradan 2');
+    expect(sky.onaylar).toHaveLength(4);
+  });
+
+  it('onay verilmezse, sen devralırsan, Esc\'e basarsan ya da onay hiç gelmezse durur ve motoru kapatır', async () => {
+    for (const [secenek, mesaj, adim] of [[{ onay: 'red' }, 'Onaylamadın', 0], [{ sonuc: { tamam: false, kod: 'kullanici' } }, 'sen aldın', 1], [{ onay: 'yok' }, 'Onay gelmedi', 0]] as const) {
+      const sky = sahteSkydive(secenek);
       const g = gorevKur(sky, [{ eylem: 'cift_tikla', hedef: 'dosya', nokta: [5, 5] }], { onayMs: 40 });
       await g.servis.basla('dosyayı aç');
       expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining(mesaj) });
-      expect(sky.eylemler).toHaveLength(1);
-      expect(sky.olaylar.at(-1)).toBe('/v1/stop');
+      expect(sky.eylemler).toHaveLength(adim);
+      expect(sky.bagli()).toBe(false);
+      expect(g.servis.durum()!.onay).toBeUndefined();
     }
+    const sky = sahteSkydive({ onay: 'yok' });
+    const g = gorevKur(sky, [{ eylem: 'tikla', hedef: 'x', nokta: [5, 5] }], { el: bulunamadi });
+    await g.servis.basla('tıkla');
+    await vi.waitFor(() => expect(g.servis.durum()!.onay).toMatchObject({ tekSefer: false }), { interval: 1 });
+    sky.esc();
+    expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: 'Durdurdum.' });
+    expect(sky.eylemler).toEqual([]);
   });
 
   it('"dur" onay beklerken de düşünürken de işi hemen keser; ardından yeni iş başlar', async () => {
-    const sky = await sahteSkydive({ onay: 'yok' });
+    const sky = sahteSkydive({ onay: 'yok' });
     const g = gorevKur(sky, [{ eylem: 'sag_tikla', hedef: 'dosya', nokta: [5, 5] }], { onayMs: 5000 });
     await g.servis.basla('dosyaya sağ tıkla');
     await vi.waitFor(() => expect(g.servis.durum()!.durum).toBe('onay_bekliyor'), { interval: 1 });
     await expect(g.servis.basla('başka iş yap')).rejects.toMatchObject({ kod: 'gorev_suruyor' });
     expect(await g.servis.dur()).toMatchObject({ durum: 'durdu', mesaj: 'Durdurdum.' });
-    expect(sky.d.phase).toBe('idle');
+    expect(sky.bagli()).toBe(false);
     expect(await g.servis.basla('yeniden dene')).toMatchObject({ durum: 'calisiyor' });
     await g.servis.dur();
   });
 
   it('aynı anda gelen iki istekten yalnız biri başlar', async () => {
-    const g = gorevKur(await sahteSkydive(), [{ eylem: 'bekle' }]);
+    const g = gorevKur(sahteSkydive(), [{ eylem: 'bekle' }]);
     const sonuc = await Promise.allSettled([g.servis.basla('bir iş'), g.servis.basla('iki iş')]);
     expect(sonuc.map((s) => s.status).sort()).toEqual(['fulfilled', 'rejected']);
     await g.servis.dur();
   });
 
-  it('bağlantı kapalı, Skydive yok ya da hazır değilse anlaşılır nedenle başlamaz', async () => {
-    const sky = await sahteSkydive();
+  it('ayar kapalıysa motoru açmadan, motor açılamıyorsa anlaşılır nedenle başlamaz', async () => {
+    const sky = sahteSkydive();
     await expect(gorevKur(sky, [], { acik: false }).servis.basla('bir iş yap')).rejects.toMatchObject({ kod: 'skydive_kapali' });
-    sky.d.guide = true;
+    expect(sky.baslat).not.toHaveBeenCalled();
+    sky.baslat.mockImplementationOnce(() => {
+      const s = Object.assign(new EventEmitter(), { connected: false, send: () => true, disconnect() {}, kill: () => true });
+      setTimeout(() => s.emit('exit', 1), 1);
+      return s;
+    });
     const g = gorevKur(sky, [{ eylem: 'bitti', ozet: 'ok' }]);
-    await expect(g.servis.basla('bir iş yap')).rejects.toMatchObject({ kod: 'skydive_yalniz_isaret', message: expect.stringContaining('Guide only') });
+    await expect(g.servis.basla('bir iş yap')).rejects.toMatchObject({ kod: 'skydive_acilmadi' });
     expect(g.servis.durum()).toBeUndefined();
-    sky.d.guide = false;
     await g.servis.basla('bir iş yap');
     expect(await g.bitene()).toMatchObject({ durum: 'bitti' });
-    rmSync(path.join(sky.klasor, 'bridge.json'));
-    await expect(g.servis.basla('bir iş yap')).rejects.toMatchObject({ kod: 'skydive_kopru_kapali' });
   });
 
-  it('iş sürerken paylaşım kapanırsa ya da Skydive donarsa durur', async () => {
-    const sky = await sahteSkydive();
-    const g = gorevKur(sky, [{ eylem: 'tikla', hedef: 'A' }], { el: () => { sky.d.sharing = false; return { ok: true }; } });
-    await g.servis.basla('tıkla dur');
-    expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('paylaşmıyor') });
-    const donan = await sahteSkydive();
-    const h = gorevKur(donan, [{ eylem: 'tikla', hedef: 'A' }], { el: () => { donan.sustur(); return { ok: true }; } });
-    await h.servis.basla('tıkla dur');
-    expect(await h.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('yanıt vermiyor') });
-  });
-
-  it('sonucu belirsiz tıklamayı ikinci elle tekrarlamaz; ekran değişmezse Skydive dener, sonra bırakır', async () => {
-    const sky = await sahteSkydive();
+  it('sonucu belirsiz tıklamayı ikinci elle tekrarlamaz; ekran değişmezse motor dener, sonra bırakır', async () => {
+    const sky = sahteSkydive();
     const el = vi.fn(() => { throw new BilgisayarUiHatasi(504, 'x', 'zaman_asimi'); });
     const g = gorevKur(sky, [{ eylem: 'tikla', hedef: 'Aç', nokta: [5, 5] }], { el });
     await g.servis.basla('aç');
@@ -322,10 +338,10 @@ describe('ekranda_yap', () => {
   });
 
   it('Gemini bozuk yanıt verirse yeniden sorar, kota dolarsa söyler', async () => {
-    const g = gorevKur(await sahteSkydive(), [new Error('bozuk'), new Error('bozuk'), { eylem: 'bitti', ozet: 'ok' }]);
+    const g = gorevKur(sahteSkydive(), [new Error('bozuk'), new Error('bozuk'), { eylem: 'bitti', ozet: 'ok' }]);
     await g.servis.basla('bir iş yap');
     expect(await g.bitene()).toMatchObject({ durum: 'bitti' });
-    const k = gorevKur(await sahteSkydive(), [new Error('429 RESOURCE_EXHAUSTED key=AIzaSyA-gizli')]);
+    const k = gorevKur(sahteSkydive(), [new Error('429 RESOURCE_EXHAUSTED key=AIzaSyA-gizli')]);
     await k.servis.basla('bir iş yap');
     expect(await k.bitene()).toMatchObject({ durum: 'hata', mesaj: 'Gemini kotası doldu, ekrandaki işi durdurdum.' });
     expect(() => planCoz('{"eylem":"komut_calistir"}')).toThrow();
@@ -334,8 +350,8 @@ describe('ekranda_yap', () => {
 });
 
 describe('katalog, panel ve ayar', () => {
-  it('ekranda_yap katalogdan başlar, okunur, durur; eski tıklama yolu Skydive\'sız aynı kalır', async () => {
-    const sky = await sahteSkydive();
+  it('ekranda_yap katalogdan başlar, okunur, durur; eski tıklama yolu aynı kalır', async () => {
+    const sky = sahteSkydive();
     const { servis } = gorevKur(sky, [{ eylem: 'bekle' }]);
     const katalog = new BilgisayarKatalogServisi({ platform: 'win32', psCalistir: async () => ({ ok: true }), ekranGorevi: () => servis });
     expect(await katalog.calistir({ eylem: 'ekranda_yap', islem: 'durum' })).toMatchObject({ durum: 'yok' });
@@ -358,7 +374,7 @@ describe('katalog, panel ve ayar', () => {
     g.basladi({ gorevId: 'a', durum: 'calisiyor' });
     expect(g.calisiyor()).toBe(true);
     await vi.waitFor(() => expect(g.calisiyor()).toBe(false));
-    expect(soyle.mock.calls.flat()).toEqual(['Skydive onayını bekliyorum.', 'Spotify çalıyor.']);
+    expect(soyle.mock.calls.flat()).toEqual(['Ekrandaki adım için onayını bekliyorum.', 'Spotify çalıyor.']);
 
     const istek = vi.fn(async (_yol: string, govde: { islem: string }) => ({ gorevId: 'b', durum: govde.islem === 'dur' ? 'durdu' : 'calisiyor', mesaj: 'Durdurdum.' }));
     const h = ekranGoreviKur({ istek, soyle, doc: undefined, aralikMs: 1 });
@@ -384,10 +400,9 @@ describe('katalog, panel ve ayar', () => {
     writeFileSync(dosya, JSON.stringify({ port: 4545 }));
     const dur = vi.fn(async () => undefined);
     const app = Fastify();
-    const sky = await sahteSkydive();
-    await app.register(skydiveApi, { skydive: sky.kopru, ekranGorevi: { dur }, configDosyasi: dosya, platform: 'win32' });
-    expect((await app.inject('/api/skydive/durum')).json()).toMatchObject({ acik: false, destekleniyor: true, hal: 'hazir' });
-    expect(JSON.stringify((await app.inject('/api/skydive/durum')).json())).not.toContain(BELIRTEC);
+    const sky = sahteSkydive();
+    await app.register(skydiveApi, { skydive: sky.motor, ekranGorevi: { dur }, configDosyasi: dosya, platform: 'win32' });
+    expect((await app.inject('/api/skydive/durum')).json()).toMatchObject({ acik: false, destekleniyor: true });
     expect((await app.inject({ method: 'POST', url: '/api/skydive/ayar', payload: { acik: true } })).json()).toEqual({ acik: true });
     expect(JSON.parse(readFileSync(dosya, 'utf8'))).toEqual({ port: 4545, skydive: { acik: true } });
     expect(skydiveAcikMi(dosya)).toBe(true);
@@ -396,5 +411,11 @@ describe('katalog, panel ve ayar', () => {
     expect(skydiveAcikMi(dosya)).toBe(false);
     expect(dur).toHaveBeenCalledTimes(1);
     expect((await app.inject({ method: 'POST', url: '/api/skydive/ayar', payload: { acik: 'evet' } })).statusCode).toBe(400);
+    const onay = (payload: Record<string, unknown>, remoteAddress = '127.0.0.1') => app.inject({ method: 'POST', url: '/api/skydive/onay', payload, remoteAddress });
+    expect((await onay({ no: 1, kabul: true })).statusCode).toBe(409);
+    const onayla = vi.spyOn(sky.motor, 'onayla').mockReturnValue(true);
+    expect((await onay({ no: 1, kabul: true }, '100.64.0.5')).statusCode).toBe(403);
+    expect(onayla).not.toHaveBeenCalled();
+    expect((await onay({ no: 1, kabul: true })).json()).toEqual({ ok: true });
   });
 });

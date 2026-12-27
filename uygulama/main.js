@@ -29,6 +29,7 @@ const {
   kardesSurecCanliMi,
 } = require('./kimlik.js');
 const { t } = require('./dil.js');
+const { kapsulOlustur } = require('./kapsul.js');
 const { sdkHazirla } = require('./sdk.js');
 const { guncellemeBul, kurulumuIndir, kurulumuBaslat } = require('./guncelleme.js');
 
@@ -586,6 +587,11 @@ function pencereOlustur() {
     if (istek === 'kur') void guncellemeyiKur();
     return guncellemeOzeti();
   });
+  const kapsul = kapsulOlustur({ BrowserWindow, screen, koken: HEDEF_KOKEN });
+  ipcMain.handle('nova:kapsul', (event, ac) => {
+    if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
+    if (ac === true) kapsul.ac(); else kapsul.kapat();
+  });
   const uyandirmaGoster = (event) => {
     if (panelIpcYetkiliMi(event, pencere) && (tepside || pencere.isMinimized())) tepsidenAc();
   };
@@ -600,6 +606,8 @@ function pencereOlustur() {
     ipcMain.removeHandler('orkestra:display');
     ipcMain.removeHandler('orkestra:wake-prefs');
     ipcMain.removeHandler('nova:guncelleme');
+    ipcMain.removeHandler('nova:kapsul');
+    kapsul.kapat();
     ipcMain.off('orkestra:wake-show', uyandirmaGoster);
     ipcMain.off('orkestra:wake-state', uyandirmaDurumuYaz);
     ipcMain.removeHandler('orkestra:tray-close');

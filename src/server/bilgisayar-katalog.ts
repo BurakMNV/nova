@@ -1281,10 +1281,10 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
       ...(girdi.pencere ? { pencere: girdi.pencere } : {}),
     }, { ekKritikKontrol: baglam.ekKritikKontrol })) as unknown as Record<string, unknown>,
   },
-  // Skydive'ın paylaştığı ekrana bakıp işi sonuna kadar götürür; hemen döner, ilerlemesi `durum` ile okunur.
+  // Öndeki pencerenin ekranına bakıp işi sonuna kadar götürür; hemen döner, ilerlemesi `durum` ile okunur.
   {
     ad: 'ekranda_yap',
-    aciklama: 'Çok adımlı ekran işini tıklayıp yazarak yap (Skydive).',
+    aciklama: 'Çok adımlı ekran işini tıklayıp yazarak yap.',
     risk: 'yok',
     sema: z.object({
       gorev: z.string().trim().min(3).max(600).optional(),

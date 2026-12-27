@@ -1,0 +1,5 @@
+Open Skydive'ın Windows giriş motoru (fare, klavye, pencere kimliği)
+Kaynak: https://github.com/Valen-Team/open-skydive  v0.6.6  a083aababd08eec1218ecaccdbe39c4365e28cf9
+Lisans: Apache-2.0 (LICENSE)
+Değişmeden: desktop/windows.mjs, src/viewport.mjs. Kısaltıldı: src/actions.mjs.
+motor.mjs ve goruntu.mjs Nova'nındır.

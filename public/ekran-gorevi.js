@@ -1,9 +1,11 @@
 // Ekranda süren iş (bilgisayar → ekranda_yap): sunucu adım adım çalışır, panel ilerlemeyi gösterir,
 // "dur" sözünü ya da Durdur düğmesini iletir ve sonucu söyler.
+import { ekranKartiKur } from './ekran-karti.js';
+
 const BITTI = new Set(['bitti', 'soru', 'durdu', 'hata']);
 
-/** Skydive onayı her tıklamada istenir; sesli uyarı işte bir kez, kartta her seferinde. */
-export function ekranGoreviKur({ istek, soyle, doc = globalThis.document, aralikMs = 800 }) {
+/** Onay uyarısı işte bir kez sesli söylenir, kartta her seferinde görünür. */
+export function ekranGoreviKur({ istek, soyle, doc = globalThis.document, aralikMs = 800, kapsul = globalThis.novaKapsul }) {
   let gorevId;
   let kart;
   let zamanlayici;
@@ -18,28 +20,21 @@ export function ekranGoreviKur({ istek, soyle, doc = globalThis.document, aralik
     sonEsc = olay.timeStamp;
   }
 
-  function kartiYaz(metin) {
-    if (!doc?.createElement || !doc.body) return;
+  function kartiYaz(d) {
+    if (kapsul || !doc?.createElement || !doc.body) return;
     if (!kart) {
-      kart = doc.createElement('div');
-      kart.className = 'alice-hatirlatma alice-ekran-gorevi';
-      kart.setAttribute('role', 'status');
-      const yazi = doc.createElement('strong');
-      const durdur = doc.createElement('button');
-      durdur.type = 'button';
-      durdur.textContent = 'Durdur';
-      durdur.addEventListener('click', () => void dur());
-      kart.replaceChildren(yazi, durdur);
-      doc.body.append(kart);
+      kart = ekranKartiKur({ istek, dur, doc });
+      doc.body.append(kart.kart);
     }
-    kart.firstChild.textContent = metin;
+    kart.yaz(d);
   }
 
   function bitir(mesaj) {
     clearTimeout(zamanlayici);
     gorevId = undefined;
     doc?.removeEventListener?.('keydown', escDinle, true);
-    kart?.remove();
+    kart?.kart.remove();
+    if (kapsul) void kapsul.kapat();
     kart = undefined;
     if (mesaj) soyle(mesaj);
   }
@@ -58,10 +53,10 @@ export function ekranGoreviKur({ istek, soyle, doc = globalThis.document, aralik
       if (d.gorevId !== id) return bitir();
       if (BITTI.has(d.durum)) return bitir(d.mesaj);
       const onay = d.durum === 'onay_bekliyor';
-      kartiYaz(onay ? `Skydive onayını bekliyor: ${d.mesaj}` : `Ekranda çalışıyorum: ${d.mesaj}`);
+      kartiYaz(d);
       if (onay && !onaySoylendi) {
         onaySoylendi = true;
-        soyle('Skydive onayını bekliyorum.');
+        soyle('Ekrandaki adım için onayını bekliyorum.');
       }
     }
     zamanlayici = setTimeout(() => void yokla(id), aralikMs);
@@ -74,7 +69,7 @@ export function ekranGoreviKur({ istek, soyle, doc = globalThis.document, aralik
       const d = await istek('/api/alice/bilgisayar', { eylem: 'ekranda_yap', islem: 'dur' });
       if (gorevId === id) bitir(d?.mesaj || 'Durdurdum.');
     } catch {
-      soyle('Durduramadım; Skydive\'da Esc\'e bas.');
+      soyle('Durduramadım; iki kez Esc\'e bas.');
     }
   }
 
@@ -87,7 +82,8 @@ export function ekranGoreviKur({ istek, soyle, doc = globalThis.document, aralik
       kopuk = 0;
       sonEsc = -Infinity;
       doc?.addEventListener?.('keydown', escDinle, true);
-      kartiYaz('Ekranda çalışıyorum');
+      if (kapsul) void kapsul.ac();
+      kartiYaz({});
       void yokla(gorevId);
     },
     calisiyor: () => Boolean(gorevId),

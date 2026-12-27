@@ -1,0 +1,26 @@
+@font-face {
+  font-family: "Manrope";
+  src: url("./fonts/manrope-latin-ext.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Manrope";
+  src: url("./fonts/manrope-latin.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+html.kapsul, html.kapsul body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+.ekran-karti { position: fixed; inset: 6px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; border: 1px solid rgba(168, 216, 255, 0.42); border-radius: 18px; background: #09132b; color: #f2f7ff; font: 600 14px/1.4 "Manrope", "Segoe UI Variable", system-ui, sans-serif; }
+.ekran-karti-yazi { flex: 1; min-width: 0; }
+.ekran-karti-yazi strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 650; overflow-wrap: anywhere; }
+.ekran-karti-yazi small { display: block; margin-top: 2px; color: #b9c8e2; font-size: 13px; font-weight: 500; }
+.ekran-karti button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 12px; background: rgba(255, 255, 255, 0.1); color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
+.ekran-karti button:hover { background: rgba(255, 255, 255, 0.18); }
+.ekran-karti button.onayla { border-color: #3d7bff; background: #2f6df6; }
+.ekran-karti button.onayla:hover { background: #4a82ff; }
+.ekran-karti button:disabled { opacity: 0.55; cursor: default; }
+.ekran-karti [hidden] { display: none !important; }

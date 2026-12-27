@@ -120,10 +120,10 @@ Nova can act on your computer, so it is built to ask first:
   through Nova is blocked.
 - **Sensitive fields stay untouched.** In-app typing never writes into or reads password, card or
   ID-number fields; banking and payment pages need approval.
-- **On-screen tasks with Skydive (optional).** Connect [Open Skydive](https://github.com/Valen-Team/open-skydive) in
-  Settings → Skydive and Nova carries out a multi-step task by looking at the screen. Skydive asks you to approve controls Nova
-  can't find by name and steps like send or delete. While a task runs, an image of the shared area goes to Google with your own
-  Gemini key; it is off by default.
+- **Screen control (optional, Windows).** Turn it on in Settings → Screen control and Nova carries out a multi-step task by
+  looking at the screen, with the [Open Skydive](https://github.com/Valen-Team/open-skydive) input engine built in (Apache-2.0,
+  nothing else to install). It asks before steps like send or delete. While a task runs, an image of that screen goes to
+  Google with your own Gemini key; it is off by default.
 - **Stop at any time.** While Nova is controlling the screen, press **Esc twice** to stop it.
 - **Local only.** The panel binds to `127.0.0.1` and uses a per-install token; it is never exposed to
   your network.

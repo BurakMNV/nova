@@ -2502,23 +2502,7 @@ html[data-hareket="az"].inci.kobalt :is(#kutu-liste, #proje-panel, #proje-yeni-f
   .inci.kobalt .uygulama #komut :is(#kutu-liste [role="option"], #proje-panel .proje-satir), .inci.kobalt .apple-sec-oge { min-height: 44px; }
 }
 
-/* Ekranda süren iş kartı: üst ortada durur, komut kutusunu örtmez */
-.inci.kobalt .alice-ekran-gorevi {
-  top: 66px;
-  right: auto;
-  bottom: auto;
-  left: 50%;
-  width: max-content;
-  max-width: min(520px, calc(100vw - 32px));
-  transform: translateX(-50%);
-  padding: 10px 10px 10px 18px;
-  border: 1px solid rgba(168, 216, 255, 0.36);
-  border-radius: 18px;
-  background: rgba(9, 19, 43, 0.92);
-  box-shadow: 0 14px 40px rgba(0, 6, 20, 0.55);
-}
-.inci.kobalt .alice-ekran-gorevi strong { font: 600 14px/1.45 var(--yazi); color: #f2f7ff; }
-.inci.kobalt .alice-ekran-gorevi button { flex: none; min-height: 44px; padding: 0 18px; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 12px; background: rgba(255, 255, 255, 0.1); color: #fff; font: 650 14px/1 var(--yazi); cursor: pointer; }
-.inci.kobalt .alice-ekran-gorevi button:hover { background: rgba(255, 255, 255, 0.18); }
-.inci.kobalt .alice-ekran-gorevi button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (max-width: 700px) { .inci.kobalt .alice-ekran-gorevi { top: 104px; } }
+/* Ekranda süren iş kartı (tarayıcıda; uygulamada ayrı küçük pencere): üst ortada, komut kutusunu örtmez */
+.ekran-karti { inset: 66px auto auto 50%; z-index: 60; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); box-shadow: 0 14px 40px rgba(0, 6, 20, 0.55); }
+.ekran-karti button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 700px) { .ekran-karti { top: 104px; } }

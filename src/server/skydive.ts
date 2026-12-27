@@ -1,202 +1,186 @@
-// Open Skydive köprüsü (github.com/Valen-Team/open-skydive, Apache-2.0): kod alınmadı, yalnız yerel protokolü konuşulur.
-// Skydive ayarında "Allow local MCP auto-discovery" açıkken kullanıcıya özel bridge.json yazar; oradaki
-// adlandırılmış kanal (ya da eski sürümde 127.0.0.1 portu) üzerinden paylaşılan alana bakar ve eylem gönderir.
-// Tıklama, yazma ve tuş için onayı Skydive'ın kendisi sorar; Nova bu onayı veremez ve atlayamaz.
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
-import { request } from 'node:http';
-import { homedir } from 'node:os';
+// Nova'ya gömülü Skydive motoru (skydive-motor/, Open Skydive v0.6.6, Apache-2.0). Ayrı program kurulmaz:
+// Nova motoru iş başlayınca kendi alt süreci olarak açar, onayı kendi kartında sorar, iş bitince kapatır.
+import { fork, type ChildProcess } from 'node:child_process';
+import { statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BilgisayarUiHatasi } from './bilgisayar-ui.ts';
 import { configGuncelle, VERI_KOKU } from './config.ts';
 
 export const SKYDIVE_ZAMAN_ASIMI_MS = 10_000;
-const AZAMI_YANIT_BAYT = 25 * 1024 * 1024;
-const PIPE_RE = /^\\\\\.\\pipe\\open-skydive-[A-Za-z0-9._-]{8,128}$/;
+const MOTOR = fileURLToPath(new URL('./skydive-motor/motor.mjs', import.meta.url));
 
 export type SkydiveEylem =
-  | { name: 'click' | 'doubleClick' | 'rightClick'; x: number; y: number; review?: string }
+  | { name: 'click' | 'doubleClick' | 'rightClick'; x: number; y: number }
   | { name: 'scroll'; dy: number; x?: number; y?: number }
-  | { name: 'type'; text: string; review?: string }
-  | { name: 'key'; key: string; review?: string };
+  | { name: 'type'; text: string }
+  | { name: 'key'; key: string };
 
-export type SkydiveHal =
-  | 'hazir' | 'kurulu_degil' | 'kopru_kapali' | 'ulasilamiyor' | 'paylasim_yok' | 'yalniz_isaret' | 'prova' | 'mesgul';
-
-export interface SkydiveDurumu {
-  hal: SkydiveHal;
-  /** Skydive görev evresi: idle, thinking, running, review, paused, done, error. */
-  faz?: string;
-}
+/** idle: onaylanmadı ya da durduruldu; paused: kontrolü kullanıcı aldı. */
+export type SkydiveFaz = 'idle' | 'running' | 'review' | 'paused' | 'done' | 'error';
+export type SkydiveHal = 'hazir' | 'desteklenmiyor' | 'acilmadi' | 'mesgul';
+export interface SkydiveDurumu { hal: SkydiveHal; faz: SkydiveFaz }
 
 export const SKYDIVE_MESAJ: Readonly<Record<SkydiveHal, string>> = {
-  hazir: 'Skydive bağlı ve hazır.',
-  kurulu_degil: 'Open Skydive bu bilgisayarda kurulu değil.',
-  kopru_kapali: 'Skydive açık değil ya da yerel MCP bulma ayarı kapalı.',
-  ulasilamiyor: 'Skydive yanıt vermiyor. Skydive\'ı kapatıp yeniden aç.',
-  paylasim_yok: 'Skydive ekranı paylaşmıyor. Skydive\'da Control desktop ile bir alan seç.',
-  yalniz_isaret: 'Skydive\'da Guide only açık, bu yüzden tıklayamıyorum.',
-  prova: 'Skydive prova modunda, gerçek tıklama yapmıyor.',
-  mesgul: 'Skydive şu an başka bir iş yapıyor.',
+  hazir: 'Ekran kontrolü hazır.',
+  desteklenmiyor: 'Ekranda iş yapma şimdilik yalnız Windows\'ta çalışır.',
+  acilmadi: 'Ekran kontrolü açılamadı. Nova\'yı kapatıp yeniden aç.',
+  mesgul: 'Ekranda başka bir adım sürüyor.',
 };
 
-interface Adres { socketPath?: string; port?: number; token: string; sessionId?: string }
+type Yanit = Record<string, unknown> & { id?: number; olay?: string; tamam?: boolean; kod?: string };
+export type MotorSureci = Pick<ChildProcess, 'send' | 'kill' | 'on' | 'connected' | 'disconnect'>;
 
 export interface SkydiveSecenek {
   platform?: NodeJS.Platform;
-  env?: NodeJS.ProcessEnv;
-  klasor?: string;
-  exe?: string;
+  /** Testte sahte motor. */
+  baslat?: () => MotorSureci;
   zamanAsimiMs?: number;
 }
 
-function surecCanli(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (hata) {
-    return (hata as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
+interface Onay { no: number; amac: string; eylemler: SkydiveEylem[] }
 
-export class SkydiveKoprusu {
-  readonly exe: string;
+export class SkydiveMotoru {
+  private surec?: MotorSureci;
+  private acilis?: Promise<void>;
+  private readonly bekleyen = new Map<number, { coz: (y: Yanit) => void; red: (h: Error) => void }>();
+  private sira = 0;
+  private onayNo = 0;
+  private faz: SkydiveFaz = 'idle';
+  private onay?: Onay;
   private readonly platform: NodeJS.Platform;
-  private readonly klasor: string;
-  private readonly zamanAsimiMs: number;
+  /** Kullanıcı herhangi bir uygulamada iki kez Esc'e basınca. */
+  onEsc?: () => void;
 
-  constructor(secenek: SkydiveSecenek = {}) {
-    const env = secenek.env ?? process.env;
-    this.platform = secenek.platform ?? process.platform;
-    const yerel = env.LOCALAPPDATA?.trim() || path.join(homedir(), 'AppData', 'Local');
-    this.klasor = secenek.klasor ?? (env.SKYDIVE_MCP_DIR?.trim() || path.join(yerel, 'open-skydive', 'mcp'));
-    this.exe = secenek.exe ?? path.join(yerel, 'Programs', 'Open Skydive', 'Open Skydive.exe');
-    this.zamanAsimiMs = secenek.zamanAsimiMs ?? SKYDIVE_ZAMAN_ASIMI_MS;
+  constructor(private readonly s: SkydiveSecenek = {}) {
+    this.platform = s.platform ?? process.platform;
   }
 
-  /** Başka klasöre kurulmuşsa exe görünmez ama bir kez açıldıysa veri klasörü vardır. */
-  private varMi(): boolean {
-    return this.kurulu() || existsSync(this.klasor);
-  }
-
-  kurulu(): boolean {
-    return existsSync(this.exe);
-  }
-
-  /** bridge.json her çağrıda yeniden okunur: Skydive yeniden açılınca kanal ve belirteç değişir. */
-  private adresOku(): Adres | undefined {
-    try {
-      const dosya = path.join(this.klasor, 'bridge.json');
-      const bilgi = lstatSync(dosya);
-      if (!bilgi.isFile() || bilgi.size > 4096) return undefined;
-      const k = JSON.parse(readFileSync(dosya, 'utf8')) as Record<string, unknown>;
-      if (typeof k.token !== 'string' || !/^[\x21-\x7e]{32,256}$/.test(k.token)) return undefined;
-      if (typeof k.pid !== 'number' || !Number.isInteger(k.pid) || k.pid <= 0 || !surecCanli(k.pid)) return undefined;
-      if (typeof k.expiresAt === 'string' && Date.parse(k.expiresAt) <= Date.now()) return undefined;
-      if (k.transport === 'ipc') {
-        if (typeof k.socketPath !== 'string' || typeof k.sessionId !== 'string') return undefined;
-        // Belirteç yalnız Skydive'ın kendi yerel kanalına gider.
-        const uygun = this.platform === 'win32'
-          ? PIPE_RE.test(k.socketPath)
-          : path.dirname(path.resolve(k.socketPath)) === path.resolve(this.klasor);
-        return uygun ? { socketPath: k.socketPath, token: k.token, sessionId: k.sessionId } : undefined;
-      }
-      if (typeof k.port !== 'number' || !Number.isInteger(k.port) || k.port < 1 || k.port > 65535) return undefined;
-      return { port: k.port, token: k.token };
-    } catch {
-      return undefined;
-    }
-  }
-
-  private cagir(metot: 'GET' | 'POST', yol: string, govde?: unknown, signal?: AbortSignal): Promise<Record<string, unknown>> {
-    const adres = this.adresOku();
-    if (!adres) return Promise.reject(new BilgisayarUiHatasi(409, SKYDIVE_MESAJ.kopru_kapali, 'skydive_kopru_kapali'));
-    const veri = govde === undefined ? undefined : JSON.stringify(govde);
-    const sure = AbortSignal.timeout(this.zamanAsimiMs);
-    return new Promise((coz, red) => {
-      const ulasilamadi = () => red(signal?.aborted
-        ? signal.reason
-        : new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.ulasilamiyor, 'skydive_ulasilamiyor'));
-      const istek = request({
-        ...(adres.socketPath ? { socketPath: adres.socketPath } : { host: '127.0.0.1', port: adres.port }),
-        method: metot,
-        path: yol,
-        agent: false,
-        signal: signal ? AbortSignal.any([signal, sure]) : sure,
-        headers: {
-          authorization: `Bearer ${adres.token}`,
-          connection: 'close',
-          ...(adres.sessionId ? { 'x-skydive-session': adres.sessionId } : {}),
-          ...(veri ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(veri) } : {}),
-        },
-      }, (yanit) => {
-        const parcalar: Buffer[] = [];
-        let boyut = 0;
-        yanit.on('data', (p: Buffer) => {
-          boyut += p.length;
-          if (boyut > AZAMI_YANIT_BAYT) istek.destroy();
-          else parcalar.push(p);
-        });
-        yanit.on('error', ulasilamadi);
-        yanit.on('aborted', ulasilamadi);
-        yanit.on('end', () => {
-          let sonuc: Record<string, unknown>;
-          try {
-            sonuc = JSON.parse(Buffer.concat(parcalar).toString('utf8')) as Record<string, unknown>;
-          } catch {
-            ulasilamadi();
-            return;
-          }
-          // Skydive'ın hata metni Çince gelir; kullanıcıya kendi açıklamamız döner.
-          if ((yanit.statusCode ?? 0) !== 200) {
-            red(new BilgisayarUiHatasi(502, 'Skydive bu adımı kabul etmedi.', 'skydive_reddetti'));
-          } else coz(sonuc);
-        });
+  private ac(): Promise<void> {
+    if (this.acilis) return this.acilis;
+    const surec = this.s.baslat?.() ?? fork(MOTOR, [], { execArgv: [], stdio: 'ignore', windowsHide: true } as Parameters<typeof fork>[2]);
+    this.surec = surec;
+    const acilis = new Promise<void>((coz, red) => {
+      const sure = setTimeout(() => { red(new Error('zaman aşımı')); this.kapat(); }, this.s.zamanAsimiMs ?? SKYDIVE_ZAMAN_ASIMI_MS);
+      const bitti = () => {
+        clearTimeout(sure);
+        red(new Error('motor kapandı'));
+        if (this.surec !== surec) return;
+        this.surec = undefined;
+        this.acilis = undefined;
+        if (this.faz === 'running') this.faz = 'error';
+        for (const b of this.bekleyen.values()) b.red(new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi'));
+        this.bekleyen.clear();
+      };
+      surec.on('error', bitti);
+      surec.on('exit', bitti);
+      surec.on('message', (ham) => {
+        const y = ham as Yanit;
+        if (y.olay === 'hazir') { clearTimeout(sure); coz(); return; }
+        if (y.olay === 'esc') { this.onEsc?.(); return; }
+        const b = this.bekleyen.get(Number(y.id));
+        this.bekleyen.delete(Number(y.id));
+        b?.coz(y);
       });
-      istek.on('error', ulasilamadi);
-      istek.end(veri);
+    });
+    this.acilis = acilis;
+    return acilis;
+  }
+
+  private async cagir(komut: string, girdi: Record<string, unknown> = {}, signal?: AbortSignal, sureMs = this.s.zamanAsimiMs ?? SKYDIVE_ZAMAN_ASIMI_MS): Promise<Yanit> {
+    signal?.throwIfAborted();
+    try { await this.ac(); } catch { throw new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi'); }
+    signal?.throwIfAborted();
+    const id = ++this.sira;
+    return await new Promise<Yanit>((coz, red) => {
+      const birak = () => { clearTimeout(sure); signal?.removeEventListener('abort', iptal); this.bekleyen.delete(id); };
+      const iptal = () => { birak(); red(signal!.reason as Error); };
+      const sure = setTimeout(() => {
+        birak();
+        this.kapat(); // donan motor arkada tıklamaya devam etmesin
+        red(new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi'));
+      }, sureMs);
+      signal?.addEventListener('abort', iptal, { once: true });
+      this.bekleyen.set(id, { coz: (y) => { birak(); coz(y); }, red: (h) => { birak(); red(h); } });
+      this.surec!.send({ id, komut, ...girdi });
     });
   }
 
   async durum(signal?: AbortSignal): Promise<SkydiveDurumu> {
-    if (!this.adresOku()) return { hal: this.varMi() ? 'kopru_kapali' : 'kurulu_degil' };
-    let d: Record<string, unknown>;
+    if (this.platform !== 'win32') return { hal: 'desteklenmiyor', faz: this.faz };
     try {
-      d = await this.cagir('GET', '/v1/status', undefined, signal);
-    } catch (hata) {
-      if (signal?.aborted) throw hata;
-      return { hal: 'ulasilamiyor' };
+      await this.ac();
+    } catch {
+      return { hal: 'acilmadi', faz: this.faz };
     }
-    const faz = typeof d.phase === 'string' ? d.phase : 'idle';
-    const hal: SkydiveHal = d.sharing !== true || d.suspended === true ? 'paylasim_yok'
-      : d.guide === true ? 'yalniz_isaret'
-        : d.dryRun === true ? 'prova'
-          : ['thinking', 'running', 'review'].includes(faz) ? 'mesgul' : 'hazir';
-    return { hal, faz };
+    signal?.throwIfAborted();
+    return { hal: this.faz === 'running' || this.faz === 'review' ? 'mesgul' : 'hazir', faz: this.faz };
   }
 
-  /** Yalnız kullanıcının Skydive'da paylaştığı alan; gizlenen uygulamaları Skydive karartır. */
+  /** Ön plandaki pencerenin bulunduğu ekran. Görüntü diske yazılmaz. */
   async gozle(signal?: AbortSignal): Promise<{ mime: string; veri: string }> {
-    const { image } = await this.cagir('GET', '/v1/observe', undefined, signal);
-    const m = typeof image === 'string' ? /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image) : null;
-    if (!m) throw new BilgisayarUiHatasi(502, 'Skydive ekran görüntüsü vermedi.', 'skydive_goruntu_yok');
-    return { mime: m[1]!, veri: m[2]! };
+    const y = await this.cagir('gozle', {}, signal);
+    if (!y.tamam || typeof y.veri !== 'string') throw new BilgisayarUiHatasi(502, 'Ekran görüntüsü alınamadı.', 'skydive_goruntu_yok');
+    return { mime: String(y.mime), veri: y.veri };
   }
 
-  /** Eylemi Skydive'a verir ve hemen döner; bitişi `durum().faz` ile izlenir. */
-  async yap(eylemler: SkydiveEylem[], amac: string, signal?: AbortSignal): Promise<string> {
-    const sonuc = await this.cagir('POST', '/v1/act', { actions: eylemler, goal: amac.slice(0, 200) }, signal);
-    const faz = (sonuc.state as { phase?: unknown } | undefined)?.phase;
-    return typeof faz === 'string' ? faz : 'running';
+  /** Hemen döner; bitişi `durum().faz` ile izlenir. `onayGerek` ise kullanıcı Nova'nın kartında onaylayana dek hiçbir şey yapmaz. */
+  async yap(eylemler: SkydiveEylem[], amac: string, onayGerek: boolean): Promise<SkydiveFaz> {
+    if (this.faz === 'running' || this.faz === 'review') throw new BilgisayarUiHatasi(409, SKYDIVE_MESAJ.mesgul, 'skydive_mesgul');
+    if (onayGerek) {
+      this.onay = { no: ++this.onayNo, amac, eylemler };
+      this.faz = 'review';
+    } else this.yurut(eylemler);
+    return this.faz;
+  }
+
+  private yurut(eylemler: SkydiveEylem[]): void {
+    this.faz = 'running';
+    void this.cagir('yap', { eylemler }, undefined, 60_000).then((y) => {
+      if (this.faz !== 'running') return;
+      this.faz = y.tamam ? 'done' : y.kod === 'kullanici' ? 'paused' : y.kod === 'durduruldu' ? 'idle' : 'error';
+    }, () => { if (this.faz === 'running') this.faz = 'error'; });
+  }
+
+  bekleyenOnay(): { no: number; amac: string } | undefined {
+    return this.onay && { no: this.onay.no, amac: this.onay.amac };
+  }
+
+  /** Yalnız kullanıcının kartındaki düğmeden çağrılır; numara eski bir kartın yeni adımı onaylamasını önler. */
+  onayla(no: number, kabul: boolean): boolean {
+    const onay = this.onay;
+    if (this.faz !== 'review' || onay?.no !== no) return false;
+    this.onay = undefined;
+    if (kabul) this.yurut(onay.eylemler);
+    else this.faz = 'idle';
+    return true;
   }
 
   async dur(): Promise<void> {
-    await this.cagir('POST', '/v1/stop', { clear: true });
+    this.onay = undefined;
+    this.faz = 'idle';
+    if (this.surec?.connected) this.surec.send({ id: ++this.sira, komut: 'dur' });
+  }
+
+  kapat(): void {
+    const surec = this.surec;
+    this.onay = undefined;
+    this.faz = 'idle';
+    if (!surec) return;
+    this.surec = undefined;
+    this.acilis = undefined;
+    for (const b of this.bekleyen.values()) b.red(new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi'));
+    this.bekleyen.clear();
+    // Bağlantı kopunca motor basılı düğmeyi bırakıp çıkar; çıkmazsa öldürülür.
+    if (surec.connected) surec.disconnect();
+    const zorla = setTimeout(() => surec.kill(), 1000);
+    surec.on('exit', () => clearTimeout(zorla));
   }
 }
 
 let onbellek: { dosya: string; mtime: number; acik: boolean } | undefined;
 
-/** config.json `skydive.acik`: ekran görüntüsü Gemini'ye gittiği için varsayılan kapalı, Ayarlar → Skydive'dan açılır. */
+/** config.json `skydive.acik`: ekran görüntüsü Gemini'ye gittiği için varsayılan kapalı, Ayarlar → Ekran kontrolü'nden açılır. */
 export function skydiveAcikMi(dosya = path.join(VERI_KOKU, 'config.json')): boolean {
   try {
     const mtime = statSync(dosya).mtimeMs;

@@ -42,7 +42,7 @@ import { YerelKomutlar } from './yerel-komut.ts';
 import { BilgisayarKatalogServisi } from './bilgisayar-katalog.ts';
 import { YerelModel, windowsEkranGoruntusu, yerelModelAyariOku } from './yerel-model.ts';
 import { EkranGoreviServisi } from './ekran-gorevi.ts';
-import { skydiveAcikMi, SkydiveKoprusu } from './skydive.ts';
+import { skydiveAcikMi, SkydiveMotoru } from './skydive.ts';
 import { skydiveApi } from './skydive-api.ts';
 
 try {
@@ -124,7 +124,7 @@ const bilgisayarKatalog = new BilgisayarKatalogServisi({
   },
   ekranGorevi: () => ekranGorevi,
 });
-const skydive = new SkydiveKoprusu();
+const skydive = new SkydiveMotoru();
 const ekranGorevi: EkranGoreviServisi = new EkranGoreviServisi({
   skydive,
   acikMi: () => skydiveAcikMi(),
@@ -194,6 +194,13 @@ app.get('/', async (_req, reply) => {
     .header('x-frame-options', 'DENY')
     .send(html);
 });
+
+/** Ekranda iş sürerken her pencerenin üstünde duran küçük onay ve durdurma kartı (uygulama/main.js açar). */
+app.get('/kapsul', async (_req, reply) => reply
+  .type('text/html; charset=utf-8')
+  .header('cache-control', 'no-store')
+  .header('x-frame-options', 'DENY')
+  .send(readFileSync(path.join(PUBLIC_DIR, 'kapsul.html'), 'utf8').replaceAll('__ORKESTRA_TOKEN__', guard.token)));
 
 app.get('/orchestra', async (_req, reply) => {
   return reply.redirect('/', 301);

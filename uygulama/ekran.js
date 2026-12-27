@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld('novaGuncelleme', {
   dinle: isle => ipcRenderer.on('nova:guncelleme-durum', (_olay, durum) => isle(durum)),
 });
 
+contextBridge.exposeInMainWorld('novaKapsul', {
+  ac: () => ipcRenderer.invoke('nova:kapsul', true),
+  kapat: () => ipcRenderer.invoke('nova:kapsul', false),
+});
+
 contextBridge.exposeInMainWorld('orkestraUyandirma', {
   oku: () => ipcRenderer.invoke('orkestra:wake-prefs', null),
   ayarla: ayar => ipcRenderer.invoke('orkestra:wake-prefs', ayar),
