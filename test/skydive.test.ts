@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import os from 'node:os';
@@ -52,15 +53,17 @@ async function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok' | 'devral'; 
     }
     return yolla(200, { ok: true, state: { phase: d.phase } });
   });
-  const socketPath = path.join(klasor, 's-0001.sock');
-  await new Promise<void>((coz) => { if (secenek.http) sunucu.listen(0, '127.0.0.1', coz); else sunucu.listen(socketPath, coz); });
+  // Windows dosya yolunda soket açamaz; Skydive orada adlandırılmış kanal kullanır.
+  const win = process.platform === 'win32';
+  const socketPath = win ? `\\\\.\\pipe\\open-skydive-${randomUUID()}` : path.join(klasor, 's-0001.sock');
+  await new Promise<void>((coz, red) => { sunucu.once('error', red); if (secenek.http) sunucu.listen(0, '127.0.0.1', coz); else sunucu.listen(socketPath, coz); });
   temizlik.push(() => { sunucu.closeAllConnections(); sunucu.close(); });
   const adres = secenek.http ? { port: (sunucu.address() as { port: number }).port }
     : { version: 2, transport: 'ipc', socketPath, sessionId: 'oturum-kimligi-0001' };
   const kopruYaz = (ek: Record<string, unknown> = {}) => writeFileSync(path.join(klasor, 'bridge.json'),
     JSON.stringify({ pid: process.pid, token: BELIRTEC, startedAt: new Date().toISOString(), ...adres, ...secenek.kayit, ...ek }));
   kopruYaz();
-  const kopru = new SkydiveKoprusu({ platform: 'linux', klasor, exe: path.join(klasor, 'yok.exe'), zamanAsimiMs: 200 });
+  const kopru = new SkydiveKoprusu({ platform: win ? 'win32' : 'linux', klasor, exe: path.join(klasor, 'yok.exe'), zamanAsimiMs: 200 });
   return { kopru, d, eylemler, olaylar, klasor, kopruYaz, sustur: () => { dilsiz = true; } };
 }
 

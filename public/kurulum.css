@@ -81,7 +81,12 @@
   .kurulum-alt-dugmeler > * { flex: 1 1 auto; }
 }
 .kurulum p > a { display: inline-flex; align-items: center; min-height: 44px; }
-#ayarlar button#kurulum-ac, #ayarlar button#asistan-ac, #ayarlar button#telefon-ac { min-height: 44px; }
+#ayarlar button#kurulum-ac, #ayarlar button#asistan-ac, #ayarlar button#telefon-ac, #ayarlar button#skydive-ac { min-height: 44px; }
+/* Ayarlar → Skydive */
+#skydive-ayar > .kurulum-rozet { display: inline-block; margin: 6px 0 12px; }
+#skydive-ayar .kurulum-aciklama { margin: 10px 0; font-size: 14px; line-height: 1.55; }
+#skydive-ayar ol.kurulum-aciklama { padding-left: 22px; }
+#skydive-ayar ol.kurulum-aciklama li + li { margin-top: 4px; }
 /* Ayarlar → Telefon */
 .telefon-hata { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 176, 168, 0.5); background: rgba(120, 24, 24, 0.25); color: #ffb8b8; font-size: 13px; }
 .telefon-oneri { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }

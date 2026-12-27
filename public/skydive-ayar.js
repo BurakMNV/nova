@@ -73,7 +73,7 @@ async function pencereAc() {
     el('p', { class: 'kurulum-aciklama', id: 'skydive-gizlilik' }, t('Bağlıyken, iş sürdüğü sürece paylaştığın alanın görüntüsü her adımda kendi Gemini anahtarınla Google’a gider ve anahtarının kotasından harcar. Gizli şeyleri alanın dışında tut. Parola, kart ve kod alanlarına yazmaz, banka ve ödeme sayfasında durur.',
       'While a task runs, an image of the area you share goes to Google at every step with your own Gemini key and uses its quota. Keep private things out of the area. It never types into password, card or code fields and stops on bank and payment pages.')),
     el('p', { class: 'kurulum-aciklama' }, t('Adıyla bulduğu düğmelere kendisi basar. Bulamadıklarında ve gönder, sil gibi adımlarda Skydive senden onay ister. Durdurmak için “dur” de ya da Durdur’a bas.',
-      'It presses controls it finds by name. For the rest, and for steps like send or delete, Skydive asks you to approve. Say “dur” or “stop”, or press Durdur, to stop.')),
+      'It presses controls it finds by name. For the rest, and for steps like send or delete, Skydive asks you to approve. Say “dur” or “stop”, or press Stop, to stop it.')),
     komut, sonuc,
     el('div', { class: 'kurulum-alt-dugmeler' },
       el('button', { type: 'button', class: 'kurulum-ikincil', onclick: () => void yenile() }, t('Tekrar kontrol et', 'Check again')),
