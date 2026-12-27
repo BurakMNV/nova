@@ -341,6 +341,8 @@ namespace Orkestra {
             }
         }
 
+        private static readonly Regex SifrePenceresiRe = new Regex("(?<![a-z0-9])(?:sifre|sfre|parola|passw|pasw|keepass|bitwarden|1password|lastpass)");
+
         private static bool TarayiciOdemeBankaMi(string surec, string baslik) {
             if (string.IsNullOrEmpty(surec) || !Tarayicilar.Contains(surec)) return false;
             return BankaOdemeRe.IsMatch(Sade(baslik));
@@ -699,17 +701,21 @@ namespace Orkestra {
             SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 
-        private static void UnicodeMetinGonder(string metin) {
-            var inputs = new List<INPUT>();
+        // Yeni Not Defteri topluca gelen harfleri karistiriyor: harf harf, kisa arayla gider. Odak kayarsa durur.
+        private static int UnicodeMetinGonder(string metin, IntPtr hwnd) {
             for (int i = 0; i < metin.Length; i++) {
+                if (!OndeMi(hwnd)) return i;
+                var inputs = new List<INPUT>();
                 char c = metin[i];
                 if (c == '\r') {
                     if (i + 1 < metin.Length && metin[i + 1] == '\n') i++;
                     EkleSanalTus(inputs, 0x0D);
+                    Gonder(inputs);
                     continue;
                 }
                 if (c == '\n') {
                     EkleSanalTus(inputs, 0x0D);
+                    Gonder(inputs);
                     continue;
                 }
                 var down = new INPUT();
@@ -725,11 +731,27 @@ namespace Orkestra {
                 up.u.ki.wScan = (ushort)c;
                 up.u.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
                 inputs.Add(up);
+                Gonder(inputs);
             }
-            if (inputs.Count > 0) {
-                var arr = inputs.ToArray();
-                SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
-            }
+            return metin.Length;
+        }
+
+        /// Ayni programin baska penceresi (acik baska not) sayilmaz; pencerenin kendi iletisi sayilir.
+        private static bool OndeMi(IntPtr hwnd) {
+            IntPtr on = GetForegroundWindow();
+            return on != IntPtr.Zero && (on == hwnd || GetAncestor(on, 3) == hwnd);
+        }
+
+        private static string OndekiSurec() {
+            int pid;
+            GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+            return ProcessNameSafe(pid);
+        }
+
+        private static void Gonder(List<INPUT> inputs) {
+            var arr = inputs.ToArray();
+            SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
+            Thread.Sleep(8);
         }
 
         private static void EkleSanalTus(List<INPUT> list, ushort vk) {
@@ -908,7 +930,14 @@ namespace Orkestra {
             string yontem = "";
             object pat;
             bool valueYazildi = false;
-            if (secili.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) {
+            // Belgede SetValue eski yaziyi siler (Not Defteri onceki notu geri acar); belgeye hep sona eklenir.
+            bool belge = secili.Tip == KisaTip(ControlType.Document);
+            if (belge && SifrePenceresiRe.IsMatch(Sade(win.Baslik))) {
+                var h = Hata("sifre_penceresi", "Önde şifre dosyası gibi duran bir belge var; içine yazılmadı. ctrl+n ile boş sekme aç.");
+                h["pencere"] = win.Baslik;
+                return h;
+            }
+            if (!belge && secili.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) {
                 var vp = (ValuePattern)pat;
                 if (!vp.Current.IsReadOnly) {
                     try {
@@ -932,7 +961,24 @@ namespace Orkestra {
                     FareIleTikla(secili.Kutu);
                 }
                 Thread.Sleep(60);
-                UnicodeMetinGonder(metin);
+                if (!OndeMi(win.Hwnd)) {
+                    var h = Hata("odak_alinamadi", "Pencere öne getirilemedi; hiçbir şey yazılmadı.");
+                    h["pencere"] = win.Baslik;
+                    return h;
+                }
+                if (belge) {
+                    TuslariGonder(IzinliKisayollar["ctrl+end"]);
+                    Thread.Sleep(40);
+                }
+                int giden = UnicodeMetinGonder(metin, win.Hwnd);
+                Thread.Sleep(120);
+                if (giden < metin.Length) {
+                    var h = Hata("odak_kaydi", "Yazarken başka pencere öne geldi; yazı yarım kaldı.");
+                    h["pencere"] = win.Baslik;
+                    h["yazilan"] = giden;
+                    h["ondeki"] = OndekiSurec();
+                    return h;
+                }
                 yontem = "sendinput";
             }
 
@@ -944,6 +990,25 @@ namespace Orkestra {
             ok["yontem"] = yontem;
             ok["uzunluk"] = metin.Length;
             return ok;
+        }
+
+        private static void TuslariGonder(ushort[] vks) {
+            var inputs = new List<INPUT>();
+            for (int i = 0; i < vks.Length; i++) {
+                var down = new INPUT();
+                down.type = INPUT_KEYBOARD;
+                down.u.ki.wVk = vks[i];
+                inputs.Add(down);
+            }
+            for (int i = vks.Length - 1; i >= 0; i--) {
+                var up = new INPUT();
+                up.type = INPUT_KEYBOARD;
+                up.u.ki.wVk = vks[i];
+                up.u.ki.dwFlags = KEYEVENTF_KEYUP;
+                inputs.Add(up);
+            }
+            var arr = inputs.ToArray();
+            SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
         }
 
         public static Dictionary<string, object> Tus(string kisayol, string pencereAdi) {
@@ -962,6 +1027,8 @@ namespace Orkestra {
                     return OnayGerekli("tarayici_odeme_banka", win.Baslik, win.Surec, norm, "Tarayıcıda ödeme veya banka sayfası algılandı; onay kartı gerekli.");
                 }
                 PencereyiOneGetir(win.Hwnd);
+                Thread.Sleep(60);
+                if (!OndeMi(win.Hwnd)) return Hata("odak_alinamadi", "Pencere öne getirilemedi; tuşa basılmadı.");
                 aktifBaslik = win.Baslik;
                 aktifSurec = win.Surec;
             } else {
@@ -979,22 +1046,7 @@ namespace Orkestra {
                 }
             }
 
-            var inputs = new List<INPUT>();
-            for (int i = 0; i < vks.Length; i++) {
-                var down = new INPUT();
-                down.type = INPUT_KEYBOARD;
-                down.u.ki.wVk = vks[i];
-                inputs.Add(down);
-            }
-            for (int i = vks.Length - 1; i >= 0; i--) {
-                var up = new INPUT();
-                up.type = INPUT_KEYBOARD;
-                up.u.ki.wVk = vks[i];
-                up.u.ki.dwFlags = KEYEVENTF_KEYUP;
-                inputs.Add(up);
-            }
-            var arr = inputs.ToArray();
-            SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
+            TuslariGonder(vks);
 
             var ok = new Dictionary<string, object>();
             ok["ok"] = true;

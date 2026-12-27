@@ -170,6 +170,13 @@ export function tehlikeliEylemMetniMi(metin: string): boolean {
   return TEHLIKELI_EYLEM_RE.test(sade(metin));
 }
 
+const SIFRE_PENCERESI_RE = /(?<![a-z0-9])(?:sifre|sfre|parola|passw|pasw|keepass|bitwarden|1password|lastpass)/;
+
+/** Başlığı şifre dosyası ya da parola kasası gibi duran pencere: görüntüsü alınmaz, içine yazılmaz. */
+export function sifrePenceresiMi(baslik: string): boolean {
+  return SIFRE_PENCERESI_RE.test(sade(baslik));
+}
+
 export function tarayiciOdemeBankaMi(pencere: string, surec?: string): boolean {
   const temizBaslik = sade(pencere);
   if (!BANKA_ODEME_RE.test(temizBaslik)) return false;
@@ -252,7 +259,9 @@ function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBet
   return (istek) => new Promise((coz, red) => {
     const payloadB64 = Buffer.from(JSON.stringify(istek), 'utf8').toString('base64');
     const outDosya = path.join(tmpdir(), `orkestra-ui-${process.pid}-${randomUUID()}.json`);
-    const sureMs = istek.eylem === 'ses' ? Math.min(zamanAsimiMs, UI_SES_ZAMAN_ASIMI_MS) : zamanAsimiMs;
+    const sureMs = istek.eylem === 'ses' ? Math.min(zamanAsimiMs, UI_SES_ZAMAN_ASIMI_MS)
+      // Harfler tek tek gider; uzun metne uzun süre.
+      : istek.eylem === 'yaz' ? zamanAsimiMs + istek.metin.length * 20 : zamanAsimiMs;
     const temizle = () => {
       try { rmSync(outDosya, { force: true }); } catch { /* geçici dosya */ }
     };

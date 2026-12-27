@@ -547,6 +547,8 @@ export function pilotKoruyucuOlustur({
  * Sesli açılışı hafifletmek için araçlar gruplandı (§30): model 13 araç görür, panel her
  * grup adını eski işleyiciye çevirir. Eski adlar da çalışmaya devam eder.
  */
+export { pencereSec };
+
 const ARAC_GRUPLARI = {
   bilgi_oku: ['konu', { durum: 'panel_durumu', limitler: 'limitleri_oku', oturumlar: 'oturumlari_listele', is: 'is_detayi', plan: 'plani_oku', son_yanit: 'son_yaniti_tekrarla', yetenekler: 'yetenekleri_oku', saglik: 'sistem_sagligi', beyin: 'beyni_oku', hava: 'hava_durumu' }],
   dosya: ['eylem', { listele: 'klasoru_listele', oku: 'dosya_oku', ara: 'dosya_ara', proje_ac: 'proje_ac' }],
@@ -582,6 +584,13 @@ const ARAC_GRUPLARI = {
     ekranda_yap: 'bilgisayar_katalog',
   }],
 };
+
+let sonUygulama;
+/** Model pencereyi yazmayı unutursa: verdiği uygulama adı, o da yoksa az önce açtığı uygulama. */
+function pencereSec(args, acilan = sonUygulama, simdi = Date.now()) {
+  for (const ad of [args?.pencere, args?.ad]) if (typeof ad === 'string' && ad.trim()) return ad.trim();
+  return acilan && simdi - acilan.an < 120_000 ? acilan.ad : '';
+}
 
 export function araciAc(ad, args = {}) {
   let girdi = args && typeof args === 'object' ? args : {};
@@ -2323,6 +2332,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
           const listeMetin = sonuc.digerleri.map((d) => `• ${d.ad} (${d.klasorAdi})`).join('\n');
           kartGoster({ baslik: 'Benzer dosyalar', metin: listeMetin.slice(0, 800), sohbet: tur.hedef, kaynak: 'sonuc' });
         }
+        if (args.eylem === 'uygulama_ac' && sonuc?.ok) sonUygulama = { ad: args.ad, an: Date.now() };
         if (args.eylem === 'ekranda_yap' && (args.islem ?? 'basla') === 'basla' && typeof ekranGorevi !== 'undefined') ekranGorevi.basladi(sonuc);
         if (args.eylem === 'zamanlayici' && sonuc?.sureSn > 0 && typeof zamanlayiciTakipEt === 'function') {
           zamanlayiciTakipEt(sonuc.sureSn);
@@ -2332,21 +2342,22 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       case 'bilgisayar_pencereler':
         return await istek('/api/alice/bilgisayar', { eylem: 'pencereler' }, { signal });
       case 'bilgisayar_incele': {
-        const pencere = typeof args.pencere === 'string' ? args.pencere.trim() : '';
+        const pencere = pencereSec(args);
         if (!pencere) return { hata: 'İncelenecek pencere adı gerekli.' };
         return await istek('/api/alice/bilgisayar', { eylem: 'incele', pencere }, { signal });
       }
       case 'bilgisayar_tikla': {
-        const pencere = typeof args.pencere === 'string' ? args.pencere.trim() : '';
+        const pencere = pencereSec(args);
         const hedef = typeof args.hedef === 'string' ? args.hedef.trim() : '';
         if (!pencere || !hedef) return { hata: 'Pencere ve tıklanacak hedef gerekli.' };
         return await istek('/api/alice/bilgisayar', { eylem: 'tikla', pencere, hedef }, { signal });
       }
       case 'bilgisayar_yaz': {
-        const pencere = typeof args.pencere === 'string' ? args.pencere.trim() : '';
+        const pencere = pencereSec(args);
         const metin = typeof args.metin === 'string' ? args.metin : '';
         const hedef = typeof args.hedef === 'string' && args.hedef.trim() ? args.hedef.trim() : undefined;
-        if (!pencere || !metin) return { hata: 'Pencere ve yazılacak metin gerekli.' };
+        if (!metin) return { hata: 'Yazılacak metin gerekli.' };
+        if (!pencere) return { hata: 'Hangi uygulamaya yazılacağı gerekli: pencere alanına uygulama adını koyup yeniden dene.' };
         return await istek('/api/alice/bilgisayar', { eylem: 'yaz', pencere, metin, ...(hedef ? { hedef } : {}) }, { signal });
       }
       case 'bilgisayar_tus': {

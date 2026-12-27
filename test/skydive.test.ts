@@ -5,14 +5,14 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BilgisayarKatalogServisi } from '../src/server/bilgisayar-katalog.ts';
-import { BilgisayarUiHatasi } from '../src/server/bilgisayar-ui.ts';
+import { BilgisayarUiHatasi, sifrePenceresiMi } from '../src/server/bilgisayar-ui.ts';
 import { EkranGoreviServisi, planCoz, type EkranPlani } from '../src/server/ekran-gorevi.ts';
 import { SkydiveMotoru, skydiveAcikMi, type MotorSureci } from '../src/server/skydive.ts';
 import { skydiveApi } from '../src/server/skydive-api.ts';
 // @ts-expect-error Tarayıcı modülü.
 import { ekranGoreviKur } from '../public/ekran-gorevi.js';
 // @ts-expect-error Tarayıcı modülü.
-import { araciAc } from '../public/alice.js';
+import { araciAc, pencereSec } from '../public/alice.js';
 
 const temizlik: Array<() => void> = [];
 afterEach(() => { for (const f of temizlik.splice(0).reverse()) f(); });
@@ -316,6 +316,18 @@ describe('ekranda_yap', () => {
     expect(await g.bitene()).toMatchObject({ durum: 'bitti' });
   });
 
+  it('önde şifre dosyası varsa görüntü almadan durur; Not Defteri ise önce boş sekme açar', async () => {
+    for (const ad of ['Şifrelerim.txt, Not Defteri', 'bu da sfreler.txt', 'passwrd.txt', 'KeePass']) expect(sifrePenceresiMi(ad)).toBe(true);
+    for (const ad of ['Adsız, Not Defteri', 'Yeni Metin Belgesi.txt']) expect(sifrePenceresiMi(ad)).toBe(false);
+    const sky = sahteSkydive();
+    const gozle = vi.spyOn(sky.motor, 'gozle');
+    const g = gorevKur(sky, [{ eylem: 'bitti' }], { pencere: { baslik: 'Şifrelerim.txt, Not Defteri', surec: 'Notepad' } });
+    await g.servis.basla('not yaz');
+    expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('şifre') });
+    expect(gozle).not.toHaveBeenCalled();
+    expect(g.istekler).toEqual([expect.objectContaining({ eylem: 'tus', kisayol: 'ctrl+n' })]);
+  });
+
   it('onay beklerken sayfa bankaya geçerse onaylansa bile basmaz', async () => {
     const sky = sahteSkydive({ onay: 'yok' });
     const g = gorevKur(sky, [{ eylem: 'tikla', hedef: 'Sepeti onayla', nokta: [5, 5], kritik: true }], { pencere: { baslik: 'Mağaza - Chrome', surec: 'chrome' } });
@@ -402,6 +414,14 @@ describe('ekranda_yap', () => {
 });
 
 describe('katalog, panel ve ayar', () => {
+  it('yaz ve tikla pencere adı unutulsa da az önce açılan uygulamaya gider', () => {
+    const acilan = { ad: 'notepad', an: 1000 };
+    expect(pencereSec({ pencere: ' Word ', ad: 'x' }, acilan, 2000)).toBe('Word');
+    expect(pencereSec({ ad: 'notepad', metin: 'a' }, undefined, 2000)).toBe('notepad');
+    expect(pencereSec({ metin: 'a' }, acilan, 2000)).toBe('notepad');
+    expect(pencereSec({ metin: 'a' }, acilan, 200_000)).toBe('');
+  });
+
   it('ekranda_yap katalogdan başlar, okunur, durur; eski tıklama yolu aynı kalır', async () => {
     const sky = sahteSkydive();
     const { servis } = gorevKur(sky, [{ eylem: 'bekle' }]);

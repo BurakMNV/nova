@@ -1333,8 +1333,8 @@ export function bilgisayarAracTanimiOlustur(): FunctionDeclaration {
     'guc(islem)',
     'dosya_bul_ac/dosya_bul(sorgu,tur?)',
     'ekran(konu?)',
-    'pencereler/incele/tikla/yaz/tus(UIA)',
-    'ekranda_yap(gorev/islem:dur|durum).',
+    'pencereler/incele/tikla/yaz/tus(pencere+)',
+    'ekranda_yap(gorev; aç+yaz gibi çok adım).',
   ].join(' ');
   const description = ozet.length <= 600 ? ozet : ozet.slice(0, 599) + '…';
   const metin = (d: string) => ({ type: Type.STRING, description: d });
@@ -1353,7 +1353,7 @@ export function bilgisayarAracTanimiOlustur(): FunctionDeclaration {
         seviye: { type: Type.INTEGER, description: '0-100.' },
         yon: { type: Type.STRING, enum: ['yukari', 'asagi'] },
         sessiz: { type: Type.BOOLEAN, description: 'Sessiz.' },
-        pencere: metin('Pencere.'),
+        pencere: metin('Uygulama adı/başlık.'),
         metin: metin('Metin.'),
         kisayol: metin('Tuş.'),
         sorgu: metin('Dosya sorgusu.'),
