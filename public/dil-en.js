@@ -1771,6 +1771,7 @@ window.NOVA_EN = {
 "Onaylamadın ya da durdurdun, bıraktım.":"You didn't approve it or stopped it, so I left it.",
 "Onay gelmedi, durdum.":"No approval came, so I stopped.",
 "Bu adım artık onay beklemiyor.":"This step no longer needs approval.",
+"Nova paneli kapandı, durdum.":"The Nova panel closed, so I stopped.",
 "Kontrolü sen aldın, durdum.":"You took over, so I stopped.",
 "Banka ya da ödeme sayfası açık; burayı sana bırakıyorum.":"A bank or payment page is open; I'm leaving this part to you.",
 "Parola, kart ya da kod alanını ben doldurmuyorum; orayı sen yaz.":"I don't fill in password, card or code fields; please type that yourself.",

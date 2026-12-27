@@ -19,6 +19,7 @@ import {
   metinHassasVeriIcerirMi,
   type BilgisayarUiIstek,
   type BilgisayarUiSonuc,
+  uiIptali,
 } from './bilgisayar-ui.ts';
 import type { EkranGoreviServisi } from './ekran-gorevi.ts';
 import { sade } from './yonlendirici.ts';
@@ -1380,7 +1381,7 @@ function varsayilanPsCalistir(betikYolu: string): PsBetikCalistir {
     execFile(
       'conhost.exe',
       ['--headless', 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', betikYolu, '-PayloadBase64', payloadB64, '-OutFile', outDosya],
-      { windowsHide: true, timeout: zamanAsimiMs, maxBuffer: 2 * 1024 * 1024 },
+      { signal: uiIptali.getStore(), windowsHide: true, timeout: zamanAsimiMs, maxBuffer: 2 * 1024 * 1024 },
       (hata, stdout) => {
         if (hata) {
           temizle();

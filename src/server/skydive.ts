@@ -16,8 +16,8 @@ export type SkydiveEylem =
   | { name: 'type'; text: string }
   | { name: 'key'; key: string };
 
-/** idle: onaylanmadı ya da durduruldu; paused: kontrolü kullanıcı aldı. */
-export type SkydiveFaz = 'idle' | 'running' | 'review' | 'paused' | 'done' | 'error';
+/** idle: onaylanmadı ya da durduruldu; paused: kontrolü kullanıcı aldı; yasak: öndeki pencere artık dokunulmaz. */
+export type SkydiveFaz = 'idle' | 'running' | 'review' | 'paused' | 'yasak' | 'done' | 'error';
 export type SkydiveHal = 'hazir' | 'desteklenmiyor' | 'acilmadi' | 'mesgul';
 export interface SkydiveDurumu { hal: SkydiveHal; faz: SkydiveFaz }
 
@@ -38,7 +38,10 @@ export interface SkydiveSecenek {
   zamanAsimiMs?: number;
 }
 
-interface Onay { no: number; amac: string; eylemler: SkydiveEylem[] }
+export interface OnPencere { baslik: string; surec: string }
+type UygunMu = (pencere: OnPencere) => boolean;
+interface Onay { no: number; amac: string; eylemler: SkydiveEylem[]; uygunMu: UygunMu }
+const pencereCoz = (y: Yanit): OnPencere => ({ baslik: String(y.baslik ?? ''), surec: String(y.surec ?? '') });
 
 export class SkydiveMotoru {
   private surec?: MotorSureci;
@@ -46,6 +49,7 @@ export class SkydiveMotoru {
   private readonly bekleyen = new Map<number, { coz: (y: Yanit) => void; red: (h: Error) => void }>();
   private sira = 0;
   private onayNo = 0;
+  private adimNo = 0;
   private faz: SkydiveFaz = 'idle';
   private onay?: Onay;
   private readonly platform: NodeJS.Platform;
@@ -61,7 +65,7 @@ export class SkydiveMotoru {
     const surec = this.s.baslat?.() ?? fork(MOTOR, [], { execArgv: [], stdio: 'ignore', windowsHide: true } as Parameters<typeof fork>[2]);
     this.surec = surec;
     const acilis = new Promise<void>((coz, red) => {
-      const sure = setTimeout(() => { red(new Error('zaman aşımı')); this.kapat(); }, this.s.zamanAsimiMs ?? SKYDIVE_ZAMAN_ASIMI_MS);
+      const sure = setTimeout(() => { red(new Error('zaman aşımı')); if (this.surec === surec) this.kapat(); }, this.s.zamanAsimiMs ?? SKYDIVE_ZAMAN_ASIMI_MS);
       const bitti = () => {
         clearTimeout(sure);
         red(new Error('motor kapandı'));
@@ -75,6 +79,7 @@ export class SkydiveMotoru {
       surec.on('error', bitti);
       surec.on('exit', bitti);
       surec.on('message', (ham) => {
+        if (this.surec !== surec) return; // kapatılan motordan geç gelen ileti yeni işe karışmasın
         const y = ham as Yanit;
         if (y.olay === 'hazir') { clearTimeout(sure); coz(); return; }
         if (y.olay === 'esc') { this.onEsc?.(); return; }
@@ -91,55 +96,83 @@ export class SkydiveMotoru {
     signal?.throwIfAborted();
     try { await this.ac(); } catch { throw new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi'); }
     signal?.throwIfAborted();
+    const surec = this.surec;
+    if (!surec?.connected) throw new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi');
     const id = ++this.sira;
     return await new Promise<Yanit>((coz, red) => {
       const birak = () => { clearTimeout(sure); signal?.removeEventListener('abort', iptal); this.bekleyen.delete(id); };
       const iptal = () => { birak(); red(signal!.reason as Error); };
       const sure = setTimeout(() => {
         birak();
-        this.kapat(); // donan motor arkada tıklamaya devam etmesin
+        if (this.surec === surec) this.kapat(); // donan motor arkada tıklamaya devam etmesin
         red(new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi'));
       }, sureMs);
       signal?.addEventListener('abort', iptal, { once: true });
       this.bekleyen.set(id, { coz: (y) => { birak(); coz(y); }, red: (h) => { birak(); red(h); } });
-      this.surec!.send({ id, komut, ...girdi });
+      try {
+        surec.send({ id, komut, ...girdi });
+      } catch {
+        birak();
+        red(new BilgisayarUiHatasi(504, SKYDIVE_MESAJ.acilmadi, 'skydive_acilmadi'));
+      }
     });
   }
 
   async durum(signal?: AbortSignal): Promise<SkydiveDurumu> {
     if (this.platform !== 'win32') return { hal: 'desteklenmiyor', faz: this.faz };
+    let iptal: (() => void) | undefined;
     try {
-      await this.ac();
+      // "dur" motorun açılmasını beklemez.
+      await Promise.race([this.ac(), new Promise<never>((_, red) => {
+        iptal = () => red(signal!.reason as Error);
+        if (signal?.aborted) iptal();
+        signal?.addEventListener('abort', iptal, { once: true });
+      })]);
     } catch {
+      signal?.throwIfAborted();
       return { hal: 'acilmadi', faz: this.faz };
+    } finally {
+      if (iptal) signal?.removeEventListener('abort', iptal);
     }
-    signal?.throwIfAborted();
     return { hal: this.faz === 'running' || this.faz === 'review' ? 'mesgul' : 'hazir', faz: this.faz };
   }
 
-  /** Ön plandaki pencerenin bulunduğu ekran. Görüntü diske yazılmaz. */
-  async gozle(signal?: AbortSignal): Promise<{ mime: string; veri: string }> {
-    const y = await this.cagir('gozle', {}, signal);
-    if (!y.tamam || typeof y.veri !== 'string') throw new BilgisayarUiHatasi(502, 'Ekran görüntüsü alınamadı.', 'skydive_goruntu_yok');
-    return { mime: String(y.mime), veri: y.veri };
+  async pencere(signal?: AbortSignal): Promise<OnPencere> {
+    const y = await this.cagir('pencere', {}, signal);
+    if (!y.tamam) throw new BilgisayarUiHatasi(502, 'Öndeki pencere okunamadı.', 'skydive_pencere_yok');
+    return pencereCoz(y);
   }
 
-  /** Hemen döner; bitişi `durum().faz` ile izlenir. `onayGerek` ise kullanıcı Nova'nın kartında onaylayana dek hiçbir şey yapmaz. */
-  async yap(eylemler: SkydiveEylem[], amac: string, onayGerek: boolean): Promise<SkydiveFaz> {
+  /** Ön plandaki pencerenin bulunduğu ekran ve o andaki pencere. Görüntü diske yazılmaz. */
+  async gozle(signal?: AbortSignal): Promise<{ mime: string; veri: string } & OnPencere> {
+    const y = await this.cagir('gozle', {}, signal);
+    if (!y.tamam || typeof y.veri !== 'string') throw new BilgisayarUiHatasi(502, 'Ekran görüntüsü alınamadı.', 'skydive_goruntu_yok');
+    return { mime: String(y.mime), veri: y.veri, ...pencereCoz(y) };
+  }
+
+  /** `uygunMu` onaydan sonra, tıklamadan hemen önce öndeki pencereyle sorulur (sayfa bu arada bankaya geçmiş olabilir). Hemen döner; bitişi `durum().faz` ile izlenir. `onayGerek` ise kullanıcı Nova'nın kartında onaylayana dek hiçbir şey yapmaz. */
+  async yap(eylemler: SkydiveEylem[], amac: string, onayGerek: boolean, uygunMu: UygunMu = () => true): Promise<SkydiveFaz> {
     if (this.faz === 'running' || this.faz === 'review') throw new BilgisayarUiHatasi(409, SKYDIVE_MESAJ.mesgul, 'skydive_mesgul');
     if (onayGerek) {
-      this.onay = { no: ++this.onayNo, amac, eylemler };
+      this.onay = { no: ++this.onayNo, amac, eylemler, uygunMu };
       this.faz = 'review';
-    } else this.yurut(eylemler);
+    } else this.yurut(eylemler, uygunMu);
     return this.faz;
   }
 
-  private yurut(eylemler: SkydiveEylem[]): void {
+  private yurut(eylemler: SkydiveEylem[], uygunMu: UygunMu): void {
     this.faz = 'running';
-    void this.cagir('yap', { eylemler }, undefined, 60_000).then((y) => {
-      if (this.faz !== 'running') return;
+    // "dur"dan sonra başlayan başka bir adımın evresine dokunma.
+    const adim = ++this.adimNo;
+    const suruyor = () => this.faz === 'running' && this.adimNo === adim;
+    void (async () => {
+      const uygun = uygunMu(await this.pencere());
+      if (!suruyor()) return;
+      if (!uygun) { this.faz = 'yasak'; return; }
+      const y = await this.cagir('yap', { eylemler }, undefined, 60_000);
+      if (!suruyor()) return;
       this.faz = y.tamam ? 'done' : y.kod === 'kullanici' ? 'paused' : y.kod === 'durduruldu' ? 'idle' : 'error';
-    }, () => { if (this.faz === 'running') this.faz = 'error'; });
+    })().catch(() => { if (suruyor()) this.faz = 'error'; });
   }
 
   bekleyenOnay(): { no: number; amac: string } | undefined {
@@ -151,7 +184,7 @@ export class SkydiveMotoru {
     const onay = this.onay;
     if (this.faz !== 'review' || onay?.no !== no) return false;
     this.onay = undefined;
-    if (kabul) this.yurut(onay.eylemler);
+    if (kabul) this.yurut(onay.eylemler, onay.uygunMu);
     else this.faz = 'idle';
     return true;
   }
@@ -174,6 +207,7 @@ export class SkydiveMotoru {
     // Bağlantı kopunca motor basılı düğmeyi bırakıp çıkar; çıkmazsa öldürülür.
     if (surec.connected) surec.disconnect();
     const zorla = setTimeout(() => surec.kill(), 1000);
+    zorla.unref();
     surec.on('exit', () => clearTimeout(zorla));
   }
 }

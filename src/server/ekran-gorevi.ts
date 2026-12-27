@@ -8,7 +8,7 @@ import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import { z } from 'zod';
 import {
   BilgisayarUiHatasi, hassasAlanAdiMi, kisayolIzinliMi, kisayolNormallestir, metinHassasVeriIcerirMi,
-  tarayiciOdemeBankaMi, tehlikeliEylemMetniMi,
+  tarayiciOdemeBankaMi, tehlikeliEylemMetniMi, uiIptali,
 } from './bilgisayar-ui.ts';
 import { sade } from './yonlendirici.ts';
 import { SKYDIVE_MESAJ, type SkydiveEylem, type SkydiveMotoru } from './skydive.ts';
@@ -125,7 +125,7 @@ export interface EkranGorevi {
 }
 
 export interface EkranGoreviSecenek {
-  skydive: Pick<SkydiveMotoru, 'durum' | 'gozle' | 'yap' | 'dur' | 'kapat' | 'bekleyenOnay' | 'onEsc'>;
+  skydive: Pick<SkydiveMotoru, 'durum' | 'pencere' | 'gozle' | 'yap' | 'dur' | 'kapat' | 'bekleyenOnay' | 'onEsc'>;
   /** Bilgisayar kataloğu (tikla, yaz, tus, incele, pencereler, uygulama_ac, pencere). */
   calistir: (istek: Record<string, unknown>) => Promise<Record<string, unknown>>;
   acikMi: () => boolean;
@@ -137,6 +137,7 @@ export interface EkranGoreviSecenek {
   yoklamaMs?: number;
   onayMs?: number;
   sureMs?: number;
+  panelMs?: number;
 }
 
 /** Görevi bitiren sonuç; döngünün her yerinden fırlatılır. */
@@ -186,6 +187,8 @@ export class EkranGoreviServisi {
   private readonly yoklamaMs: number;
   private readonly onayMs: number;
   private readonly sureMs: number;
+  private readonly panelMs: number;
+  private sonYoklama = 0;
   /** Sıradan koordinat adımlarına bu iş için izin verildi mi? */
   private isIzni = false;
 
@@ -196,6 +199,7 @@ export class EkranGoreviServisi {
     this.yoklamaMs = s.yoklamaMs ?? 300;
     this.onayMs = s.onayMs ?? GOREV_ONAY_MS;
     this.sureMs = s.sureMs ?? GOREV_SURE_MS;
+    this.panelMs = s.panelMs ?? 20_000;
     s.skydive.onEsc = () => { void this.dur(); };
   }
 
@@ -204,6 +208,7 @@ export class EkranGoreviServisi {
   }
 
   durum(): EkranGorevi | undefined {
+    this.sonYoklama = Date.now();
     return this.aktif && { ...this.aktif.kayit };
   }
 
@@ -215,15 +220,25 @@ export class EkranGoreviServisi {
     if (metinHassasVeriIcerirMi(gorev)) throw new BilgisayarUiHatasi(403, HASSAS_MESAJI, 'hassas_veri');
     if (this.calisiyor) throw new BilgisayarUiHatasi(409, 'Zaten ekranda bir iş yapıyorum. Önce onu durdur.', 'gorev_suruyor');
     const kayit: EkranGorevi = { gorevId: randomUUID().slice(0, 8), gorev, durum: 'calisiyor', adim: 0, mesaj: 'Ekrana bakıyorum' };
-    const aktif = { kayit, iptal: new AbortController(), bitis: Promise.resolve() };
+    let acildi!: () => void;
+    const aktif = { kayit, iptal: new AbortController(), bitis: new Promise<void>((coz) => { acildi = coz; }) };
     // Yer önce tutulur: aynı anda gelen ikinci istek ikinci bir döngü başlatamaz.
     this.aktif = aktif;
     this.isIzni = false;
+    this.sonYoklama = Date.now();
     const { hal } = await this.s.skydive.durum(aktif.iptal.signal).catch(() => ({ hal: 'acilmadi' as const }));
+    if (aktif.iptal.signal.aborted) {
+      kayit.durum = 'durdu';
+      kayit.mesaj = 'Durdurdum.';
+      this.s.skydive.kapat();
+      acildi();
+      throw new BilgisayarUiHatasi(409, 'Durdurdum.', 'durduruldu');
+    }
     if (hal !== 'hazir') {
       if (this.aktif === aktif) this.aktif = undefined;
       this.s.skydive.kapat();
       kayit.durum = 'hata';
+      acildi();
       throw new BilgisayarUiHatasi(409, SKYDIVE_MESAJ[hal], `skydive_${hal}`);
     }
     this.gunluk(`başladı · ${gorev}`);
@@ -254,7 +269,7 @@ export class EkranGoreviServisi {
   }
 
   private async bekle(ms: number, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted();
+    this.kontrol(signal);
     await new Promise<void>((coz, red) => {
       const iptal = () => { clearTimeout(saat); red(signal.reason as Error); };
       const saat = setTimeout(() => { signal.removeEventListener('abort', iptal); coz(); }, ms);
@@ -262,17 +277,15 @@ export class EkranGoreviServisi {
     });
   }
 
-  private async onPencere(): Promise<Pencere> {
-    for (let deneme = 0; ; deneme++) {
-      try {
-        const { pencereler } = await this.s.calistir({ eylem: 'pencereler' });
-        const on = (Array.isArray(pencereler) ? pencereler as Array<Record<string, unknown>> : []).find((p) => p.onPlanda === true);
-        return { baslik: String(on?.baslik ?? ''), surec: String(on?.surec ?? '') };
-      } catch {
-        // Banka/ödeme denetimi pencere adına dayanır; okunamıyorsa ekrana bakılmaz.
-        if (deneme) throw new GorevSonu('hata', 'Öndeki pencereyi okuyamadım, durdum.');
-      }
-    }
+  /** Panel ya da üstteki kart görünmüyorsa kullanıcı işi izleyemez; iş arkada sürmez. */
+  private kontrol(signal: AbortSignal): void {
+    signal.throwIfAborted();
+    if (Date.now() - this.sonYoklama > this.panelMs) throw new GorevSonu('durdu', 'Nova paneli kapandı, durdum.');
+  }
+
+  private calistir(istek: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>> {
+    this.kontrol(signal);
+    return uiIptali.run(signal, () => this.s.calistir(istek));
   }
 
   private async dongu(kayit: EkranGorevi, signal: AbortSignal): Promise<never> {
@@ -283,14 +296,17 @@ export class EkranGoreviServisi {
     let oncekiImza = '';
     let tekrar = 0;
     for (;;) {
-      signal.throwIfAborted();
+      this.kontrol(signal);
       if (kayit.adim >= GOREV_AZAMI_ADIM || Date.now() - onayMs > bitis) throw new GorevSonu('hata', 'Çok uzun sürdü, durdum. İşi daha küçük parçalara böl.');
       const { hal } = await this.s.skydive.durum(signal);
       if (hal !== 'hazir') throw new GorevSonu('durdu', SKYDIVE_MESAJ[hal]);
-      const pencere = await this.onPencere();
-      if (tarayiciOdemeBankaMi(pencere.baslik, pencere.surec)) throw new GorevSonu('durdu', BANKA_MESAJI);
+      const once = await this.s.skydive.pencere(signal);
+      if (tarayiciOdemeBankaMi(once.baslik, once.surec)) throw new GorevSonu('durdu', BANKA_MESAJI);
       signal.throwIfAborted();
+      // Görüntüyle aynı anda okunan pencere: arada öne başka pencere geldiyse görüntü buluta gitmeden anlaşılır.
       const goruntu = await this.s.skydive.gozle(signal);
+      const pencere = { baslik: goruntu.baslik, surec: goruntu.surec };
+      if (tarayiciOdemeBankaMi(pencere.baslik, pencere.surec)) throw new GorevSonu('durdu', BANKA_MESAJI);
 
       let plan: EkranPlani;
       try {
@@ -303,7 +319,7 @@ export class EkranGoreviServisi {
         await this.bekle(this.beklemeMs, signal);
         continue;
       }
-      signal.throwIfAborted();
+      this.kontrol(signal);
       bozukPlan = 0;
 
       if (plan.eylem === 'bitti') throw new GorevSonu('bitti', plan.ozet || 'Tamam, bitti.');
@@ -330,7 +346,7 @@ export class EkranGoreviServisi {
     if (plan.eylem === 'uygulama_ac' || plan.eylem === 'pencere_odakla') {
       if (!plan.ad) return { not: 'ad verilmedi' };
       const { tamam } = await this.novaEli(plan.eylem === 'uygulama_ac'
-        ? { eylem: 'uygulama_ac', ad: plan.ad } : { eylem: 'pencere', islem: 'odakla', pencere: plan.ad });
+        ? { eylem: 'uygulama_ac', ad: plan.ad } : { eylem: 'pencere', islem: 'odakla', pencere: plan.ad }, signal);
       return { not: tamam ? 'yapıldı' : 'bulunamadı' };
     }
     // Kendi onay kartlarımıza hiçbir yolla basılmaz (motor da üstte duran karta basmaz).
@@ -341,16 +357,17 @@ export class EkranGoreviServisi {
       if (!plan.metin) return { not: 'metin verilmedi' };
     }
     const tus = kisayolNormallestir(plan.tus);
-    if (plan.eylem === 'tus' && !kisayolIzinliMi(tus)) return { not: 'bu tuşa izin yok' };
+    // Yapıştırma (panoda parola olabilir) ve pencere kapatma bu listede yoktur.
+    if (plan.eylem === 'tus' && !(kisayolIzinliMi(tus) && Object.hasOwn(SKYDIVE_TUSLARI, tus))) return { not: 'bu tuşa izin yok' };
 
     let kritik = plan.kritik || TERMINALLER.has(pencere.surec.trim().toLowerCase())
-      || (plan.eylem !== 'yaz' && (tehlikeliEylemMetniMi(plan.hedef) || KRITIK_EK_RE.test(sade(plan.hedef))));
+      || (plan.eylem !== 'kaydir' && [plan.hedef, plan.ozet].some((m) => tehlikeliEylemMetniMi(m) || KRITIK_EK_RE.test(sade(m))));
     const istek = plan.eylem === 'tikla' && plan.hedef ? { eylem: 'tikla', pencere: pencere.baslik, hedef: plan.hedef }
       : plan.eylem === 'yaz' && plan.hedef && !plan.koru ? { eylem: 'yaz', pencere: pencere.baslik, hedef: plan.hedef, metin: plan.metin }
         : plan.eylem === 'tus' ? { eylem: 'tus', pencere: pencere.baslik, kisayol: tus } : undefined;
     // Nova'nın eli aynı adımı denedi ve ekran değişmediyse sıra motorda.
     if (!kritik && istek && pencere.baslik && !yineleniyor) {
-      const el = await this.novaEli(istek);
+      const el = await this.novaEli(istek, signal);
       if (el.tamam) return { not: 'yapıldı' };
       if (el.belirsiz) return { not: 'sonucu belli değil, ekrana yeniden bak' };
       kritik = el.kritik === true;
@@ -360,9 +377,9 @@ export class EkranGoreviServisi {
   }
 
   /** Nova'nın mevcut eli. Bulamazsa ya da kritik derse adım motora kalır. */
-  private async novaEli(istek: Record<string, unknown>): Promise<{ tamam: boolean; kritik?: boolean; belirsiz?: boolean }> {
+  private async novaEli(istek: Record<string, unknown>, signal: AbortSignal): Promise<{ tamam: boolean; kritik?: boolean; belirsiz?: boolean }> {
     try {
-      const sonuc = await this.s.calistir(istek);
+      const sonuc = await this.calistir(istek, signal);
       if (sonuc.onayGerekli === true) {
         if (sonuc.neden === 'tarayici_odeme_banka') throw new GorevSonu('durdu', BANKA_MESAJI);
         return { tamam: false, kritik: true };
@@ -370,6 +387,7 @@ export class EkranGoreviServisi {
       return { tamam: sonuc.ok === true };
     } catch (hata) {
       if (hata instanceof GorevSonu) throw hata;
+      signal.throwIfAborted();
       const kod = (hata as { kod?: string }).kod;
       if (kod === 'parola_reddedildi') throw new GorevSonu('durdu', HASSAS_MESAJI);
       // Öğe bulunamadıysa hiçbir şey yapılmamıştır. Öteki hatalarda (ör. zaman aşımı) tıklama gitmiş olabilir; önce ekrana bakılır.
@@ -387,7 +405,9 @@ export class EkranGoreviServisi {
       if (!SKYDIVE_TUSLARI[tus]) return { not: 'bu tuş gönderilemedi' };
       eylemler = [{ name: 'key', key: SKYDIVE_TUSLARI[tus] }];
     } else if (plan.eylem === 'yaz') {
-      if (await this.hassasAlanVar(pencere)) throw new GorevSonu('durdu', HASSAS_MESAJI);
+      const alan = await this.hassasAlanVar(pencere, signal);
+      if (alan === 'var') throw new GorevSonu('durdu', HASSAS_MESAJI);
+      if (alan === 'bilinmiyor') return { not: 'pencere çok kalabalık, alanın güvenli olduğu anlaşılamadı; alanı ekrandaki adıyla hedefle' };
       eylemler = [...(nokta ? [{ name: 'click' as const, ...nokta }] : []), ...yaziEylemleri(plan.metin)];
       if (!eylemler.length || eylemler.length > 8) return { not: 'metin çok uzun ya da çok satırlı, yazılmadı' };
     } else {
@@ -400,7 +420,7 @@ export class EkranGoreviServisi {
     let onayMs = 0;
     let onayBasi = 0;
     try {
-      let faz = await this.s.skydive.yap(eylemler, amac, onayGerek);
+      let faz = await this.s.skydive.yap(eylemler, amac, onayGerek, (p) => !tarayiciOdemeBankaMi(p.baslik, p.surec));
       const bitis = Date.now() + 60_000;
       for (;;) {
         if (faz === 'review' && !onayBasi) {
@@ -417,6 +437,7 @@ export class EkranGoreviServisi {
         }
         if (faz === 'done') return { not: 'yapıldı', onayMs };
         if (faz === 'error') return { not: 'bu adım yapılamadı; pencere değişmiş ya da üstü örtülü olabilir', onayMs };
+        if (faz === 'yasak') throw new GorevSonu('durdu', BANKA_MESAJI);
         if (faz === 'paused') throw new GorevSonu('durdu', 'Kontrolü sen aldın, durdum.');
         if (faz === 'idle') throw new GorevSonu('durdu', 'Onaylamadın ya da durdurdun, bıraktım.');
         if (onayBasi && Date.now() - onayBasi > this.onayMs) throw new GorevSonu('durdu', 'Onay gelmedi, durdum.');
@@ -434,14 +455,17 @@ export class EkranGoreviServisi {
   }
 
   /** Motor odaktaki alanın türünü bilmez: pencerede parola/kart alanı varsa motorla yazılmaz. */
-  private async hassasAlanVar(pencere: Pencere): Promise<boolean> {
-    if (!pencere.baslik) return true;
+  private async hassasAlanVar(pencere: Pencere, signal: AbortSignal): Promise<'var' | 'yok' | 'bilinmiyor'> {
+    if (!pencere.baslik) return 'var';
     try {
-      const { ogeler } = await this.s.calistir({ eylem: 'incele', pencere: pencere.baslik });
-      return !Array.isArray(ogeler) || (ogeler as Array<Record<string, unknown>>).some((o) => o.parola === true
+      const { ogeler, kesildi } = await this.calistir({ eylem: 'incele', pencere: pencere.baslik }, signal);
+      const hassas = !Array.isArray(ogeler) || (ogeler as Array<Record<string, unknown>>).some((o) => o.parola === true
         || (/^(?:edit|document|combobox)$/i.test(String(o.tip)) && hassasAlanAdiMi(`${String(o.ad ?? '')} ${String(o.id ?? '')}`)));
+      // Uzun sayfada tarama yarıda kesilir; görülmeyen parola alanı olabilir.
+      return hassas ? 'var' : kesildi === true ? 'bilinmiyor' : 'yok';
     } catch {
-      return true;
+      signal.throwIfAborted();
+      return 'var';
     }
   }
 }

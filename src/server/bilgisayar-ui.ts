@@ -2,6 +2,7 @@
 // tıklama, Unicode yazma ve izinli klavye kısayolları.
 // Güvenlik: kritik kelimeler ve tarayıcı ödeme/banka sayfaları onay kartına düşer;
 // parola, kart ve kimlik numarası alanlarına asla yazılmaz ve değerleri okunmaz.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
@@ -244,6 +245,9 @@ function ogeTemizle(ham: unknown): UiOge | undefined {
   };
 }
 
+/** Ekranda süren iş durunca o işin açtığı PowerShell de kapanır; arkada tıklamayı tamamlamaz. */
+export const uiIptali = new AsyncLocalStorage<AbortSignal>();
+
 function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBetikCalistir {
   return (istek) => new Promise((coz, red) => {
     const payloadB64 = Buffer.from(JSON.stringify(istek), 'utf8').toString('base64');
@@ -255,7 +259,7 @@ function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBet
     execFile(
       'conhost.exe',
       ['--headless', 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', betikYolu, '-PayloadBase64', payloadB64, '-OutFile', outDosya],
-      { windowsHide: true, timeout: sureMs, maxBuffer: 2 * 1024 * 1024 },
+      { windowsHide: true, timeout: sureMs, maxBuffer: 2 * 1024 * 1024, signal: uiIptali.getStore() },
       (hata, stdout) => {
         if (hata) {
           temizle();

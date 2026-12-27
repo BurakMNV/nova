@@ -39,13 +39,33 @@ setInterval(() => {
   escBasili = basili;
 }, 40);
 
-const pid = (kimlik) => kimlik?.split(':')[1];
+const parcala = (kimlik) => (kimlik ? kimlik.split(':').map(Number) : []);
+const baslikOku = user.func('int GetWindowTextW(uintptr_t, void *, int)');
+const sinifOku = user.func('int GetClassNameW(uintptr_t, void *, int)');
+const ata = user.func('uintptr_t GetAncestor(uintptr_t, uint32_t)');
+const metin = (oku, hwnd) => {
+  const b = Buffer.alloc(1024);
+  return b.toString('utf16le', 0, oku(hwnd, b, 512) * 2);
+};
+function onPencere() {
+  const kimlik = el.foreground();
+  if (!kimlik) return { baslik: '', surec: '' };
+  return { baslik: metin(baslikOku, parcala(kimlik)[0]), surec: el.focusName(kimlik) ?? '' };
+}
+
+/** Öndeki pencerenin kendisi, onun açtığı iletişim kutusu ya da menüsü. Aynı uygulamanın başka penceresi değildir. */
+function onPencereninMi(kimlik, on) {
+  if (kimlik === on) return true;
+  const [hwnd, pid] = parcala(kimlik);
+  const [onHwnd, onPid] = parcala(on);
+  return pid === onPid && (Number(ata(hwnd, 3)) === onHwnd || metin(sinifOku, hwnd) === '#32768'); // GA_ROOTOWNER, menü
+}
 
 function hedefKontrol(nokta) {
   const on = el.foreground();
   if (!on || on !== sonGoruntu?.on) throw hata('pencere_degisti');
   // Üstte başka bir uygulama (ör. Nova'nın onay kartı) varsa ona basılmaz.
-  if (nokta && pid(el.trialTargetAt(nokta)) !== pid(on)) throw hata('baska_pencere');
+  if (nokta && !onPencereninMi(el.trialTargetAt(nokta), on)) throw hata('baska_pencere');
 }
 
 async function git(nokta, signal) {
@@ -71,11 +91,13 @@ async function bas(dugme, kez, nokta, signal) {
 }
 
 const komutlar = {
+  pencere: onPencere,
   gozle() {
     const on = el.foreground();
     const { alan, png } = goruntu.yakala();
     sonGoruntu = { alan, on };
-    return { mime: 'image/png', veri: png.toString('base64') };
+    if (el.foreground() !== on) throw hata('pencere_degisti');
+    return { mime: 'image/png', veri: png.toString('base64'), ...onPencere() };
   },
   async yap({ eylemler }) {
     if (!sonGoruntu) throw hata('goruntu_yok');
@@ -91,6 +113,7 @@ const komutlar = {
           ? { x: alan.x + Math.round((alan.en - 1) * e.x / 1000), y: alan.y + Math.round((alan.boy - 1) * e.y / 1000) } : undefined;
         hedefKontrol(nokta);
         if (nokta) await git(nokta, signal);
+        signal.throwIfAborted();
         el.sample(); // kendi hareketimiz elle giriş sayılmasın
         if (e.name === 'click') await bas('left', 1, nokta, signal);
         else if (e.name === 'doubleClick') await bas('left', 2, nokta, signal);

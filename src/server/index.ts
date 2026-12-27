@@ -466,6 +466,9 @@ let kapaniyor = false;
 async function kapan(neden: string): Promise<void> {
   if (kapaniyor) return;
   kapaniyor = true;
+  // Önce eller çekilir: basılı düğme kalmaz, kapanış sürerken tıklama olmaz.
+  void ekranGorevi.dur();
+  skydive.kapat();
   clearInterval(merkezSaati);
   clearInterval(kasaSaati);
   clearInterval(modelSaati);

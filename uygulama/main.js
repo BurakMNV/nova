@@ -606,8 +606,9 @@ function pencereOlustur() {
     ipcMain.removeHandler('orkestra:display');
     ipcMain.removeHandler('orkestra:wake-prefs');
     ipcMain.removeHandler('nova:guncelleme');
+    // Pencere tepsiye alınırsa iş sürer; onay ve Durdur kartı açık kalır, iş bitince kendini kapatır.
     ipcMain.removeHandler('nova:kapsul');
-    kapsul.kapat();
+    if (!tepside) kapsul.kapat();
     ipcMain.off('orkestra:wake-show', uyandirmaGoster);
     ipcMain.off('orkestra:wake-state', uyandirmaDurumuYaz);
     ipcMain.removeHandler('orkestra:tray-close');

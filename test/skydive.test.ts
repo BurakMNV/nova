@@ -28,6 +28,7 @@ function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok'; sonuc?: Record<st
   const olaylar: string[] = [];
   let surec!: EventEmitter & { connected: boolean };
   let dilsiz = false;
+  const onPencere = { baslik: 'Not Defteri', surec: 'notepad' };
   const baslat = vi.fn(() => {
     const s = Object.assign(new EventEmitter(), {
       connected: true,
@@ -35,7 +36,7 @@ function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok'; sonuc?: Record<st
         olaylar.push(m.komut);
         if (dilsiz) return true;
         if (m.komut === 'yap') eylemler.push(m.eylemler!);
-        const y = m.komut === 'gozle' ? { tamam: true, mime: 'image/png', veri: 'iVBO' } : m.komut === 'yap' ? { tamam: true, ...secenek.sonuc } : { tamam: true };
+        const y = m.komut === 'gozle' ? { tamam: true, mime: 'image/png', veri: 'iVBO', ...onPencere } : m.komut === 'pencere' ? { tamam: true, ...onPencere } : m.komut === 'yap' ? { tamam: true, ...secenek.sonuc } : { tamam: true };
         setTimeout(() => s.emit('message', { id: m.id, ...y }), 1);
         return true;
       },
@@ -49,8 +50,8 @@ function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok'; sonuc?: Record<st
   const motor = new SkydiveMotoru({ platform: 'win32', baslat: baslat as unknown as () => MotorSureci, zamanAsimiMs: 200 });
   const onaylar: string[] = [];
   const yap = motor.yap.bind(motor);
-  motor.yap = async (e, amac, gerek) => {
-    const faz = await yap(e, amac, gerek);
+  motor.yap = async (e, amac, gerek, uygunMu) => {
+    const faz = await yap(e, amac, gerek, uygunMu);
     if (gerek) {
       onaylar.push(amac);
       if (secenek.onay !== 'yok') setTimeout(() => motor.onayla(motor.bekleyenOnay()!.no, secenek.onay !== 'red'), 10);
@@ -58,7 +59,7 @@ function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok'; sonuc?: Record<st
     return faz;
   };
   temizlik.push(() => motor.kapat());
-  return { motor, eylemler, olaylar, onaylar, baslat, esc: () => surec.emit('message', { olay: 'esc' }), cok: () => { surec.connected = false; surec.emit('exit', 1); }, sustur: () => { dilsiz = true; }, bagli: () => surec.connected };
+  return { onPencere, motor, eylemler, olaylar, onaylar, baslat, esc: () => surec.emit('message', { olay: 'esc' }), cok: () => { surec.connected = false; surec.emit('exit', 1); }, sustur: () => { dilsiz = true; }, bagli: () => surec.connected };
 }
 
 const plan = (p: Partial<EkranPlani>) => planCoz(JSON.stringify({ kritik: false, hassas: false, ozet: '', ...p }));
@@ -66,8 +67,9 @@ const plan = (p: Partial<EkranPlani>) => planCoz(JSON.stringify({ kritik: false,
 function gorevKur(sky: ReturnType<typeof sahteSkydive>, planlar: Array<Partial<EkranPlani> | Error>, secenek: {
   pencere?: { baslik: string; surec: string };
   el?: (istek: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>;
-  ogeler?: unknown; acik?: boolean; onayMs?: number;
+  ogeler?: unknown; kesildi?: boolean; acik?: boolean; onayMs?: number; panelMs?: number;
 } = {}) {
+  if (secenek.pencere) Object.assign(sky.onPencere, secenek.pencere);
   const istekler: Array<Record<string, unknown>> = [];
   const gecmisler: string[][] = [];
   let sira = 0;
@@ -78,10 +80,9 @@ function gorevKur(sky: ReturnType<typeof sahteSkydive>, planlar: Array<Partial<E
     return plan(p);
   });
   const servis = new EkranGoreviServisi({
-    skydive: sky.motor, acikMi: () => secenek.acik !== false, planla, platform: 'win32', beklemeMs: 1, yoklamaMs: 3, onayMs: secenek.onayMs ?? 1000,
+    skydive: sky.motor, acikMi: () => secenek.acik !== false, planla, platform: 'win32', beklemeMs: 1, yoklamaMs: 3, onayMs: secenek.onayMs ?? 1000, panelMs: secenek.panelMs,
     calistir: async (istek) => {
-      if (istek.eylem === 'pencereler') return { ok: true, pencereler: [{ ...(secenek.pencere ?? { baslik: 'Not Defteri', surec: 'notepad' }), onPlanda: true }] };
-      if (istek.eylem === 'incele') return { ok: true, ogeler: secenek.ogeler ?? [] };
+      if (istek.eylem === 'incele') return { ok: true, ogeler: secenek.ogeler ?? [], kesildi: secenek.kesildi ?? false };
       istekler.push(istek);
       return await (secenek.el ?? (() => ({ ok: true })))(istek);
     },
@@ -99,7 +100,7 @@ describe('gömülü motor', () => {
     const { motor, baslat, bagli } = sahteSkydive();
     expect(baslat).not.toHaveBeenCalled();
     expect(await Promise.all([motor.durum(), motor.durum()])).toEqual([{ hal: 'hazir', faz: 'idle' }, { hal: 'hazir', faz: 'idle' }]);
-    expect(await motor.gozle()).toEqual({ mime: 'image/png', veri: 'iVBO' });
+    expect(await motor.gozle()).toEqual({ mime: 'image/png', veri: 'iVBO', baslik: 'Not Defteri', surec: 'notepad' });
     expect(baslat).toHaveBeenCalledTimes(1);
     motor.kapat();
     expect(bagli()).toBe(false);
@@ -144,6 +145,7 @@ describe('gömülü motor', () => {
     expect((await motor.durum()).hal).toBe('hazir');
     const { mime, veri } = await motor.gozle();
     expect(mime).toBe('image/png');
+    expect(await motor.pencere()).toEqual({ baslik: expect.any(String), surec: expect.any(String) });
     expect(Buffer.from(veri.slice(0, 12), 'base64').subarray(1, 4).toString()).toBe('PNG');
   });
 });
@@ -301,6 +303,56 @@ describe('ekranda_yap', () => {
     expect(sky.bagli()).toBe(false);
     expect(await g.servis.basla('yeniden dene')).toMatchObject({ durum: 'calisiyor' });
     await g.servis.dur();
+  });
+
+  it('motor açılırken gelen "dur" beklemez; hemen yeni iş başlayabilir', async () => {
+    const sky = sahteSkydive();
+    sky.baslat.mockImplementationOnce(() => Object.assign(new EventEmitter(), { connected: true, send: () => true, disconnect() {}, kill: () => true }) as never);
+    const g = gorevKur(sky, [{ eylem: 'bitti', ozet: 'ok' }]);
+    const ilk = g.servis.basla('bir iş yap').catch((h: unknown) => h);
+    expect(await g.servis.dur()).toMatchObject({ durum: 'durdu' });
+    expect(await ilk).toMatchObject({ kod: 'durduruldu' });
+    await g.servis.basla('ikinci iş');
+    expect(await g.bitene()).toMatchObject({ durum: 'bitti' });
+  });
+
+  it('onay beklerken sayfa bankaya geçerse onaylansa bile basmaz', async () => {
+    const sky = sahteSkydive({ onay: 'yok' });
+    const g = gorevKur(sky, [{ eylem: 'tikla', hedef: 'Sepeti onayla', nokta: [5, 5], kritik: true }], { pencere: { baslik: 'Mağaza - Chrome', surec: 'chrome' } });
+    await g.servis.basla('sepeti onayla');
+    await vi.waitFor(() => expect(g.servis.durum()!.durum).toBe('onay_bekliyor'), { interval: 1 });
+    sky.onPencere.baslik = 'Garanti BBVA 3D Secure ödeme - Chrome';
+    expect(sky.motor.onayla(g.servis.durum()!.onay!.no, true)).toBe(true);
+    expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('Banka') });
+    expect(sky.eylemler).toEqual([]);
+  });
+
+  it('yapıştırma yapmaz; özeti gönderme olan Enter onay ister; yarım taranan pencereye motorla yazmaz', async () => {
+    const a = gorevKur(sahteSkydive(), [{ eylem: 'tus', tus: 'ctrl+v' }, { eylem: 'bitti', ozet: 'ok' }]);
+    await a.servis.basla('yapıştır');
+    await a.bitene();
+    expect(a.istekler).toEqual([]);
+    expect(a.gecmisler[1]![0]).toContain('izin yok');
+    const sky = sahteSkydive();
+    const b = gorevKur(sky, [{ eylem: 'tus', tus: 'enter', ozet: 'Mesajı gönder' }, { eylem: 'bitti', ozet: 'ok' }]);
+    await b.servis.basla('yolla');
+    await b.bitene();
+    expect(b.istekler).toEqual([]);
+    expect(sky.onaylar).toHaveLength(1);
+    const uzun = sahteSkydive();
+    const c = gorevKur(uzun, [{ eylem: 'yaz', hedef: 'kutu', metin: 'abc', nokta: [1, 1] }, { eylem: 'bitti', ozet: 'ok' }], { el: bulunamadi, kesildi: true });
+    await c.servis.basla('yaz bakalım');
+    await c.bitene();
+    expect(uzun.eylemler).toEqual([]);
+    expect(c.gecmisler[1]![0]).toContain('kalabalık');
+  });
+
+  it('panel ve kart artık durumu sormuyorsa iş arkada sürmez', async () => {
+    const sky = sahteSkydive();
+    const g = gorevKur(sky, [{ eylem: 'bekle' }], { panelMs: 30 });
+    await g.servis.basla('bir iş yap');
+    await vi.waitFor(() => expect(sky.bagli()).toBe(false), { interval: 5 });
+    expect(g.servis.durum()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('paneli kapandı') });
   });
 
   it('aynı anda gelen iki istekten yalnız biri başlar', async () => {
