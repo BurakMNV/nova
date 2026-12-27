@@ -20,6 +20,7 @@ import {
   type BilgisayarUiIstek,
   type BilgisayarUiSonuc,
 } from './bilgisayar-ui.ts';
+import type { EkranGoreviServisi } from './ekran-gorevi.ts';
 import { sade } from './yonlendirici.ts';
 
 export const KATALOG_ZAMAN_ASIMI_MS = 8_000;
@@ -421,6 +422,7 @@ export interface KatalogCalistirBaglam {
   onayli?: boolean;
   platform: NodeJS.Platform;
   ekKritikKontrol?: (metin: string) => boolean;
+  ekranGorevi?: EkranGoreviServisi;
 }
 
 export interface KatalogEylemTanimi<T = Record<string, unknown>> {
@@ -1279,6 +1281,26 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
       ...(girdi.pencere ? { pencere: girdi.pencere } : {}),
     }, { ekKritikKontrol: baglam.ekKritikKontrol })) as unknown as Record<string, unknown>,
   },
+  // Skydive'ın paylaştığı ekrana bakıp işi sonuna kadar götürür; hemen döner, ilerlemesi `durum` ile okunur.
+  {
+    ad: 'ekranda_yap',
+    aciklama: 'Çok adımlı ekran işini tıklayıp yazarak yap (Skydive).',
+    risk: 'yok',
+    sema: z.object({
+      gorev: z.string().trim().min(3).max(600).optional(),
+      islem: z.enum(['basla', 'dur', 'durum']).default('basla'),
+    }).refine((v) => v.islem !== 'basla' || Boolean(v.gorev), 'Yapılacak iş gerekli.'),
+    yurut: async (girdi, baglam) => {
+      const servis = baglam.ekranGorevi;
+      if (!servis) throw new BilgisayarKatalogHatasi(501, 'Ekranda iş yapma kapalı.', 'ekran_gorevi_yok');
+      if (girdi.islem === 'basla') {
+        const kayit = await servis.basla(girdi.gorev!);
+        return { ok: true, ...kayit, mesaj: 'Başladım; henüz bitmedi, sonucu ayrıca söyleyeceğim.' };
+      }
+      const kayit = girdi.islem === 'dur' ? await servis.dur() : servis.durum();
+      return { ok: true, ...(kayit ?? { durum: 'yok', mesaj: 'Ekranda süren bir iş yok.' }) };
+    },
+  },
 ];
 
 export const BILGISAYAR_KATALOG_HARITA: ReadonlyMap<string, KatalogEylemTanimi<any>> = new Map(
@@ -1310,7 +1332,8 @@ export function bilgisayarAracTanimiOlustur(): FunctionDeclaration {
     'guc(islem)',
     'dosya_bul_ac/dosya_bul(sorgu,tur?)',
     'ekran(konu?)',
-    'pencereler/incele/tikla/yaz/tus(UIA).',
+    'pencereler/incele/tikla/yaz/tus(UIA)',
+    'ekranda_yap(gorev/islem:dur|durum).',
   ].join(' ');
   const description = ozet.length <= 600 ? ozet : ozet.slice(0, 599) + '…';
   const metin = (d: string) => ({ type: Type.STRING, description: d });
@@ -1338,6 +1361,7 @@ export function bilgisayarAracTanimiOlustur(): FunctionDeclaration {
         dakika: { type: Type.INTEGER, description: 'Dk.' },
         saniye: { type: Type.INTEGER, description: 'Sn.' },
         zorla: { type: Type.BOOLEAN, description: 'Zorla kapat.' },
+        gorev: metin('Ekran işi, operatörün sözleriyle.'),
       },
       required: ['eylem'],
     },
@@ -1402,6 +1426,7 @@ export interface BilgisayarKatalogSecenek {
   gunlukYaz?: (satir: string) => void;
   ekKritikKontrol?: (metin: string) => boolean;
   onZamanlayiciDoldu?: (kayit: ZamanlayiciKaydi) => void;
+  ekranGorevi?: () => EkranGoreviServisi | undefined;
 }
 
 export class BilgisayarKatalogServisi {
@@ -1415,6 +1440,7 @@ export class BilgisayarKatalogServisi {
   private readonly gunlukYaz?: (satir: string) => void;
   private readonly ekKritikKontrol?: (metin: string) => boolean;
   private readonly onZamanlayiciDoldu?: (kayit: ZamanlayiciKaydi) => void;
+  private readonly ekranGorevi?: () => EkranGoreviServisi | undefined;
 
   // shortcut: sunucu yeniden başlarsa bellekteki zamanlayıcılar kaybolur.
   private readonly zamanlayicilar = new Map<string, { kayit: ZamanlayiciKaydi; timer: ReturnType<typeof setTimeout> }>();
@@ -1436,6 +1462,7 @@ export class BilgisayarKatalogServisi {
     this.gunlukYaz = secenek.gunlukYaz;
     this.ekKritikKontrol = secenek.ekKritikKontrol;
     this.onZamanlayiciDoldu = secenek.onZamanlayiciDoldu;
+    this.ekranGorevi = secenek.ekranGorevi;
   }
 
   private gunlugeKaydet(eylem: string, ozet: string, sonuc: string): void {
@@ -1542,12 +1569,13 @@ export class BilgisayarKatalogServisi {
       onayli: secenek?.onayli === true,
       platform: this.platform,
       ekKritikKontrol: secenek?.ekKritikKontrol ?? this.ekKritikKontrol,
+      ekranGorevi: this.ekranGorevi?.(),
     };
 
     try {
       const sonuc = await tanim.yurut(girdi, baglam);
       // UIA eylemleri kendi günlüğünü yazar; katalog eylemleri buradan yazar.
-      if (!['ses', 'pencereler', 'incele', 'tikla', 'yaz', 'tus'].includes(eylem)) {
+      if (!['ses', 'pencereler', 'incele', 'tikla', 'yaz', 'tus', 'ekranda_yap'].includes(eylem)) {
         const durum = sonuc.onayGerekli === true
           ? `onay_gerekli (${String(sonuc.neden ?? 'onay')})`
           : sonuc.ok === true
