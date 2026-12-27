@@ -14,7 +14,8 @@
 }
 
 html.kapsul, html.kapsul body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
-.ekran-karti { position: fixed; inset: 6px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; border: 1px solid rgba(168, 216, 255, 0.42); border-radius: 18px; background: #09132b; color: #f2f7ff; font: 600 14px/1.4 "Manrope", "Segoe UI Variable", system-ui, sans-serif; }
+.ekran-karti { position: fixed; inset: 66px auto auto 50%; z-index: 60; width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; border: 1px solid rgba(168, 216, 255, 0.42); border-radius: 18px; background: #09132b; color: #f2f7ff; font: 600 14px/1.4 "Manrope", "Segoe UI Variable", system-ui, sans-serif; }
+html.kapsul .ekran-karti { inset: 6px; width: auto; transform: none; }
 .ekran-karti-yazi { flex: 1; min-width: 0; }
 .ekran-karti-yazi strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 650; overflow-wrap: anywhere; }
 .ekran-karti-yazi small { display: block; margin-top: 2px; color: #b9c8e2; font-size: 13px; font-weight: 500; }
