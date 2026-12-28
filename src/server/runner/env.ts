@@ -41,7 +41,7 @@ export function cleanEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && !INHERITED.test(key) && !GEMINI_ANAHTARI.test(key) && !/^ALICE_KIMLIK_ANAHTARI$/i.test(key)) env[key] = value;
+    if (value !== undefined && !INHERITED.test(key) && !GEMINI_ANAHTARI.test(key) && !/^(?:ALICE_KIMLIK_ANAHTARI|SES_API_KEY)$/i.test(key)) env[key] = value;
   }
   const key = pathKey(env);
   const parts = (env[key] ?? '').split(path.delimiter).filter(Boolean);

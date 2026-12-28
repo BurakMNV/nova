@@ -42,6 +42,7 @@ import { TelefonHata } from './telefon-pilot.ts';
 import { telefonServisiKur } from './telefon-pilot-run.ts';
 import { YerelKomutlar } from './yerel-komut.ts';
 import { BilgisayarKatalogServisi } from './bilgisayar-katalog.ts';
+import { BulutModel } from './bulut-model.ts';
 import { YerelModel, windowsEkranGoruntusu, yerelModelAyariOku } from './yerel-model.ts';
 import { EkranGoreviServisi } from './ekran-gorevi.ts';
 import { skydiveAcikMi, SkydiveMotoru } from './skydive.ts';
@@ -362,6 +363,7 @@ apiKaydet(app, {
     }),
     bilgisayarKatalog,
     yerelModel: new YerelModel(yerelModelAyariOku()),
+    bulutModel: new BulutModel(),
     ekranGoruntusu: windowsEkranGoruntusu(),
   },
   saglikOku: () => saglik.sonuc(),

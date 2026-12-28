@@ -80,6 +80,43 @@ function anahtarFormu(saglayici, sonuc, yenile) {
   return form;
 }
 
+const SES_SIRKETLERI = [['', t('Kendisi tanısın', 'Detect automatically')], ['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['gemini', 'Google Gemini'],
+  ['xai', 'xAI'], ['groq', 'Groq'], ['openrouter', 'OpenRouter'], ['deepseek', 'DeepSeek'], ['mistral', 'Mistral'], ['diger', t('Başka şirket', 'Another company')]];
+
+/** Sesli asistan: tek kutu, her şirketin anahtarı. */
+function sesAnahtarFormu(yenile) {
+  const anahtar = el('input', { id: 'ses-anahtar', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: t('Anahtarı yapıştır', 'Paste the key') });
+  const sirket = el('select', { id: 'ses-sirket' }, ...SES_SIRKETLERI.map(([id, ad]) => el('option', { value: id }, ad)));
+  const adres = el('input', { id: 'ses-adres', type: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://api.ornek.com/v1' });
+  const model = el('input', { id: 'ses-model', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: t('Boşsa kendisi seçer', 'Chosen for you if empty') });
+  const diger = el('div', { hidden: true },
+    el('label', { for: 'ses-adres' }, t('API adresi (OpenAI uyumlu)', 'API address (OpenAI compatible)')), adres,
+    el('label', { for: 'ses-model' }, t('Model', 'Model')), model);
+  sirket.addEventListener('change', () => { diger.hidden = sirket.value !== 'diger'; });
+  const durum = el('p', { class: 'kurulum-sonuc', role: 'status', 'aria-live': 'polite' });
+  const kaydet = el('button', { type: 'submit', class: 'kurulum-birincil' }, t('Kaydet ve doğrula', 'Save and verify'));
+  const form = el('form', { class: 'kurulum-anahtar' },
+    el('label', { for: 'ses-anahtar' }, t('İstediğin şirketin API anahtarı', 'API key from any company')),
+    el('div', { class: 'kurulum-komut' }, anahtar, kaydet),
+    el('label', { for: 'ses-sirket' }, t('Şirket', 'Company')), sirket, diger, durum);
+  form.addEventListener('submit', async (olay) => {
+    olay.preventDefault();
+    if (!anahtar.value.trim()) return;
+    kaydet.disabled = true;
+    durum.textContent = t('Doğrulanıyor…', 'Verifying…');
+    try {
+      await api('/api/kurulum/ses-anahtari', { anahtar: anahtar.value.trim(), ...(sirket.value ? { sirket: sirket.value } : {}),
+        ...(sirket.value === 'diger' ? { adres: adres.value.trim(), ...(model.value.trim() ? { model: model.value.trim() } : {}) } : {}) });
+      anahtar.value = '';
+      yenile();
+    } catch (hata) {
+      durum.textContent = globalThis.novaDil?.cevir?.(hata.message) ?? hata.message;
+      if (hata.sirketSec) sirket.focus();
+    } finally { kaydet.disabled = false; }
+  });
+  return form;
+}
+
 let pencere;
 async function sihirbaz() {
   pencere?.remove();
@@ -87,8 +124,8 @@ async function sihirbaz() {
   const liste = el('div', { class: 'kurulum-liste' });
   const dlg = el('dialog', { id: 'kurulum', class: 'kurulum', 'aria-labelledby': 'kurulum-baslik', 'aria-modal': 'true' },
     baslik,
-    el('p', { class: 'kurulum-alt' }, t('Bir bağlı ajanla iş başlatabilirsin. Sesli asistan için Gemini API anahtarı gerekir.',
-      'One connected agent is enough to start jobs. Voice needs a Gemini API key.')),
+    el('p', { class: 'kurulum-alt' }, t('Bir bağlı ajanla iş başlatabilirsin. Sesli asistan, istediğin şirketin API anahtarıyla konuşur.',
+      'One connected agent is enough to start jobs. The voice assistant works with an API key from any company.')),
     liste,
     el('div', { class: 'kurulum-alt-dugmeler' },
       el('a', { class: 'kurulum-ikincil', href: '?demo=1' }, t('Demo ile dene', 'Try the demo')),
@@ -106,7 +143,7 @@ async function sihirbaz() {
     if (Object.keys(d).length) baglantiUyarisi(d);
     liste.replaceChildren(
       ...SAGLAYICI.map((s) => satir(s, d[s.id])),
-      sesSatiri(d.ses),
+      sesSatiri(d.ses, d.sesBilgi),
       projeSatiri());
   }
 
@@ -141,14 +178,17 @@ async function sihirbaz() {
     return kutu;
   }
 
-  function sesSatiri(bagli) {
-    const [sinif, metin] = bagli ? ['bagli', t('Bağlı', 'Connected')] : ['yok', t('Anahtar gerekli', 'Key needed')];
+  function sesSatiri(bagli, bilgi) {
+    const [sinif, metin] = bagli ? ['bagli', t('Bağlı', 'Connected')] : ['yok', t('Bağlı değil', 'Not connected')];
     const kutu = el('section', { class: 'kurulum-satir', 'aria-label': t('Sesli asistan', 'Voice assistant') },
-      el('div', { class: 'kurulum-ust' }, el('strong', {}, t('Sesli asistan (Gemini API)', 'Voice assistant (Gemini API)')), el('span', { class: `kurulum-rozet ${sinif}` }, metin)));
-    if (!bagli) {
-      kutu.append(el('p', { class: 'kurulum-aciklama' }, t('Gemini API anahtarını yapıştır. Yalnız bu bilgisayarda saklanır.', 'Paste your Gemini API key. It is stored only on this computer.')));
-      anahtarFormu('gemini', kutu, () => yenile(true));
-    }
+      el('div', { class: 'kurulum-ust' }, el('strong', {}, t('Sesli asistan', 'Voice assistant')), el('span', { class: `kurulum-rozet ${sinif}` }, metin)));
+    const form = sesAnahtarFormu(() => yenile(true));
+    if (!bagli) { kutu.append(form); return kutu; }
+    form.hidden = true;
+    kutu.append(
+      bilgi ? el('p', { class: 'kurulum-aciklama' }, [bilgi.ad, bilgi.model].filter(Boolean).join(' · ')) : '',
+      el('button', { type: 'button', class: 'kurulum-ikincil', onclick: (o) => { form.hidden = false; o.currentTarget.remove(); form.querySelector('input').focus(); } },
+        t('Başka anahtar kullan', 'Use another key')), form);
     return kutu;
   }
 

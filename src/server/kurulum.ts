@@ -5,6 +5,7 @@ import { configGuncelle, VERI_KOKU, yolAc } from './config.ts';
 import { yolAnahtari } from './proje.ts';
 import { asistanAyarOku, asistanAyarYaz, AsistanAyarSema, LIVE_SESLERI } from './asistan-ayar.ts';
 import { sistemIstemiKur, sonIstemOku } from './alice.ts';
+import { adresDuzelt, BulutModelHatasi, SES_SIRKETLERI, sesAnahtariniDene, sesBilgisi, sirketTani } from './bulut-model.ts';
 import {
   ANAHTAR_ADI, anahtarBicimiGecerli, anahtarDogrula, BaglamPaketleri, ekipDurumuOku, envAnahtarYaz, klasorMu, type Saglayici,
 } from './ekip.ts';
@@ -23,6 +24,12 @@ const AnahtarGovde = z.object({
   saglayici: z.enum(['claude', 'gpt', 'gemini']),
   anahtar: z.string().trim().min(20).max(300),
 });
+const SesAnahtarGovde = z.object({
+  sirket: z.string().max(20).optional(),
+  anahtar: z.string().trim().min(8).max(500).regex(/^[\x21-\x7e]+$/),
+  adres: z.string().trim().max(300).optional(),
+  model: z.string().trim().max(120).regex(/^[\w./:@-]*$/).optional(),
+}).strict();
 const PaketGovde = z.object({ ad: z.string().trim().min(1).max(40), girdiler: z.array(z.string()).min(1).max(20) });
 
 const yerelMi = (ip: string) => ip === '127.0.0.1' || ip === '::ffff:127.0.0.1';
@@ -35,7 +42,7 @@ export async function kurulumApi(app: FastifyInstance, secenek: KurulumSecenek =
 
   app.get('/api/kurulum/durum', async (req) => {
     const tazele = (req.query as { tazele?: string } | undefined)?.tazele === '1';
-    return { ...(await durumOku(tazele)), platform: process.platform };
+    return { ...(await durumOku(tazele)), sesBilgi: sesBilgisi() ?? null, platform: process.platform };
   });
 
   app.post('/api/kurulum/anahtar', async (req, reply) => {
@@ -57,6 +64,40 @@ export async function kurulumApi(app: FastifyInstance, secenek: KurulumSecenek =
     process.env[ad] = anahtar;
     await durumOku(true);
     return { kaydedildi: true, gecerli: true };
+  });
+
+  app.post('/api/kurulum/ses-anahtari', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (!yerelMi(req.ip)) return reply.code(403).send({ hata: 'Anahtar yalnız bu bilgisayardan kaydedilir.' });
+    const ayr = SesAnahtarGovde.safeParse(req.body);
+    if (!ayr.success) return reply.code(400).send({ hata: 'Anahtarı boşluksuz ve eksiksiz yapıştır.' });
+    const { anahtar, model } = ayr.data;
+    const sirket = ayr.data.sirket || sirketTani(anahtar);
+    if (!sirket || !Object.hasOwn(SES_SIRKETLERI, sirket)) {
+      return reply.code(400).send({ hata: 'Bu anahtarın şirketi anlaşılamadı. Listeden şirketi seç.', sirketSec: true });
+    }
+    const yaz: Record<string, string> = { SES_SAGLAYICI: sirket };
+    if (sirket === 'gemini') {
+      if (!await anahtarDogrula('gemini', anahtar, secenek.getir)) return reply.code(400).send({ hata: 'Şirket bu anahtarı kabul etmedi.' });
+      yaz.GEMINI_API_KEY = anahtar;
+    } else {
+      const adres = sirket === 'diger' ? adresDuzelt(ayr.data.adres ?? '') : SES_SIRKETLERI[sirket]!.adres;
+      if (!adres) return reply.code(400).send({ hata: 'Şirketin API adresini https:// ile yaz.' });
+      try {
+        const ayar = await sesAnahtariniDene({ sirket, anahtar, adres, ...(model ? { model } : {}) }, secenek.getir);
+        Object.assign(yaz, { SES_API_KEY: anahtar, SES_API_ADRES: adres, SES_MODEL: ayar.model });
+      } catch (hata) {
+        return reply.code(400).send({ hata: hata instanceof BulutModelHatasi ? hata.message : 'Anahtar denenemedi.' });
+      }
+    }
+    try {
+      for (const [ad, deger] of Object.entries(yaz)) await envAnahtarYaz(path.join(kok, '.env'), ad, deger);
+    } catch {
+      return reply.code(500).send({ hata: '.env yazılamadı.' });
+    }
+    Object.assign(process.env, yaz);
+    await durumOku(true);
+    return { kaydedildi: true, ses: sesBilgisi() };
   });
 
   app.post('/api/kurulum/proje-koku', async (req, reply) => {

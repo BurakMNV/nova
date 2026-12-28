@@ -68,7 +68,7 @@ export async function ekipDurumu(secenek: TespitSecenek = {}): Promise<EkipDurum
   const ozelAgy = secenek.agyYolu;
   // Gemini güncel model kataloğu Antigravity üzerinden alındığı için, kuruluysa aynı araç kullanılmalı.
   const geminiArac = araclar.agy || (ozelAgy && existsSync(ozelAgy)) ? 'agy' : araclar.gemini ? 'gemini' : undefined;
-  const ses = Boolean(env.GEMINI_API_KEY?.trim());
+  const ses = Boolean(env.GEMINI_API_KEY?.trim() || env.SES_API_KEY?.trim());
   return {
     // Claude Agent SDK kendi CLI'sını paketler; abonelik girişi ya da API anahtarı yeter.
     claude: { ...satir(true, claudeGiris, var_('claude')), cli: Boolean(araclar.claude) },

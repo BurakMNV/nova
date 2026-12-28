@@ -94,7 +94,7 @@ The setup wizard checks for Claude Code, Codex CLI and Antigravity (`agy`) or Ge
 
 Select **Check again** after signing in. One connected provider is enough to run jobs. You can reopen the wizard from **Settings → Setup and connections** and add your project folder there.
 
-For voice, create a [Gemini API key](https://aistudio.google.com/apikey) and save it in the wizard’s **Voice assistant** section. Nova accepts the key only from `127.0.0.1` and writes it as `GEMINI_API_KEY` in the local `.env` file.
+The voice assistant works with an API key from any company. Paste it in the wizard’s **Voice assistant** section; Nova recognizes the company from the key, or you pick it from the list. Any OpenAI-compatible address can be added under **Another company**. With a Gemini key the conversation is live and the assistant can hand jobs to the team; with other companies your speech is transcribed on your computer and the answer is read aloud. Nova accepts the key only from `127.0.0.1` and writes it to the local `.env` file.
 
 Keep this key secret, like a password: `.env` is in `.gitignore`, so it never enters the repository; do not paste it into issues or screenshots.
 

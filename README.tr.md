@@ -94,7 +94,7 @@ Kurulum sihirbazı Claude Code, Codex CLI ve Antigravity (`agy`) veya Gemini CLI
 
 Girişten sonra **Tekrar kontrol et** düğmesine bas. İş başlatmak için tek bir bağlı sağlayıcı yeter. **Ayarlar → Kurulum ve bağlantılar** bölümünden sihirbazı yeniden açabilir ve proje klasörünü ekleyebilirsin.
 
-Sesli asistan için bir [Gemini API anahtarı](https://aistudio.google.com/apikey) oluştur ve sihirbazdaki **Sesli asistan** bölümünden kaydet. Nova anahtarı yalnız `127.0.0.1` üzerinden alır ve yerel `.env` dosyasına `GEMINI_API_KEY` olarak yazar.
+Sesli asistan istediğin şirketin API anahtarıyla konuşur. Anahtarı sihirbazdaki **Sesli asistan** bölümüne yapıştır; Nova şirketi anahtardan tanır, tanıyamazsa listeden seçersin. OpenAI uyumlu her adres **Başka şirket** ile eklenir. Gemini anahtarında konuşma canlıdır ve asistan ekibe iş verebilir; diğer şirketlerde söz bilgisayarında yazıya çevrilir, cevap sesli okunur. Nova anahtarı yalnız `127.0.0.1` üzerinden alır ve yerel `.env` dosyasına yazar.
 
 Bu anahtarı şifre gibi gizli tut: `.env` dosyası `.gitignore` içinde olduğu için depoya girmez; anahtarı issue ya da ekran görüntüsüne yapıştırma.
 

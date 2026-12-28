@@ -479,7 +479,8 @@ export class AliceServisi {
   private readonly simdi: () => Date;
 
   constructor(secenek: AliceServisSecenek = {}) {
-    this.anahtarOku = secenek.anahtarOku ?? (() => process.env.GEMINI_API_KEY);
+    // Kullanıcı ses için başka şirket seçtiyse canlı Gemini oturumu açılmaz.
+    this.anahtarOku = secenek.anahtarOku ?? (() => (process.env.SES_API_KEY?.trim() && process.env.SES_SAGLAYICI?.trim() !== 'gemini' ? undefined : process.env.GEMINI_API_KEY));
     this.belirtecUret = secenek.belirtecUret ?? varsayilanBelirtecUretici;
     const tanimaOku = secenek.tanimaOku;
     this.tanimaOku = (apiKey) => {
@@ -508,7 +509,7 @@ export class AliceServisi {
   async oturumAc(secenek?: { asistanAdi?: AsistanAdi; dil?: 'tr' | 'en' }): Promise<AliceOturumYanit> {
     const apiKey = this.anahtarOku()?.trim();
     if (!apiKey) {
-      throw new AliceHatasi(503, 'anahtar_yok', 'Nova için GEMINI_API_KEY tanımlı değil');
+      throw new AliceHatasi(503, 'anahtar_yok', 'Canlı ses için anahtar kayıtlı değil');
     }
 
     const { config, bitis, model } = aliceKisitlariOlustur({

@@ -750,8 +750,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     if (id.startsWith('zamanlayici-')) zamanlayiciDolduSoyle(metin);
   }
   // Anında yerel komutlar: "Hey Nova sesi kıs" modele gitmeden bilgisayarda yapılır.
-  function yerelSonucuGoster(metin) {
-    if (!kartGoster?.({ baslik: `${ASISTAN_ADI()} · Yerel`, metin: String(metin).slice(0, 800), sohbet: hedef, kaynak: 'sonuc' })) {
+  function yerelSonucuGoster(metin, bulut = false) {
+    if (!kartGoster?.({ baslik: bulut ? ASISTAN_ADI() : `${ASISTAN_ADI()} · Yerel`, metin: String(metin).slice(0, 800), sohbet: hedef, kaynak: 'sonuc' })) {
       const kutu = document.createElement('div');
       kutu.className = 'alice-hatirlatma alice-yerel';
       kutu.setAttribute('role', 'status');
@@ -852,10 +852,49 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
 
   // İnternet ya da bulut model yokken: soru bu bilgisayardaki modele (Ollama) gider.
   let yerelMod = false, yerelModZamani;
+  // Gemini dışındaki şirketlerde sırayla konuşulur: söz yerelde yazıya çevrilir, cevap okunur.
+  let bulutSohbet = false, bulutMesgul = false, bulutZamani;
+  const bulutSusuyor = () => bulutMesgul || Boolean(window.speechSynthesis?.speaking);
+  function bulutSohbetiBitir(yazi = UYKU_METIN()) {
+    if (!bulutSohbet) return;
+    bulutSohbet = bulutMesgul = false;
+    clearTimeout(bulutZamani);
+    uyandirmayiDurdur();
+    durumuYaz(yazi);
+    uyandirmayiBaslat();
+  }
+  function bulutSuresiniUzat() {
+    clearTimeout(bulutZamani);
+    bulutZamani = setTimeout(() => { if (bulutSusuyor()) bulutSuresiniUzat(); else bulutSohbetiBitir(); }, 45_000);
+  }
+  function bulutSohbetiAc() {
+    bulutSuresiniUzat();
+    durumuYaz('dinliyor');
+    if (bulutSohbet) return;
+    bulutSohbet = true;
+    uyandirmayiDurdur();
+    void yerelDinle();
+  }
+  async function bulutSoru(metin) {
+    if (bulutMesgul || !metin?.trim()) return;
+    bulutMesgul = true;
+    try {
+      if (yerelKomutCoz(metin)) { await yerelKomutYap(metin); return; }
+      durumuYaz('düşünüyor');
+      const sonuc = await istek('/api/alice/yerel-sohbet', { metin: metin.slice(0, 500) });
+      if (bulutSohbet) yerelSonucuGoster(sonuc.cevap, true);
+    } catch (sorun) {
+      if (bulutSohbet) yerelSonucuGoster(sorun?.message || 'Cevap alınamadı.', true);
+    } finally {
+      bulutMesgul = false;
+      if (bulutSohbet) { bulutSuresiniUzat(); durumuYaz('dinliyor'); }
+    }
+  }
   async function yereleGecmeyiDene() {
     try {
       const durum = await istek('/api/alice/yerel-durum', {});
       if (!durum?.hazir || oturum) return;
+      if (durum.bulut) { bulutSohbetiAc(); return; }
       yerelMod = true;
       durumuYaz('İnternet yok, yerel moddayım. "Hey Nova" deyip sor.');
       clearTimeout(yerelModZamani);
@@ -1498,17 +1537,20 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       mesgul = true;
       try {
 
-        const { metin } = await istek('/api/dikte?komut=nova' + (globalThis.novaDil?.kod === 'en' ? '&dil=en' : '') + (tepside ? '&arka=1' : ''), dosya, { signal });
+        const { metin } = await istek((bulutSohbet ? '/api/dikte?sohbet=1' : '/api/dikte?komut=nova') + (globalThis.novaDil?.kod === 'en' ? '&dil=en' : '') + (tepside ? '&arka=1' : ''), dosya, { signal });
         if (signal.aborted) return;
         yerelYeniden = 0;
         if (kapanacak(metin, bitis)) tamamenKapat();
+        else if (uykuda && bulutSohbet) void bulutSoru(uyandirmaSonrasi(metin) ?? metin);
         else if (!uykuda && sozKesmeSozuMu(metin)) onKes?.();
         else if (uykuda && uyandirmaSozuMu(metin)) {
           masaustuUyandirma?.goster();
           if (!uyandirmadaYerelKomut(metin)) uyandir();
         }
-      } catch {
-        if (!signal.aborted && uykuda) {
+      } catch (sorun) {
+        // İlk kurulumda konuşma dosyası iner; sohbet pes etmez, nedenini yazar.
+        if (!signal.aborted && uykuda && bulutSohbet) { bulutSuresiniUzat(); durumuYaz(sorun?.message || 'Ses anlaşılamadı.'); }
+        else if (!signal.aborted && uykuda) {
           if (++yerelYeniden > 3) tanimaEngeliniGoster('Yerel uyandırma çalışmadı — Konuş düğmesine bas');
           else {
             uyandirmayiDurdur();
@@ -1527,6 +1569,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     }
     return ({ veri, rms }) => {
       if (signal.aborted) return;
+      // Kendi sesini duyup cevap vermesin.
+      if (uykuda && bulutSohbet && bulutSusuyor()) { kareler = []; sesli = sessiz = 0; return; }
       kareler.push(veri);
       const esik = Math.min(.028, Math.max(.006, gurultu * 2.6));
       if (rms > esik) { sesli++; sessiz = 0; }
@@ -1536,10 +1580,11 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
         return;
       }
       else sessiz++;
-      if (sessiz < 20 && kareler.length < 150) return;
+      const susma = uykuda && bulutSohbet ? 45 : 20;
+      if (sessiz < susma && kareler.length < (uykuda && bulutSohbet ? 750 : 150)) return;
       const dosya = sesli >= 7 && wavYap(kareler);
       // Kesintisiz seste (müzik, oyun) 3 sn sınırı sözü ortadan bölebilir; son saniye sonraki parçaya da girer.
-      const surer = sessiz < 20;
+      const surer = sessiz < susma;
       kareler = surer ? kareler.slice(-50) : [];
       sesli = surer ? 7 : 0;
       sessiz = 0;
@@ -1773,6 +1818,9 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   }
 
   function tamamenKapat() {
+    bulutSohbet = bulutMesgul = false;
+    clearTimeout(bulutZamani);
+    try { window.speechSynthesis?.cancel(); } catch { /* Sesli okuma isteğe bağlı. */ }
     uyandirmaAcik = false;
     masaustuUyandirma?.durum('off');
     try { sessionStorage.setItem('orkestra-alice-uyandirma', 'kapali'); } catch { /* İsteğe bağlı. */ }

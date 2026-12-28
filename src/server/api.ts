@@ -41,6 +41,7 @@ import {
   DOSYA_ARA_ZAMAN_ASIMI_MS,
   yerelDosyaAra,
 } from './bilgisayar-katalog.ts';
+import { BulutModelHatasi, type BulutModel } from './bulut-model.ts';
 import { YerelModelHatasi, type EkranGoruntusuAl, type YerelModel } from './yerel-model.ts';
 import { beyinOku } from './beyin.ts';
 import { CALISMA_MODLARI, MOD_ADI, kotaHavuzu } from './baskan.ts';
@@ -269,6 +270,8 @@ export interface AliceGunlukBag {
   aracGunluguDosya?: string;
   /** İnternet yokken yerel model (Ollama) ve yalnız yerelde ekran okuma. */
   yerelModel?: YerelModel;
+  /** Gemini dışındaki şirketin anahtarıyla sesli sohbet. */
+  bulutModel?: BulutModel;
   ekranGoruntusu?: EkranGoruntusuAl;
 }
 
@@ -322,7 +325,7 @@ const AliceKimlikGovde = z.object({
 }).strict();
 
 function gunlukHatasiniGonder(reply: FastifyReply, err: unknown): FastifyReply {
-  if (err instanceof AliceGunlukHatasi || err instanceof KimlikHatasi || err instanceof KasaHatasi || err instanceof YerelKomutHatasi || err instanceof YerelModelHatasi) {
+  if (err instanceof AliceGunlukHatasi || err instanceof KimlikHatasi || err instanceof KasaHatasi || err instanceof YerelKomutHatasi || err instanceof YerelModelHatasi || err instanceof BulutModelHatasi) {
     return reply.code(err.durumKodu).send({ hata: err.message });
   }
   return reply.code(500).send({ hata: 'Nova günlük işi tamamlanamadı.' });
@@ -1609,12 +1612,15 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
   });
 
   app.post('/api/alice/yerel-durum', async () => {
+    const bulut = bag.aliceGunluk?.bulutModel?.durum();
+    if (bulut) return bulut;
     const model = bag.aliceGunluk?.yerelModel;
     return model ? await model.durum() : { acik: false, hazir: false };
   });
 
   app.post('/api/alice/yerel-sohbet', async (req, reply) => {
-    const model = bag.aliceGunluk?.yerelModel;
+    const bulut = bag.aliceGunluk?.bulutModel;
+    const model = bulut?.durum() ? bulut : bag.aliceGunluk?.yerelModel;
     if (!model) return reply.code(501).send({ hata: 'Yerel model kapalı' });
     const parsed = AliceYerelSohbetGovde.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ hata: 'geçersiz yerel soru' });

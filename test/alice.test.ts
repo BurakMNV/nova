@@ -440,7 +440,7 @@ describe('POST /api/alice/oturum', () => {
       });
       expect(res.statusCode).toBe(503);
       expect(res.headers['cache-control']).toBe('no-store');
-      expect(res.json()).toEqual({ hata: 'Nova için GEMINI_API_KEY tanımlı değil' });
+      expect(res.json()).toEqual({ hata: 'Canlı ses için anahtar kayıtlı değil' });
     } finally {
       await app.close();
     }
