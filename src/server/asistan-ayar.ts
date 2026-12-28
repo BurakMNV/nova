@@ -6,6 +6,7 @@ import { configGuncelle, VERI_KOKU } from './config.ts';
 /** Gemini Live hazır sesleri (Live API belgesindeki liste). */
 export const LIVE_SESLERI = [
   'Aoede', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Zephyr',
+  'Sulafat', 'Achird', 'Vindemiatrix', 'Zubenelgenubi',
 ] as const;
 
 export const AsistanAyarSema = z.object({

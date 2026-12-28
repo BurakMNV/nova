@@ -104,6 +104,10 @@ function tepsidenAc() {
   anaPencere.show();
   anaPencere.focus();
   sayfayaTepsideBildir(false);
+  // Pencere tepsideyken sunucu kapandıysa kısayol onu yeniden başlatır.
+  if (!DUMAN_MODU) sunucu.hazirMi().then((hazir) => {
+    if (!hazir && !yoklamaZamanlayici && anaPencere && !anaPencere.isDestroyed()) return baglanVeYukle(anaPencere);
+  }).catch(() => {});
 }
 function tepsiyeAl() {
   if (process.platform !== 'win32' || DUMAN_MODU || kapanisSuruyor || kapanisBitti) return false;

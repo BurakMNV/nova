@@ -83,6 +83,11 @@ function anahtarFormu(saglayici, sonuc, yenile) {
 const SES_SIRKETLERI = [['', t('Kendisi tanısın', 'Detect automatically')], ['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['gemini', 'Google Gemini'],
   ['xai', 'xAI'], ['groq', 'Groq'], ['openrouter', 'OpenRouter'], ['deepseek', 'DeepSeek'], ['mistral', 'Mistral'], ['diger', t('Başka şirket', 'Another company')]];
 
+/** Eklenen anahtarla ne yapılabildiği: kullanıcı farkı konuşurken değil burada öğrenir. */
+const sesYetenegi = (canli) => (canli
+  ? t('Canlı konuşma: sözünü kesebilirsin, doğal sesle cevap verir, ekibe iş verebilir.', 'Live conversation: you can interrupt, it answers in a natural voice and can hand jobs to the team.')
+  : t('Sırayla konuşma: sen bitirince cevaplar ve bilgisayarının sesiyle okur. Ekibe işi yazı kutusundan verirsin.', 'Turn-based conversation: it answers when you finish and reads with your computer’s voice. Give jobs to the team from the text box.'));
+
 /** Sesli asistan: tek kutu, her şirketin anahtarı. */
 function sesAnahtarFormu(yenile) {
   const anahtar = el('input', { id: 'ses-anahtar', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: t('Anahtarı yapıştır', 'Paste the key') });
@@ -92,13 +97,21 @@ function sesAnahtarFormu(yenile) {
   const diger = el('div', { hidden: true },
     el('label', { for: 'ses-adres' }, t('API adresi (OpenAI uyumlu)', 'API address (OpenAI compatible)')), adres,
     el('label', { for: 'ses-model' }, t('Model', 'Model')), model);
-  sirket.addEventListener('change', () => { diger.hidden = sirket.value !== 'diger'; });
+  const fark = el('p', { class: 'kurulum-aciklama', hidden: true });
+  const farkYaz = () => {
+    diger.hidden = sirket.value !== 'diger';
+    const gemini = sirket.value === 'gemini' || (!sirket.value && /^AIza/.test(anahtar.value.trim()));
+    fark.hidden = !sirket.value && !anahtar.value.trim();
+    fark.textContent = sesYetenegi(gemini);
+  };
+  sirket.addEventListener('change', farkYaz);
+  anahtar.addEventListener('input', farkYaz);
   const durum = el('p', { class: 'kurulum-sonuc', role: 'status', 'aria-live': 'polite' });
   const kaydet = el('button', { type: 'submit', class: 'kurulum-birincil' }, t('Kaydet ve doğrula', 'Save and verify'));
   const form = el('form', { class: 'kurulum-anahtar' },
     el('label', { for: 'ses-anahtar' }, t('İstediğin şirketin API anahtarı', 'API key from any company')),
     el('div', { class: 'kurulum-komut' }, anahtar, kaydet),
-    el('label', { for: 'ses-sirket' }, t('Şirket', 'Company')), sirket, diger, durum);
+    el('label', { for: 'ses-sirket' }, t('Şirket', 'Company')), sirket, diger, fark, durum);
   form.addEventListener('submit', async (olay) => {
     olay.preventDefault();
     if (!anahtar.value.trim()) return;
@@ -187,6 +200,7 @@ async function sihirbaz() {
     form.hidden = true;
     kutu.append(
       bilgi ? el('p', { class: 'kurulum-aciklama' }, [bilgi.ad, bilgi.model].filter(Boolean).join(' · ')) : '',
+      bilgi ? el('p', { class: 'kurulum-aciklama' }, sesYetenegi(bilgi.canli)) : '',
       el('button', { type: 'button', class: 'kurulum-ikincil', onclick: (o) => { form.hidden = false; o.currentTarget.remove(); form.querySelector('input').focus(); } },
         t('Başka anahtar kullan', 'Use another key')), form);
     return kutu;
@@ -213,6 +227,12 @@ async function sihirbaz() {
   await yenile();
 }
 
+const SES_TARIFI = {
+  Sulafat: t('sıcak', 'warm'), Achird: t('samimi', 'friendly'), Vindemiatrix: t('yumuşak', 'gentle'), Zubenelgenubi: t('gündelik', 'casual'),
+  Aoede: t('hafif', 'breezy'), Puck: t('neşeli', 'upbeat'), Charon: t('bilgilendirici', 'informative'), Kore: t('kararlı', 'firm'),
+  Fenrir: t('hareketli', 'excitable'), Leda: t('genç', 'youthful'), Orus: t('kararlı', 'firm'), Zephyr: t('parlak', 'bright'),
+};
+
 async function asistanAyari() {
   pencere?.remove();
   let veri = { ayar: {}, sesler: [] };
@@ -223,10 +243,16 @@ async function asistanAyari() {
   const kurum = el('input', { id: 'asistan-kurum', maxlength: '60', value: a.kurum || '', placeholder: t('Boş bırakılabilir', 'Optional') });
   const ton = el('input', { id: 'asistan-ton', maxlength: '120', value: a.ton || '', placeholder: t('kısa, kendinden emin ve sıcak', 'short, confident and warm') });
   const ses = el('select', { id: 'asistan-ses' }, ...['', ...veri.sesler].map((s) => {
-    const o = el('option', { value: s }, s || t('Varsayılan (Aoede)', 'Default (Aoede)'));
+    const o = el('option', { value: s }, s ? [s, SES_TARIFI[s]].filter(Boolean).join(' · ') : t('Varsayılan (Aoede)', 'Default (Aoede)'));
     if (s === (a.ses || '')) o.selected = true;
     return o;
   }));
+  let ornek;
+  const dinle = el('button', { type: 'button', class: 'kurulum-ikincil', onclick: () => {
+    ornek?.pause();
+    ornek = new Audio(`/s/sesler/${ses.value || 'Aoede'}.mp3`);
+    ornek.play().catch(() => { durum.textContent = t('Örnek çalınamadı.', 'Could not play the sample.'); });
+  } }, t('Dinle', 'Listen'));
   const yollar = el('input', { id: 'asistan-yollar', maxlength: '120', value: a.izinliYollar || '', placeholder: t('kullanıcının ev klasörü', 'your home folder') });
   const kurallar = el('textarea', { id: 'asistan-kurallar', maxlength: '2000', rows: '5' });
   kurallar.value = a.ekKurallar || '';
@@ -240,7 +266,8 @@ async function asistanAyari() {
     alan('asistan-ad', t('Ad', 'Name'), ad),
     alan('asistan-kurum', t('Kurum', 'Organization'), kurum),
     alan('asistan-ton', t('Ton', 'Tone'), ton),
-    alan('asistan-ses', t('Ses', 'Voice'), ses),
+    alan('asistan-ses', t('Ses', 'Voice'), el('div', { class: 'kurulum-komut' }, ses, dinle)),
+    el('p', { class: 'kurulum-aciklama' }, t('Bu sesler Gemini anahtarıyla çalışır. Başka anahtarda bilgisayarın kendi sesi konuşur.', 'These voices work with a Gemini key. Other keys use your computer’s own voice.')),
     alan('asistan-yollar', t('İzinli yollar', 'Allowed paths'), yollar),
     alan('asistan-kurallar', t('Ek kurallar', 'Extra rules'), kurallar), sayac,
     el('p', { class: 'kurulum-aciklama' }, t('Ek kurallar çekirdek kuralları (araçlar, dürüst devir, onay, gizli bilgi) değiştiremez. Değişiklik bir sonraki konuşmada geçerli.',
@@ -269,7 +296,7 @@ async function asistanAyari() {
       durum.textContent = t('Kaydedildi.', 'Saved.');
     } catch (hata) { durum.textContent = hata.message; }
   });
-  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('close', () => { ornek?.pause(); dlg.remove(); });
   document.body.append(dlg);
   pencere = dlg;
   dlg.showModal();

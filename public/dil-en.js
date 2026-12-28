@@ -369,6 +369,8 @@ window.NOVA_EN = {
 "Şirketin model listesi boş. Model adını yaz.":"The company’s model list is empty. Enter a model name.",
 "Model boş cevap verdi.":"The model returned an empty answer.",
 "Anahtar denenemedi.":"Could not test the key.",
+"Merhaba. Bu anahtarla sırayla konuşuruz: sen bitir, ben cevaplayayım. Ekibe iş vermek için yazı kutusunu kullan.":"Hello. With this key we take turns: finish speaking and I will answer. Use the text box to give jobs to the team.",
+"Bu bilgisayarda bu dil için ses yok. Cevapları ekranda okuyabilirsin.":"This computer has no voice for this language. You can read the answers on screen.",
 "Cevap alınamadı.":"No answer received.",
 "Bir cümleyle neyi aldığını söyle ve konuşmaya devam et; ayrıntıyı sorulunca anlat.":"Say in one sentence what you received and keep talking; give details when asked.",
 "bir ek":"an attachment",

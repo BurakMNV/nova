@@ -765,6 +765,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       if (window.speechSynthesis && !oturum) {
         const soz = new SpeechSynthesisUtterance(globalThis.novaDil?.cevir(metin) ?? metin);
         soz.lang = globalThis.novaDil?.yerel ?? 'tr-TR';
+        const dogal = window.speechSynthesis.getVoices?.().find((s) => s.lang?.startsWith(soz.lang.slice(0, 2)) && /natural|neural/i.test(s.name));
+        if (dogal) soz.voice = dogal;
         window.speechSynthesis.speak(soz);
       }
     } catch { /* Sesli okuma isteğe bağlı. */ }
@@ -867,11 +869,23 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     clearTimeout(bulutZamani);
     bulutZamani = setTimeout(() => { if (bulutSusuyor()) bulutSuresiniUzat(); else bulutSohbetiBitir(); }, 45_000);
   }
-  function bulutSohbetiAc() {
+  function bulutSohbetiAc(ad = '') {
     bulutSuresiniUzat();
     durumuYaz('dinliyor');
     if (bulutSohbet) return;
     bulutSohbet = true;
+    // Farkı ilk konuşmada bir kez söyler; şirket değişirse yeniden.
+    try {
+      if (localStorage.getItem('nova-ses-tanitim') !== ad) {
+        localStorage.setItem('nova-ses-tanitim', ad);
+        const dil = (globalThis.novaDil?.yerel ?? 'tr-TR').slice(0, 2);
+        const sesler = window.speechSynthesis?.getVoices?.() ?? [];
+        yerelSonucuGoster('Merhaba. Bu anahtarla sırayla konuşuruz: sen bitir, ben cevaplayayım. Ekibe iş vermek için yazı kutusunu kullan.', true);
+        if (sesler.length && !sesler.some((s) => s.lang?.toLowerCase().startsWith(dil))) {
+          yerelSonucuGoster('Bu bilgisayarda bu dil için ses yok. Cevapları ekranda okuyabilirsin.', true);
+        }
+      }
+    } catch { /* Tanıtım isteğe bağlı. */ }
     uyandirmayiDurdur();
     void yerelDinle();
   }
@@ -894,7 +908,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     try {
       const durum = await istek('/api/alice/yerel-durum', {});
       if (!durum?.hazir || oturum) return;
-      if (durum.bulut) { bulutSohbetiAc(); return; }
+      if (durum.bulut) { bulutSohbetiAc(durum.ad); return; }
       yerelMod = true;
       durumuYaz('İnternet yok, yerel moddayım. "Hey Nova" deyip sor.');
       clearTimeout(yerelModZamani);

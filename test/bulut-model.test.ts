@@ -145,3 +145,10 @@ describe('sohbet', () => {
   });
   it('ayar yoksa hazır değildir', () => expect(new BulutModel(fetch, {}).durum()).toBeUndefined());
 });
+
+it('canlı ses Türkçe aksanla ayarlanır ve her sesin dinleme örneği vardır', async () => {
+  const { aliceKisitlariOlustur } = await import('../src/server/alice.ts');
+  const { LIVE_SESLERI } = await import('../src/server/asistan-ayar.ts');
+  expect(aliceKisitlariOlustur().config.liveConnectConstraints?.config?.speechConfig?.languageCode).toBe('tr-TR');
+  for (const s of LIVE_SESLERI) expect(existsSync(path.join(import.meta.dirname, '../public/sesler', `${s}.mp3`)), s).toBe(true);
+});

@@ -434,6 +434,8 @@ export function aliceKisitlariOlustur(secenek?: {
       config: {
         responseModalities: [Modality.AUDIO],
         speechConfig: {
+          // Dil verilmezse hazır sesler en-US aksanına ayarlanır ve Türkçe yapay gelir.
+          languageCode: ayar.dil === 'en' ? 'en-US' : 'tr-TR',
           voiceConfig: {
             prebuiltVoiceConfig: {
               voiceName: ayar.ses ?? ALICE_SES_ADI,
