@@ -11,10 +11,9 @@ import path from 'node:path';
  */
 const INHERITED = /^(CLAUDECODE$|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID$|CLAUDE_EFFORT$|CLAUDE_PREVIEW_|CLAUDE_SESSION_ID$|ORKESTRA_ANA_OTURUM$|ANTHROPIC_BASE_URL$)/;
 /**
- * Ses için kullanılan Google anahtarı yalnız panel sunucusunda kalır (src/server/secrets.ts onu .env'den okur,
- * process.env'e koymaz). Kullanıcının ortamında da tanımlıysa Claude/Codex alt süreçlerine yine geçmesin.
+ * Yalnız Gemini işçisine geri verilebilen anahtarlar. Kimlik anahtarı burada yer almaz.
  */
-const SECRET = /^(GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|GOOGLE_GEMINI_API_KEY)$/i;
+const GEMINI_ANAHTARI = /^(GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_GENAI_API_KEY|GOOGLE_GEMINI_API_KEY)$/i;
 
 /**
  * Claude masaüstü uygulaması MSIX paketidir: içinden `npm -g` ile kurulan araçlar
@@ -42,7 +41,7 @@ export function cleanEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(source)) {
-    if (value !== undefined && !INHERITED.test(key) && !SECRET.test(key)) env[key] = value;
+    if (value !== undefined && !INHERITED.test(key) && !GEMINI_ANAHTARI.test(key) && !/^ALICE_KIMLIK_ANAHTARI$/i.test(key)) env[key] = value;
   }
   const key = pathKey(env);
   const parts = (env[key] ?? '').split(path.delimiter).filter(Boolean);
@@ -65,7 +64,7 @@ export function seritOrtami(ajan: 'GPT' | 'Gemini', kaynak = process.env): Recor
   }
   if (ajan === 'Gemini') {
     for (const [ad, deger] of Object.entries(kaynak)) {
-      if (SECRET.test(ad) && deger !== undefined) env[ad] = deger;
+      if (GEMINI_ANAHTARI.test(ad) && deger !== undefined) env[ad] = deger;
     }
   }
   return env;

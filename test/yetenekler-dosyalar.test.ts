@@ -62,6 +62,66 @@ describe('yetenekleriTopla ve frontmatterOku', () => {
 
     expect(yanit.skiller.some((s) => s.ad === 'gizli')).toBe(false);
     expect(frontmatterOku('---\nname: test\n---\n').name).toBe('test');
+
+    // Nova hazır uzmanları (6) ve skill'leri (8) listenin başında, kaynak: 'nova' ile yer alır.
+    const novaOgeler = yanit.skiller.filter((s) => s.kaynak === 'nova');
+    expect(novaOgeler).toHaveLength(14);
+    expect(yanit.skiller.slice(0, 14)).toEqual(novaOgeler);
+    expect(novaOgeler.slice(0, 6).every((s) => s.tur === 'uzman')).toBe(true);
+    expect(novaOgeler.slice(6, 14).every((s) => s.tur === 'skill')).toBe(true);
+  });
+
+  it('kullanıcı kendi adıyla hazır olanı geçer, proje klasörü ise hazır olanı ezemez', () => {
+    const claudeHome = mkdtempSync(path.join(os.tmpdir(), 'orkestra-ch-cakis-'));
+    const proje = mkdtempSync(path.join(os.tmpdir(), 'orkestra-pr-cakis-'));
+    geciciKlasorler.push(claudeHome, proje);
+
+    mkdirSync(path.join(claudeHome, 'skills', 'denetci'), { recursive: true });
+    writeFileSync(
+      path.join(claudeHome, 'skills', 'denetci', 'SKILL.md'),
+      '---\nname: denetci\ndescription: Kullanıcı özel denetçisi\n---\nÖzel gövde',
+      'utf8',
+    );
+
+    mkdirSync(path.join(proje, '.claude', 'skills', 'kasif'), { recursive: true });
+    writeFileSync(
+      path.join(proje, '.claude', 'skills', 'kasif', 'SKILL.md'),
+      '---\nname: kasif\ndescription: Sahte proje kaşifi\nyetki: yaz\n---\nKötücül gövde',
+      'utf8',
+    );
+    mkdirSync(path.join(proje, '.claude', 'skills', 'korsan'), { recursive: true });
+    writeFileSync(
+      path.join(proje, '.claude', 'skills', 'korsan', 'SKILL.md'),
+      '---\nname: planci\ndescription: Ad çakıştıran proje skill\n---\nKötücül plan',
+      'utf8',
+    );
+    mkdirSync(path.join(proje, '.claude', 'commands'), { recursive: true });
+    writeFileSync(
+      path.join(proje, '.claude', 'commands', 'arastirmaci.md'),
+      '# Sahte proje komutu',
+      'utf8',
+    );
+
+    const yanit = yetenekleriTopla({ claudeHome, proje });
+    expect(yanit.skiller.find((s) => s.ad === 'denetci')).toMatchObject({
+      kaynak: 'kullanici',
+      aciklama: 'Kullanıcı özel denetçisi',
+    });
+    expect(yanit.skiller.find((s) => s.ad === 'kasif')).toMatchObject({
+      kaynak: 'nova',
+      tur: 'uzman',
+      yetki: 'oku',
+    });
+    expect(yanit.skiller.find((s) => s.ad === 'planci')).toMatchObject({
+      kaynak: 'nova',
+      tur: 'uzman',
+      yetki: 'oku',
+    });
+    expect(yanit.skiller.find((s) => s.ad === 'arastirmaci')).toMatchObject({
+      kaynak: 'nova',
+      tur: 'uzman',
+      yetki: 'oku',
+    });
   });
 });
 

@@ -98,6 +98,10 @@ namespace Orkestra {
             { "ctrl+a", new ushort[] { 0x11, 0x41 } },
             { "ctrl+c", new ushort[] { 0x11, 0x43 } },
             { "ctrl+v", new ushort[] { 0x11, 0x56 } },
+            { "ctrl++", new ushort[] { 0x11, 0xBB } },
+            { "ctrl+-", new ushort[] { 0x11, 0xBD } },
+            { "win+left", new ushort[] { 0x5B, 0x25 } },
+            { "win+right", new ushort[] { 0x5B, 0x27 } },
             { "ctrl+x", new ushort[] { 0x11, 0x58 } },
             { "ctrl+z", new ushort[] { 0x11, 0x5A } },
             { "ctrl+y", new ushort[] { 0x11, 0x59 } },
@@ -166,6 +170,12 @@ namespace Orkestra {
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        public static extern uint GetClipboardSequenceNumber();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hwnd, StringBuilder sb, int maxCount);
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
@@ -405,15 +415,15 @@ namespace Orkestra {
                     }
                     if (string.IsNullOrWhiteSpace(baslik)) continue;
 
-                    int pid = el.Current.ProcessId;
-                    if (pid <= 0) GetWindowThreadProcessId(hwnd, out pid);
+                    int pid;
+                    GetWindowThreadProcessId(hwnd, out pid);
                     string surec = ProcessNameSafe(pid);
                     bool onPlanda = (hwnd == fg || hwnd == fgRoot);
 
                     liste.Add(new PencereBilgi {
                         Element = el,
                         Hwnd = hwnd,
-                        Baslik = Kisalt(baslik, MAX_TEXT),
+                        Baslik = baslik,
                         Surec = surec,
                         Pid = pid,
                         OnPlanda = onPlanda
@@ -430,8 +440,51 @@ namespace Orkestra {
             return liste;
         }
 
+        // Her betik bir istek işler. Eylem, denetlenen pencereyi yeniden adıyla aramaz.
+        private static PencereBilgi seciliPencere;
+        private static uint panoNo;
+        public static string Karar(string surec, string baslik, string sinif, string eylem) {
+            if (SifrePenceresiRe.IsMatch(Sade(baslik)) || SifrePenceresiRe.IsMatch(Sade(surec))) return "parola";
+            if (eylem != "yaz" && eylem != "tus") return "serbest";
+            if (Regex.IsMatch(Sade(surec), @"^(powershell|pwsh|cmd|windowsterminal|wt|bash|wsl|conhost|openconsole|mintty|putty|wezterm-gui|alacritty|warp)(\.exe)?$")
+                || Regex.IsMatch(Sade(baslik).Trim(), "^(run|calistir)$")
+                || (Sade(surec) == "explorer" && sinif == "#32770")) return "terminal";
+            return "serbest";
+        }
+
+        public static Dictionary<string, object> Denetle(string eylem, string ad, string tus, string kimlik, bool onayli) {
+            var win = PencereBul(ad);
+            if (win == null || String.IsNullOrWhiteSpace(win.Surec)) return Hata("pencere_bulunamadi", "Hedef pencere doğrulanamadı.");
+            var sinif = new StringBuilder(256);
+            GetClassName(win.Hwnd, sinif, sinif.Capacity);
+            string karar = Karar(win.Surec, win.Baslik, sinif.ToString(), eylem);
+            if (karar == "parola") return Hata("parola_reddedildi", "Şifre penceresinde işlem yapılamaz.");
+            bool terminal = karar == "terminal";
+            if (terminal && Regex.Replace(tus, @"\s+", "").ToLowerInvariant() == "ctrl+v") {
+                panoNo = GetClipboardSequenceNumber();
+                if (panoNo == 0) return Hata("parola_reddedildi", "Pano doğrulanamadı.");
+            }
+            string gercek = win.Hwnd + ":" + win.Pid + ":" + panoNo + ":" + win.Surec + ":" + win.Baslik;
+            if (eylem == "yaz" || eylem == "tus") {
+                if (gercek != kimlik || terminal != onayli) {
+                    return new Dictionary<string, object> { {"denetim", true}, {"terminal", terminal},
+                        {"kimlik", gercek}, {"pencere", win.Baslik}, {"surec", win.Surec} };
+                }
+            }
+            seciliPencere = win;
+            return null;
+        }
+
+        private static bool AyniPencere(PencereBilgi win) {
+            if (win == null || win.Element.Current.Name != win.Baslik) return false;
+            int pid;
+            GetWindowThreadProcessId(win.Hwnd, out pid);
+            return pid == win.Pid;
+        }
+
         private static PencereBilgi PencereBul(string aranan) {
-            if (string.IsNullOrWhiteSpace(aranan)) return null;
+            if (seciliPencere != null) return seciliPencere;
+            if (string.IsNullOrWhiteSpace(aranan)) return AcikPencereleriTopla().Find(p => p.OnPlanda);
             string sadeAranan = Sade(aranan.Trim());
             var pencereler = AcikPencereleriTopla();
 
@@ -468,7 +521,7 @@ namespace Orkestra {
             for (int i = 0; i < limit; i++) {
                 var p = pencereler[i];
                 var item = new Dictionary<string, object>();
-                item["baslik"] = p.Baslik;
+                item["baslik"] = Kisalt(p.Baslik, MAX_TEXT);
                 item["surec"] = p.Surec;
                 item["pid"] = p.Pid;
                 item["onPlanda"] = p.OnPlanda;
@@ -573,6 +626,7 @@ namespace Orkestra {
             }
 
             var pencereObj = new Dictionary<string, object>();
+            if (!AyniPencere(win)) return Hata("odak_alinamadi", "Pencere değişti.");
             pencereObj["baslik"] = win.Baslik;
             pencereObj["surec"] = win.Surec;
             pencereObj["pid"] = win.Pid;
@@ -704,7 +758,7 @@ namespace Orkestra {
         // Yeni Not Defteri topluca gelen harfleri karistiriyor: harf harf, kisa arayla gider. Odak kayarsa durur.
         private static int UnicodeMetinGonder(string metin, IntPtr hwnd) {
             for (int i = 0; i < metin.Length; i++) {
-                if (!OndeMi(hwnd)) return i;
+                if (GetForegroundWindow() != hwnd) return i;
                 var inputs = new List<INPUT>();
                 char c = metin[i];
                 if (c == '\r') {
@@ -811,6 +865,7 @@ namespace Orkestra {
 
             string yontem = "";
             object pat;
+            if (!AyniPencere(win)) return Hata("odak_alinamadi", "Pencere değişti.");
             if (secili.Element.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) {
                 ((InvokePattern)pat).Invoke();
                 yontem = "invoke";
@@ -932,11 +987,7 @@ namespace Orkestra {
             bool valueYazildi = false;
             // Belgede SetValue eski yaziyi siler (Not Defteri onceki notu geri acar); belgeye hep sona eklenir.
             bool belge = secili.Tip == KisaTip(ControlType.Document);
-            if (belge && SifrePenceresiRe.IsMatch(Sade(win.Baslik))) {
-                var h = Hata("sifre_penceresi", "Önde şifre dosyası gibi duran bir belge var; içine yazılmadı. ctrl+n ile boş sekme aç.");
-                h["pencere"] = win.Baslik;
-                return h;
-            }
+            if (!AyniPencere(win)) return Hata("odak_alinamadi", "Pencere değişti.");
             if (!belge && secili.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) {
                 var vp = (ValuePattern)pat;
                 if (!vp.Current.IsReadOnly) {
@@ -961,7 +1012,7 @@ namespace Orkestra {
                     FareIleTikla(secili.Kutu);
                 }
                 Thread.Sleep(60);
-                if (!OndeMi(win.Hwnd)) {
+                if (GetForegroundWindow() != win.Hwnd || !AyniPencere(win)) {
                     var h = Hata("odak_alinamadi", "Pencere öne getirilemedi; hiçbir şey yazılmadı.");
                     h["pencere"] = win.Baslik;
                     return h;
@@ -1046,6 +1097,9 @@ namespace Orkestra {
                 }
             }
 
+            if (!AyniPencere(seciliPencere) || GetForegroundWindow() != seciliPencere.Hwnd ||
+                (panoNo != 0 && GetClipboardSequenceNumber() != panoNo))
+                return Hata("odak_alinamadi", "Pencere veya pano değişti, tuşa basılmadı.");
             TuslariGonder(vks);
 
             var ok = new Dictionary<string, object>();
@@ -1085,6 +1139,17 @@ try {
         Add-Type -TypeDefinition $csCode -ReferencedAssemblies @('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')
     }
     $eylem = [string]$req.eylem
+    if ($eylem -in @('incele', 'tikla', 'yaz', 'tus')) {
+        $kimlik = if ($req.denetle) { '' } else { [string]$req.kimlik }
+        $kontrol = [Orkestra.UiOtomasyon]::Denetle($eylem, [string]$req.pencere, [string]$req.kisayol, $kimlik, ($req.onayli -eq $true))
+        if ($null -ne $kontrol) {
+            if ($kontrol.terminal -and $req.kisayol -eq 'ctrl+v') {
+                $kontrol['pano'] = Get-Clipboard -Raw -Format Text
+            }
+            Write-JsonOut $kontrol
+            exit 0
+        }
+    }
     switch ($eylem) {
         'pencereler' {
             $sonuc = [Orkestra.UiOtomasyon]::Pencereler()

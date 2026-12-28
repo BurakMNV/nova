@@ -1,12 +1,14 @@
 """Optional, local-only WeSpeaker voice embedding. No audio file is written."""
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODEL = ROOT / "data" / "wake-speaker" / "wespeaker_en_voxceleb_resnet34_LM.onnx"
-REQUIRED = ROOT / "data" / "wake-speaker-required"
-DEPS = ROOT / "data" / "wake-python-deps"
+VERI = Path(os.environ.get("NOVA_VERI") or ROOT) / "data"
+MODEL = VERI / "wake-speaker" / "wespeaker_en_voxceleb_resnet34_LM.onnx"
+REQUIRED = VERI / "wake-speaker-required"
+DEPS = VERI / "wake-python-deps"
 if DEPS.is_dir():
     sys.path.insert(0, str(DEPS))
 
@@ -41,8 +43,6 @@ def wake_allowed(samples, voiced_blocks, speaker=None):
     """Read the opt-in switch for every wake; verifier failures deny that wake."""
     try:
         REQUIRED.stat()
-    except FileNotFoundError:
-        return True
     except OSError:
         return False
     if voiced_blocks < 25:

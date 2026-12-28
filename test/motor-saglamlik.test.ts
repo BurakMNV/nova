@@ -80,7 +80,7 @@ function post(url: string, payload: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  cwd = mkdtempSync(path.join(process.cwd(), '.motor-'));
+  cwd = mkdtempSync(path.join(process.cwd(), 'motor-'));
   vi.stubEnv('CODEX_GLOBAL_QUOTA_MARKER', undefined);
   sorgu.mockReset();
   baslat.mockReset().mockImplementation(async (_komut, args, ayar) => {

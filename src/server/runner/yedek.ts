@@ -248,7 +248,13 @@ export interface YedekIs {
   id: string;
   cwd: string;
   mesaj: string;
+  /** Defter ve brief başlığı için kullanıcının ham isteği. */
+  baslik?: string;
   mod?: string;
+  /** `yetki: oku` uzman/skill için tek turluk zorunlu salt okuma. */
+  saltOkuma?: boolean;
+  /** İşçi dağıtan lider briefine eklenecek kısa uzman listesi. */
+  uzmanBlogu?: string;
   dogrudan?: ModelSecimi & { ajan: 'gpt' | 'gemini' };
   oncekiRapor?: string;
   gorseller?: GorselEk[];
@@ -400,8 +406,9 @@ export async function yedekCalistir(
   const repo = gitKoku(orijinalKlasor);
   const codexBetigi = secenek.codexWrapperScript?.trim() || '';
   const geminiBetigi = secenek.geminiWrapperScript?.trim() || '';
-  // Özel betiklerin salt okuma güvencesi yok. Planı doğrudan kısıtlı CLI ile çalıştır.
-  const plan = is.mod === 'plan';
+  // Özel betiklerin salt okuma güvencesi yok. Planı ve salt okuma turlarını doğrudan kısıtlı CLI ile çalıştır.
+  const saltOkuma = Boolean(is.saltOkuma);
+  const plan = is.mod === 'plan' || saltOkuma;
   const codexSarici = !plan && Boolean(repo && codexBetigi && existsSync(codexBetigi));
   const geminiSarici = !plan && Boolean(geminiBetigi && existsSync(geminiBetigi));
   const araclar = secenek.araclar
@@ -470,7 +477,7 @@ export async function yedekCalistir(
     await mkdir(path.dirname(raporYolu), { recursive: true });
     signal?.throwIfAborted();
     await defterYaz(claudeHome, ['basla', '--id', tur, '--ajan', 'gpt', '--model', model, '--efor', 'high',
-      '--rol', 'kod', '--gorev', is.mesaj.slice(0, 120), '--proje', orijinalKlasor]);
+      '--rol', 'kod', '--gorev', (is.baslik ?? is.mesaj).slice(0, 120), '--proje', orijinalKlasor]);
     let hamCikis: number | null = null;
     let rapor = '';
     let kota = false;
@@ -605,11 +612,12 @@ export async function yedekCalistir(
       }
     }
     // Şerit sarıcısı defterde işin adı olarak briefin ilk satırını yazar; o satır işin kendisi olsun.
-    const isAdi = is.mesaj.split('\n').map((s) => s.trim()).find(Boolean)?.slice(0, 120) || 'Görsel incele';
+    const isAdi = (is.baslik ?? is.mesaj).split('\n').map((s) => s.trim()).find(Boolean)?.slice(0, 120) || 'Görsel incele';
     const briefMetni = [
       `İş: ${isAdi}`,
       is.dogrudan ? 'Operatör bu işi doğrudan sana verdi.' : 'Claude başkan limitte; başkanın yerine bu işi sen yapıyorsun.',
-      ...(plan ? ['Yalnız incele ve uygulanacak planı yaz. Dosyaları değiştirme.'] :
+      ...(saltOkuma ? ['Bu tur salt okunur: dosyaları inceleyebilirsin, hiçbir dosyayı değiştirme veya silme.'] :
+        plan ? ['Yalnız incele ve uygulanacak planı yaz. Dosyaları değiştirme.'] :
         !codexSarici ? [`Çalışma klasörü: ${orijinalKlasor}. Operatörün andığı dosyalar bu klasörde; adlarını ls ile doğrula. Yalnız bu klasörün içinde yaz.`] : []),
       `İşin klasörü: ${cwd}`,
       'Commit, deploy, para harcama, silme ve yayın yapma. Bunlardan biri istenirse uygulamadan açık soru olarak raporla.',
@@ -618,6 +626,7 @@ export async function yedekCalistir(
       'Dosya değiştiren ya da araştırma isteyen bir işse sonunda DURUM / YAPILAN / AÇIK SORULAR başlıklarıyla, teknik bilmeyen birinin anlayacağı dille rapor ver.',
       DIS_ICERIK_KURALI,
       DERS_TALIMATI,
+      ...(is.uzmanBlogu ? ['', is.uzmanBlogu] : []),
       ...(beyinEki ? ['', beyinEki] : []),
       ...(is.devirNotu ? ['', 'Başkandan devir notu (Claude limitte kalmadan önce yapılanlar; işi buradan sürdür, baştan başlama):', is.devirNotu] : []),
       '',

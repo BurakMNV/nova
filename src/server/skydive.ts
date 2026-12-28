@@ -1,6 +1,7 @@
 // Nova'ya gömülü Skydive motoru (skydive-motor/, Open Skydive v0.6.6, Apache-2.0). Ayrı program kurulmaz:
 // Nova motoru iş başlayınca kendi alt süreci olarak açar, onayı kendi kartında sorar, iş bitince kapatır.
 import { fork, type ChildProcess } from 'node:child_process';
+import { cleanEnv } from './runner/env.ts';
 import { statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,7 @@ export type SkydiveEylem =
   | { name: 'key'; key: string };
 
 /** idle: onaylanmadı ya da durduruldu; paused: kontrolü kullanıcı aldı; yasak: öndeki pencere artık dokunulmaz. */
-export type SkydiveFaz = 'idle' | 'running' | 'review' | 'paused' | 'yasak' | 'done' | 'error';
+export type SkydiveFaz = 'idle' | 'running' | 'review' | 'paused' | 'yasak' | 'degisti' | 'done' | 'error';
 export type SkydiveHal = 'hazir' | 'desteklenmiyor' | 'acilmadi' | 'mesgul';
 export interface SkydiveDurumu { hal: SkydiveHal; faz: SkydiveFaz }
 
@@ -38,8 +39,8 @@ export interface SkydiveSecenek {
   zamanAsimiMs?: number;
 }
 
-export interface OnPencere { baslik: string; surec: string }
-type UygunMu = (pencere: OnPencere) => boolean;
+export interface OnPencere { baslik: string; surec: string; kimlik?: string }
+type UygunMu = (pencere: OnPencere) => boolean | Promise<boolean | 'degisti'>;
 interface Onay { no: number; amac: string; eylemler: SkydiveEylem[]; uygunMu: UygunMu }
 const pencereCoz = (y: Yanit): OnPencere => ({ baslik: String(y.baslik ?? ''), surec: String(y.surec ?? '') });
 
@@ -62,7 +63,7 @@ export class SkydiveMotoru {
 
   private ac(): Promise<void> {
     if (this.acilis) return this.acilis;
-    const surec = this.s.baslat?.() ?? fork(MOTOR, [], { execArgv: [], stdio: 'ignore', windowsHide: true } as Parameters<typeof fork>[2]);
+    const surec = this.s.baslat?.() ?? fork(MOTOR, [], { env: cleanEnv(), execArgv: [], stdio: 'ignore', windowsHide: true } as Parameters<typeof fork>[2]);
     this.surec = surec;
     const acilis = new Promise<void>((coz, red) => {
       const sure = setTimeout(() => { red(new Error('zaman aşımı')); if (this.surec === surec) this.kapat(); }, this.s.zamanAsimiMs ?? SKYDIVE_ZAMAN_ASIMI_MS);
@@ -144,10 +145,13 @@ export class SkydiveMotoru {
   }
 
   /** Ön plandaki pencerenin bulunduğu ekran ve o andaki pencere. Görüntü diske yazılmaz. */
-  async gozle(signal?: AbortSignal): Promise<{ mime: string; veri: string } & OnPencere> {
+  async gozle(signal?: AbortSignal): Promise<{ mime: string; veri: string; pencereler?: OnPencere[] } & OnPencere> {
     const y = await this.cagir('gozle', {}, signal);
-    if (!y.tamam || typeof y.veri !== 'string') throw new BilgisayarUiHatasi(502, 'Ekran görüntüsü alınamadı.', 'skydive_goruntu_yok');
-    return { mime: String(y.mime), veri: y.veri, ...pencereCoz(y) };
+    if (!y.tamam || !y.surec || typeof y.veri !== 'string' || !Array.isArray(y.pencereler)) {
+      throw new BilgisayarUiHatasi(502, 'Pencereleri doğrulayamadım. Görüntü göndermedim.', 'skydive_goruntu_yok');
+    }
+    return { mime: String(y.mime), veri: y.veri, ...pencereCoz(y),
+      kimlik: y.kimlik as string | undefined, pencereler: y.pencereler as OnPencere[] | undefined };
   }
 
   /** `uygunMu` onaydan sonra, tıklamadan hemen önce öndeki pencereyle sorulur (sayfa bu arada bankaya geçmiş olabilir). Hemen döner; bitişi `durum().faz` ile izlenir. `onayGerek` ise kullanıcı Nova'nın kartında onaylayana dek hiçbir şey yapmaz. */
@@ -166,12 +170,13 @@ export class SkydiveMotoru {
     const adim = ++this.adimNo;
     const suruyor = () => this.faz === 'running' && this.adimNo === adim;
     void (async () => {
-      const uygun = uygunMu(await this.pencere());
+      const uygun = await uygunMu(await this.pencere());
       if (!suruyor()) return;
+      if (uygun === 'degisti') { this.faz = 'degisti'; return; }
       if (!uygun) { this.faz = 'yasak'; return; }
       const y = await this.cagir('yap', { eylemler }, undefined, 60_000);
       if (!suruyor()) return;
-      this.faz = y.tamam ? 'done' : y.kod === 'kullanici' ? 'paused' : y.kod === 'durduruldu' ? 'idle' : 'error';
+      this.faz = y.tamam ? 'done' : y.kod === 'pencere_degisti' ? 'degisti' : y.kod === 'kullanici' ? 'paused' : y.kod === 'durduruldu' ? 'idle' : 'error';
     })().catch(() => { if (suruyor()) this.faz = 'error'; });
   }
 

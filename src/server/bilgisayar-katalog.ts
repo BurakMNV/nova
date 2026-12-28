@@ -2,6 +2,7 @@
 // risk/onay denetimi, dosya bul-aç, zamanlayıcı ve Windows PowerShell yürütücüsü.
 // Serbest kabuk komutu YOKTUR; yalnızca bu katalogdaki beyaz listeli eylemler çalışır.
 import { execFile } from 'node:child_process';
+import { cleanEnv } from './runner/env.ts';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { readdir, realpath, lstat } from 'node:fs/promises';
@@ -13,11 +14,12 @@ import { z } from 'zod';
 import { ROOT, VERI_KOKU } from './config.ts';
 // @ts-expect-error Tarayıcı modülündeki saf maskeleme yardımcıları.
 import { bulutMetniMaskele, gizliDesenleriTemizle, hassasVeriTemizle } from '../../public/alice.js';
-import { ALICE_KLASOR_KOKLERI, aliceDosyaYoluCoz, aliceKlasorYoluCoz, baglantiMi, gizliDosyaMi, gizliKlasor, sistemYolu } from './klasor.ts';
+import { ALICE_KLASOR_KOKLERI, agYoluMu, aliceDosyaYoluCoz, aliceKlasorYoluCoz, baglantiMi, gizliDosyaMi, gizliKlasor, sistemYolu } from './klasor.ts';
 import {
   BilgisayarUi,
   BilgisayarUiHatasi,
   metinHassasVeriIcerirMi,
+  terminalMi,
   type BilgisayarUiIstek,
   type BilgisayarUiSonuc,
   uiIptali,
@@ -76,6 +78,12 @@ export const VARSAYILAN_UYGULAMA_HEDEFLERI: Readonly<Record<string, string>> = O
   'blender': 'blender.exe',
   'terminal': 'wt.exe',
   'powershell': 'powershell.exe',
+  'cmd': 'cmd.exe',
+  'pwsh': 'pwsh.exe',
+  'wt': 'wt.exe',
+  'windows terminal': 'wt.exe',
+  'bash': 'bash.exe',
+  'wsl': 'wsl.exe',
   'ekran alintisi': 'ms-screenclip:',
 });
 
@@ -354,6 +362,7 @@ export function ayarSayfasiCoz(sayfaHam: string): { anahtar: string; uri: string
 }
 
 export function kisayolAdiCoz(adHam: string): IzinliKatalogKisayol | undefined {
+  if (/^ctrl\+v$/i.test(adHam.replace(/\s/g, ''))) return 'yapistir';
   const n = normMetin(adHam);
   return KISAYOL_ESANLAM[n] ?? KISAYOL_ESANLAM[n.replace(/ /g, '_')];
 }
@@ -424,6 +433,7 @@ export interface KatalogCalistirBaglam {
   zamanlayiciEkle: (sureSn: number, etiket: string) => ZamanlayiciKaydi;
   zamanlayiciVade: () => { gelenler: ZamanlayiciKaydi[]; bekleyenler: ZamanlayiciKaydi[] };
   onayli?: boolean;
+  izin?: string;
   platform: NodeJS.Platform;
   ekKritikKontrol?: (metin: string) => boolean;
   ekranGorevi?: EkranGoreviServisi;
@@ -578,7 +588,7 @@ export async function yerelDosyaAra(secenek: AramaKokleri & {
     let seviye: string[] = [];
     for (const { yol, etiket } of kokler) {
       if (dur || Date.now() >= son) return;
-      if (!yol || gorulen.has(yol.toLowerCase())) continue;
+      if (!yol || agYoluMu(yol) || gorulen.has(yol.toLowerCase())) continue;
       gorulen.add(yol.toLowerCase());
       if (!arananYerler.includes(etiket)) arananYerler.push(etiket);
       const gercek = await realpath(yol).catch(() => undefined);
@@ -647,7 +657,7 @@ export async function yerelDosyaAra(secenek: AramaKokleri & {
 
 function hedefCozAc(hedefHam: string, baglam: KatalogCalistirBaglam): { hedef: string; etiket: string; dosyaMi: boolean } | undefined {
   const temiz = hedefHam.trim();
-  if (!temiz) return undefined;
+  if (!temiz || agYoluMu(temiz)) return undefined;
 
   // 1. URL (yalnız http/https)
   const url = urlDogrula(temiz);
@@ -738,7 +748,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
   {
     ad: 'uygulama_ac',
     aciklama: 'Uygulama aç (Başlat menüsü/takma ad).',
-    risk: 'yok',
+    risk: (girdi: { ad: string }) => terminalMi(VARSAYILAN_UYGULAMA_HEDEFLERI[normMetin(girdi.ad)] ?? girdi.ad) ? 'onay' : 'yok',
     zamanAsimiMs: KATALOG_UYGULAMA_AC_ZAMAN_ASIMI_MS,
     sema: z.object({
       ad: z.string().trim().min(1).max(64).refine((v) => UYGULAMA_ADI_RE.test(v), 'Geçersiz uygulama adı.'),
@@ -748,10 +758,13 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
       const esleme = baglam.uygulamaEslemeOku();
       const norm = normMetin(girdi.ad);
       const dogrudanHedef = esleme[norm] ?? VARSAYILAN_UYGULAMA_HEDEFLERI[norm];
+      const kart = (hedef: string) => ({ ...onayYaniti('terminal', 'Terminal aç', hedef), izin: hedef });
+      if (dogrudanHedef && terminalMi(dogrudanHedef) && baglam.izin !== dogrudanHedef && !baglam.izin?.startsWith('shell:AppsFolder\\')) return kart(dogrudanHedef);
       const sonuc = await baglam.psCalistir(
-        { eylem: 'uygulama_ac', ad: girdi.ad, ...(dogrudanHedef ? { hedef: dogrudanHedef } : {}) },
+        { eylem: 'uygulama_ac', ad: girdi.ad, ...(dogrudanHedef ? { hedef: dogrudanHedef } : {}), ...(baglam.izin ? { izin: baglam.izin } : {}) },
         KATALOG_UYGULAMA_AC_ZAMAN_ASIMI_MS,
       );
+      if (sonuc.onayGerekli && typeof sonuc.hedef === 'string') return kart(sonuc.hedef);
       if (sonuc.ok !== true) throw new BilgisayarKatalogHatasi(404, String(sonuc.hata ?? 'Uygulama açılamadı.'), String(sonuc.kod ?? 'uygulama_bulunamadi'));
       return { ok: true, ad: String(sonuc.ad ?? girdi.ad), mesaj: `${String(sonuc.ad ?? girdi.ad)} açtım.` };
     },
@@ -767,6 +780,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
     }),
     yurut: async (girdi, baglam) => {
       if (baglam.platform !== 'win32') throw new BilgisayarKatalogHatasi(501, 'Yalnız Windows desteklenir.', 'platform_desteklenmiyor');
+      if (normMetin(girdi.ad).replace(/[^a-z0-9]/g, '').length < 3) throw new BilgisayarKatalogHatasi(400, 'Kapatmak için en az üç harfli uygulama adı gerekli.', 'kisa_ad');
       if (girdi.zorla === true && !baglam.onayli) {
         return onayYaniti(
           'zorla_kapat',
@@ -963,6 +977,8 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
     }),
     yurut: async (girdi, baglam) => {
       if (baglam.platform !== 'win32') throw new BilgisayarKatalogHatasi(501, 'Yalnız Windows desteklenir.', 'platform_desteklenmiyor');
+      const tus = ({ tam_ekran: 'f11', yeni_sekme: 'ctrl+t', yan_yana_sol: 'win+left', yan_yana_sag: 'win+right', ekrani_bol: 'win+left' } as Record<string, string>)[girdi.islem];
+      if (tus) return await baglam.ui.calistir({ eylem: 'tus', kisayol: tus, pencere: girdi.pencere }, baglam) as unknown as Record<string, unknown>;
       const sonuc = await baglam.psCalistir({ eylem: 'pencere', islem: girdi.islem, ...(girdi.pencere ? { pencere: girdi.pencere } : {}) }, KATALOG_ZAMAN_ASIMI_MS);
       if (sonuc.ok !== true) {
         const durum = sonuc.kod === 'pencere_bulunamadi' ? 404 : 500;
@@ -1047,9 +1063,17 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
         throw new BilgisayarKatalogHatasi(400, `Bu kısayola izin verilmiyor: ${istenen}`, 'kisayol_izinsiz');
       }
       if (baglam.platform !== 'win32') throw new BilgisayarKatalogHatasi(501, 'Yalnız Windows desteklenir.', 'platform_desteklenmiyor');
+      if (cozulmus !== 'gorev_yoneticisi') {
+        const kisayol = {
+          kopyala: 'ctrl+c', yapistir: 'ctrl+v', kes: 'ctrl+x', geri_al: 'ctrl+z', yinele: 'ctrl+y',
+          tumunu_sec: 'ctrl+a', kaydet: 'ctrl+s', yeni_sekme: 'ctrl+t', sekmeyi_kapat: 'ctrl+w',
+          yenile: 'f5', bul: 'ctrl+f', yakinlastir: 'ctrl++', uzaklastir: 'ctrl+-',
+        }[cozulmus];
+        return await baglam.ui.calistir({ eylem: 'tus', kisayol }, baglam) as unknown as Record<string, unknown>;
+      }
       const sonuc = await baglam.psCalistir({ eylem: 'kisayol', ad: cozulmus }, KATALOG_ZAMAN_ASIMI_MS);
       if (sonuc.ok !== true) throw new BilgisayarKatalogHatasi(500, String(sonuc.hata ?? 'Kısayol gönderilemedi.'), 'kisayol_hatasi');
-      const mesaj = cozulmus === 'gorev_yoneticisi' ? 'Görev Yöneticisi\'ni açtım.' : `${cozulmus.replaceAll('_', ' ')} yaptım.`;
+      const mesaj = 'Görev Yöneticisi\'ni açtım.';
       return { ok: true, ad: cozulmus, mesaj };
     },
   },
@@ -1278,7 +1302,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
       pencere: girdi.pencere,
       ...(girdi.hedef ? { hedef: girdi.hedef } : {}),
       metin: girdi.metin,
-    }, { ekKritikKontrol: baglam.ekKritikKontrol })) as unknown as Record<string, unknown>,
+    }, baglam)) as unknown as Record<string, unknown>,
   },
   {
     ad: 'tus',
@@ -1292,7 +1316,7 @@ export const BILGISAYAR_KATALOG: readonly KatalogEylemTanimi<any>[] = [
       eylem: 'tus',
       kisayol: girdi.kisayol,
       ...(girdi.pencere ? { pencere: girdi.pencere } : {}),
-    }, { ekKritikKontrol: baglam.ekKritikKontrol })) as unknown as Record<string, unknown>,
+    }, baglam)) as unknown as Record<string, unknown>,
   },
   // Öndeki pencerenin ekranına bakıp işi sonuna kadar götürür; hemen döner, ilerlemesi `durum` ile okunur.
   {
@@ -1393,7 +1417,7 @@ function varsayilanPsCalistir(betikYolu: string): PsBetikCalistir {
     execFile(
       'conhost.exe',
       ['--headless', 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', betikYolu, '-PayloadBase64', payloadB64, '-OutFile', outDosya],
-      { signal: uiIptali.getStore(), windowsHide: true, timeout: zamanAsimiMs, maxBuffer: 2 * 1024 * 1024 },
+      { env: cleanEnv(), signal: uiIptali.getStore(), windowsHide: true, timeout: zamanAsimiMs, maxBuffer: 2 * 1024 * 1024 },
       (hata, stdout) => {
         if (hata) {
           temizle();
@@ -1554,7 +1578,7 @@ export class BilgisayarKatalogServisi {
 
   async calistir(
     hamIstek: Record<string, unknown>,
-    secenek?: { onayli?: boolean; ekKritikKontrol?: (metin: string) => boolean },
+    secenek?: { onayli?: boolean; izin?: string; ekKritikKontrol?: (metin: string) => boolean },
   ): Promise<Record<string, unknown>> {
     const eylem = typeof hamIstek?.eylem === 'string' ? hamIstek.eylem.trim() : '';
     const tanim = BILGISAYAR_KATALOG_HARITA.get(eylem);
@@ -1584,6 +1608,7 @@ export class BilgisayarKatalogServisi {
       zamanlayiciEkle: (sureSn, etiket) => this.zamanlayiciEkle(sureSn, etiket),
       zamanlayiciVade: () => this.zamanlayiciVade(),
       onayli: secenek?.onayli === true,
+      izin: secenek?.izin,
       platform: this.platform,
       ekKritikKontrol: secenek?.ekKritikKontrol ?? this.ekKritikKontrol,
       ekranGorevi: this.ekranGorevi?.(),

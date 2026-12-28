@@ -31,7 +31,7 @@ const {
 const { t } = require('./dil.js');
 const { kapsulOlustur } = require('./kapsul.js');
 const { sdkHazirla } = require('./sdk.js');
-const { guncellemeBul, kurulumuIndir, kurulumuBaslat } = require('./guncelleme.js');
+const { guncellemeBul, kurulumuIndir, kurulumuDogrula, kurulumuBaslat, guncellemeKarari } = require('./guncelleme.js');
 
 const PANEL_URL = `${HEDEF_KOKEN}/`;
 const YOKLAMA_ARALIK_MS = 500;
@@ -251,7 +251,7 @@ async function kapatmaOnayiIste(calisanSayisi) {
 }
 
 async function guncellemeOnayiIste(calisanSayisi) {
-  const { response } = await dialog.showMessageBox(anaPencere, {
+  return guncellemeKarari(dialog, anaPencere, {
     type: 'warning',
     title: kimlik.ad,
     message: t(`${calisanSayisi} panel işi çalışıyor. Güncelleme bu işleri durdurur.`, `${calisanSayisi} panel jobs are running. Updating stops them.`),
@@ -260,7 +260,6 @@ async function guncellemeOnayiIste(calisanSayisi) {
     cancelId: 1,
     noLink: true,
   });
-  return response === 0 ? 'durdur' : 'vazgec';
 }
 
 let guncelleme = null; // { surum, sayfa, adres, ozet, durum: 'var' | 'iniyor' | 'hata', yuzde, yol }
@@ -277,7 +276,7 @@ async function guncellemeyiYokla() {
   if (guncelleme?.durum === 'iniyor') return;
   try {
     const yeni = await guncellemeBul(app.getVersion());
-    if (!yeni || yeni.surum === guncelleme?.surum) return;
+    if (!yeni || yeni.surum === guncelleme?.surum || guncelleme?.durum === 'iniyor') return;
     guncelleme = yeni;
     guncellemeDurumu({ durum: 'var', yuzde: 0 });
     if (tepside && Notification.isSupported()) {
@@ -296,12 +295,12 @@ async function guncellemeyiKur() {
         if (yuzde !== guncelleme.yuzde) guncellemeDurumu({ yuzde });
       });
       guncelleme.yol = yol;
-    }
-    await kapanisAkisi(guncelleme.yol);
+    } else kurulumuDogrula(guncelleme.yol, guncelleme.ozet);
+    await kapanisAkisi(guncelleme.yol, guncelleme.ozet);
     guncellemeDurumu({ durum: 'var' }); // buraya yalnız kullanıcı kapanıştan vazgeçerse gelinir
   } catch (err) {
     process.stderr.write(`Güncelleme: ${err?.message || err}\n`);
-    guncellemeDurumu({ durum: 'hata' });
+    guncellemeDurumu({ durum: 'hata', yol: undefined });
   }
 }
 
@@ -323,7 +322,7 @@ async function durmayanIsleriBildir(durmayanlar) {
   }
 }
 
-async function kapanisAkisi(kurulumDosyasi) {
+async function kapanisAkisi(kurulumDosyasi, ozet) {
   if (DUMAN_MODU || kapanisBitti) {
     yoklamayiDurdur();
     app.exit(0);
@@ -342,9 +341,13 @@ async function kapanisAkisi(kurulumDosyasi) {
     if (tepsi) { tepsi.destroy(); tepsi = undefined; }
     pidTemizle(kimlik.pidDosyasi, process.pid);
     kapanisBitti = true;
-    if (kurulumDosyasi) kurulumuBaslat(kurulumDosyasi);
+    if (kurulumDosyasi) kurulumuBaslat(kurulumDosyasi, ozet);
     app.exit(0);
-  } catch {
+  } catch (hata) {
+    if (kurulumDosyasi && !kapanisBitti) {
+      kapanisSuruyor = false;
+      throw hata;
+    }
     if (sunucu) sunucu.acilTemizleSenkron();
     pidTemizle(kimlik.pidDosyasi, process.pid);
     kapanisBitti = true;

@@ -11,14 +11,15 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { ROOT } from '../src/server/config.ts';
+import { ROOT, VERI_KOKU } from '../src/server/config.ts';
+import { cleanEnv } from '../src/server/runner/env.ts';
 import { KimlikDeposu, KimlikHatasi, kimlikAnahtariOku, SES_MODELI } from '../src/server/kimlik.ts';
 
-const depo = new KimlikDeposu(path.join(ROOT, 'data', 'alice-operatorler.json'));
+const depo = new KimlikDeposu(path.join(VERI_KOKU, 'data', 'alice-operatorler.json'));
 const [komut, ad, ...kalan] = process.argv.slice(2);
-const korumaDosyasi = path.join(ROOT, 'data', 'wake-speaker-required');
+const korumaDosyasi = path.join(VERI_KOKU, 'data', 'wake-speaker-required');
 const anahtarOku = () => {
-  try { process.loadEnvFile(path.join(ROOT, '.env')); } catch (err) {
+  try { process.loadEnvFile(path.join(VERI_KOKU, '.env')); } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
   return kimlikAnahtariOku();
@@ -61,7 +62,7 @@ try {
       const anahtar = anahtarOku();
       if (!anahtar) throw new KimlikHatasi(400, 'Önce npm run kimlik -- anahtar çalıştırın.');
       const sonuc = spawnSync(process.env.ORKESTRA_PYTHON || 'python', [path.join(ROOT, 'scripts', 'alice_ses_izi.py')], {
-        cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 120_000,
+        cwd: ROOT, env: cleanEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 120_000,
         windowsHide: true, maxBuffer: 64_000,
       });
       if (sonuc.status !== 0) throw new KimlikHatasi(400, 'Yerel ses kaydı başarısız.');
@@ -86,7 +87,7 @@ try {
       console.log(ad && depo.sesIziSil(ad) ? 'Ses izi silindi.' : 'Kayıtlı ses izi yok.');
       break;
     case 'anahtar': {
-      const envDosyasi = path.join(ROOT, '.env');
+      const envDosyasi = path.join(VERI_KOKU, '.env');
       const mevcut = existsSync(envDosyasi) ? readFileSync(envDosyasi, 'utf8') : '';
       if (process.env.ALICE_KIMLIK_ANAHTARI || /^\s*ALICE_KIMLIK_ANAHTARI\s*=/m.test(mevcut)) {
         console.log('Anahtar zaten var; değiştirilmedi. Değiştirirsen eski şifreli kayıtlar açılmaz.');

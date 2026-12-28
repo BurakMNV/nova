@@ -4,6 +4,14 @@ import { deflateSync, crc32 } from 'node:zlib';
 
 export const AZAMI_KENAR = 1600;
 
+export const asilBaslik = (baslik) => baslik.replace(/^(?:(?:\*|\(\d+\))\s*)+|(?:\s*(?:\*|\(\d+\)))+(?=\s+-\s+|$)/g, '').trim();
+
+export function kesisim(a, b) {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  const en = Math.min(a.x + a.en, b.x + b.en) - x, boy = Math.min(a.y + a.boy, b.y + b.boy) - y;
+  return en > 0 && boy > 0 ? { x, y, en, boy } : undefined;
+}
+
 export function pngYap(bgra, en, boy) {
   const satir = en * 3 + 1;
   const ham = Buffer.alloc(satir * boy);
@@ -29,6 +37,12 @@ export function goruntuAc() {
   const koffi = createRequire(import.meta.url)('koffi');
   const user = koffi.load('user32.dll');
   const gdi = koffi.load('gdi32.dll');
+  const tara = koffi.proto('int __stdcall PencereTara(uintptr_t, intptr_t)');
+  const say = user.func('EnumWindows', 'int', [koffi.pointer(tara), 'intptr_t']);
+  const gorunur = user.func('int IsWindowVisible(uintptr_t)');
+  const simge = user.func('int IsIconic(uintptr_t)');
+  const sinir = user.func('int GetWindowRect(uintptr_t, void *)');
+  const sahip = user.func('uint32_t GetWindowThreadProcessId(uintptr_t, _Out_ uint32_t *)');
   // Koordinatlar her ekranda gerçek piksel olsun (karışık ölçekli ekranlar dahil).
   user.func('int SetProcessDpiAwarenessContext(intptr_t)')(-4);
   const f = {
@@ -47,15 +61,38 @@ export function goruntuAc() {
     oku: gdi.func('int GetDIBits(uintptr_t, uintptr_t, uint32_t, uint32_t, void *, void *, uint32_t)'),
   };
   /** Ön plandaki pencerenin ekranı, fiziksel piksel. */
-  function alan() {
+  function alan(on) {
     const bilgi = Buffer.alloc(40);
     bilgi.writeUInt32LE(40);
-    if (!f.ekranBilgi(f.ekran(f.on(), 1), bilgi)) throw new Error('ekran bulunamadı');
+    if (!f.ekranBilgi(f.ekran(on, 1), bilgi)) throw new Error('ekran bulunamadı');
     const [sol, ust, sag, alt] = [4, 8, 12, 16].map((k) => bilgi.readInt32LE(k));
     return { x: sol, y: ust, en: sag - sol, boy: alt - ust };
   }
-  function yakala() {
-    const a = alan();
+  function kutu(hwnd) {
+    const b = Buffer.alloc(16);
+    if (!sinir(hwnd, b)) throw new Error('Pencere sınırı okunamadı.');
+    const [x, y, sag, alt] = [0, 4, 8, 12].map(k => b.readInt32LE(k));
+    return { x, y, en: sag - x, boy: alt - y };
+  }
+  function yakala(on, bilgiOku) {
+    const monitor = alan(on);
+    const a = kesisim(monitor, kutu(on));
+    if (!a) throw new Error('Öndeki pencere görünmüyor.');
+    const pencereler = [];
+    const denetle = () => {
+      if (!say((hwnd) => {
+        try {
+          if (gorunur(hwnd) && !simge(hwnd) && kesisim(monitor, kutu(hwnd))) {
+            const pid = [0];
+            if (!sahip(hwnd, pid)) return 0;
+            pencereler.push(bilgiOku(`${hwnd}:${pid[0]}`));
+          }
+          return 1;
+        } catch { return 0; }
+      }, 0)) throw new Error('Görünür pencereler denetlenemedi.');
+    };
+    denetle();
+    if (Number(f.on()) !== on) throw new Error('Pencere değişti.');
     const oran = Math.min(1, AZAMI_KENAR / Math.max(a.en, a.boy));
     const en = Math.round(a.en * oran);
     const boy = Math.round(a.boy * oran);
@@ -71,7 +108,8 @@ export function goruntuAc() {
       bas.writeUInt32LE(40); bas.writeInt32LE(en, 4); bas.writeInt32LE(-boy, 8); bas.writeUInt16LE(1, 12); bas.writeUInt16LE(32, 14);
       const pikseller = Buffer.alloc(en * boy * 4);
       if (!tamam || f.oku(dc, resim, 0, boy, pikseller, bas, 0) !== boy) throw new Error('ekran görüntüsü alınamadı');
-      return { alan: a, png: pngYap(pikseller, en, boy) };
+      denetle();
+      return { alan: a, pencereler, png: pngYap(pikseller, en, boy) };
     } finally {
       f.sil(resim); f.dcSil(dc); f.dcBirak(0, ekranDc);
     }

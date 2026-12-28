@@ -2296,6 +2296,7 @@ html.inci.kobalt {
 }
 .inci.kobalt .uygulama #komut #kutu-liste [role="presentation"] { display: flex; align-items: center; gap: 8px; padding: 12px 12px 5px; letter-spacing: 0.02em; }
 .inci.kobalt .uygulama #komut #kutu-liste [role="presentation"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--grup-renk, var(--claude)); }
+.inci.kobalt .uygulama #komut #kutu-liste [data-grup="yetenek"]::before { content: none; }
 .inci.kobalt .uygulama #komut #kutu-liste [data-grup="gpt"] { --grup-renk: #6ff2d8; }
 .inci.kobalt .uygulama #komut #kutu-liste :is([data-grup="gemini"], [data-grup="neon"]) { --grup-renk: var(--neon); }
 .inci.kobalt .uygulama #komut #kutu-liste [data-daha] { margin-top: 6px; color: #a9d8ff; }

@@ -1,4 +1,6 @@
 import { claudeKatalogOku } from './claude-model-katalog.ts';
+import { execFile } from 'node:child_process';
+import { cleanEnv } from './runner/env.ts';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -128,7 +130,7 @@ const skydive = new SkydiveMotoru();
 const ekranGorevi: EkranGoreviServisi = new EkranGoreviServisi({
   skydive,
   acikMi: () => skydiveAcikMi(),
-  calistir: (istek) => bilgisayarKatalog.calistir(istek),
+  calistir: (istek, izin) => bilgisayarKatalog.calistir(istek, { izin }),
   gunlukYaz: (satir) => aliceKasa.gunlugeYaz('bilgisayar', satir),
 });
 
@@ -352,7 +354,12 @@ apiKaydet(app, {
     kimlik: aliceKimlik,
     kasa: aliceKasa,
     ekler: new AliceEkleri(aliceKasa, new GeminiEkOkuyucu()),
-    yerel: new YerelKomutlar({ uygulamaDosyasi: path.join(DATA_DIR, 'alice-uygulamalar.json') }),
+    yerel: new YerelKomutlar({
+      uygulamaDosyasi: path.join(DATA_DIR, 'alice-uygulamalar.json'),
+      calistir: (dosya, args) => new Promise((coz, red) => {
+        execFile(dosya, [...args], { env: cleanEnv(), windowsHide: true, timeout: 10_000 }, (hata) => hata ? red(hata) : coz());
+      }),
+    }),
     bilgisayarKatalog,
     yerelModel: new YerelModel(yerelModelAyariOku()),
     ekranGoruntusu: windowsEkranGoruntusu(),

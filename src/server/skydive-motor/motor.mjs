@@ -2,7 +2,7 @@
 // Ana süreçten { id, komut } alır, { id, tamam, ... } döner. Nova'dan koparsa kendini kapatır.
 import { createRequire } from 'node:module';
 import { createWindowsKeyStateReader, openWindows } from './desktop/windows.mjs';
-import { goruntuAc } from './goruntu.mjs';
+import { asilBaslik, goruntuAc } from './goruntu.mjs';
 
 const bekle = (ms) => new Promise((coz) => setTimeout(coz, ms));
 const hata = (kod) => Object.assign(new Error(kod), { kod });
@@ -44,14 +44,14 @@ const baslikOku = user.func('int GetWindowTextW(uintptr_t, void *, int)');
 const sinifOku = user.func('int GetClassNameW(uintptr_t, void *, int)');
 const ata = user.func('uintptr_t GetAncestor(uintptr_t, uint32_t)');
 const metin = (oku, hwnd) => {
-  const b = Buffer.alloc(1024);
-  return b.toString('utf16le', 0, oku(hwnd, b, 512) * 2);
+  const b = Buffer.alloc(65536);
+  return b.toString('utf16le', 0, oku(hwnd, b, 32768) * 2);
 };
-function onPencere() {
-  const kimlik = el.foreground();
+function pencereBilgisi(kimlik) {
   if (!kimlik) return { baslik: '', surec: '' };
   return { baslik: metin(baslikOku, parcala(kimlik)[0]), surec: el.focusName(kimlik) ?? '' };
 }
+const onPencere = () => pencereBilgisi(el.foreground());
 
 /** Öndeki pencerenin kendisi, onun açtığı iletişim kutusu ya da menüsü. Aynı uygulamanın başka penceresi değildir. */
 function onPencereninMi(kimlik, on) {
@@ -63,7 +63,7 @@ function onPencereninMi(kimlik, on) {
 
 function hedefKontrol(nokta) {
   const on = el.foreground();
-  if (!on || on !== sonGoruntu?.on) throw hata('pencere_degisti');
+  if (!on || on !== sonGoruntu?.on || asilBaslik(metin(baslikOku, parcala(on)[0])) !== sonGoruntu.baslik) throw hata('pencere_degisti');
   // Üstte başka bir uygulama (ör. Nova'nın onay kartı) varsa ona basılmaz.
   if (nokta && !onPencereninMi(el.trialTargetAt(nokta), on)) throw hata('baska_pencere');
 }
@@ -94,10 +94,13 @@ const komutlar = {
   pencere: onPencere,
   gozle() {
     const on = el.foreground();
-    const { alan, png } = goruntu.yakala();
-    sonGoruntu = { alan, on };
-    if (el.foreground() !== on) throw hata('pencere_degisti');
-    return { mime: 'image/png', veri: png.toString('base64'), ...onPencere() };
+    if (!on) throw hata('pencere_yok');
+    const p = pencereBilgisi(on);
+    if (!p.surec) throw hata('pencere_yok');
+    const { alan, png, pencereler } = goruntu.yakala(parcala(on)[0], pencereBilgisi);
+    sonGoruntu = { alan, on, baslik: asilBaslik(p.baslik) };
+    hedefKontrol();
+    return { mime: 'image/png', veri: png.toString('base64'), ...p, kimlik: on, pencereler };
   },
   async yap({ eylemler }) {
     if (!sonGoruntu) throw hata('goruntu_yok');
@@ -118,9 +121,9 @@ const komutlar = {
         if (e.name === 'click') await bas('left', 1, nokta, signal);
         else if (e.name === 'doubleClick') await bas('left', 2, nokta, signal);
         else if (e.name === 'rightClick') await bas('right', 1, nokta, signal);
-        else if (e.name === 'scroll') el.wheel(e.dy);
+        else if (e.name === 'scroll') { hedefKontrol(nokta); el.wheel(e.dy); }
         else if (e.name === 'key') { if (e.key === 'escape') bizimEsc = Date.now(); el.key(e.key); }
-        else if (e.name === 'type') await el.type(e.text, signal);
+        else if (e.name === 'type') await el.type(e.text, signal, () => hedefKontrol());
         else throw hata('bilinmeyen_eylem');
         await bekle(120);
         el.sample();

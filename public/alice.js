@@ -599,6 +599,7 @@ export function araciAc(ad, args = {}) {
   if (ad === 'bilgisayar' || ad === 'bilgisayar_katalog') {
     girdi = { ...girdi };
     delete girdi.onay;
+    delete girdi.onayId;
     delete girdi.kaynak;
   }
   if (ad === 'is_yonet' && girdi.eylem === 'cevapla') {
@@ -770,13 +771,14 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   }
 
   // Onaylı bilgisayar isteğini yalnız operatörün gerçek tıklaması gönderir.
-  function yerelOnayKarti({ islem, baslik, ozet, tekrar }, id) {
+  function yerelOnayKarti({ islem, baslik, ozet, tekrar, onayId }, id) {
     if (!tarayici) return { hata: 'Onay kartı gösterilemedi.' };
     tarayiciCagriId = id;
     const baslikOgesi = document.createElement('strong');
     baslikOgesi.textContent = baslik;
     const ozetOgesi = document.createElement('p');
     ozetOgesi.textContent = ozet;
+    ozetOgesi.setAttribute?.('style', 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto');
     const gucDugmeleri = { uyku: 'Uyut', yeniden_baslat: 'Yeniden başlat', kapat: 'Kapat', oturumu_kapat: 'Oturumu kapat' };
     const evet = document.createElement('button');
     evet.type = 'button';
@@ -787,7 +789,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       evet.disabled = true;
       tarayiciKapat();
       try {
-        const sonuc = await istek('/api/alice/bilgisayar', { ...tekrar, onay: true, kaynak: 'kart' });
+        const sonuc = await istek('/api/alice/bilgisayar', { ...tekrar, onayId, onay: true, kaynak: 'kart' });
+        if (sonuc?.onayGerekli && sonuc.tekrar) return yerelOnayKarti(sonuc, id);
         if (sonuc?.mesaj) yerelSonucuGoster(sonuc.mesaj);
       } catch (sorun) {
         yerelSonucuGoster(sorun?.message || 'Bilgisayar işlemi çalışmadı.');
@@ -2385,13 +2388,15 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
         const hedef = typeof args.hedef === 'string' && args.hedef.trim() ? args.hedef.trim() : undefined;
         if (!metin) return { hata: 'Yazılacak metin gerekli.' };
         if (!pencere) return { hata: 'Hangi uygulamaya yazılacağı gerekli: pencere alanına uygulama adını koyup yeniden dene.' };
-        return await istek('/api/alice/bilgisayar', { eylem: 'yaz', pencere, metin, ...(hedef ? { hedef } : {}) }, { signal });
+        const sonuc = await istek('/api/alice/bilgisayar', { eylem: 'yaz', pencere, metin, ...(hedef ? { hedef } : {}) }, { signal });
+        return sonuc?.onayGerekli && sonuc.tekrar ? yerelOnayKarti(sonuc, cagriId) : sonuc;
       }
       case 'bilgisayar_tus': {
         const kisayol = typeof args.kisayol === 'string' ? args.kisayol.trim() : '';
         const pencere = typeof args.pencere === 'string' && args.pencere.trim() ? args.pencere.trim() : undefined;
         if (!kisayol) return { hata: 'Gönderilecek kısayol gerekli.' };
-        return await istek('/api/alice/bilgisayar', { eylem: 'tus', kisayol, ...(pencere ? { pencere } : {}) }, { signal });
+        const sonuc = await istek('/api/alice/bilgisayar', { eylem: 'tus', kisayol, ...(pencere ? { pencere } : {}) }, { signal });
+        return sonuc?.onayGerekli && sonuc.tekrar ? yerelOnayKarti(sonuc, cagriId) : sonuc;
       }
       default: throw new Error('Bilinmeyen araç.');
     }

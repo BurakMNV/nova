@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { cleanEnv } from './runner/env.ts';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -130,7 +131,7 @@ function execSecenekleri(zamanAsimiMs: number): BeyinExecSecenek {
     timeout: zamanAsimiMs,
     encoding: 'utf8',
     maxBuffer: AZAMI_TAMPON,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+    env: { ...cleanEnv(), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
   };
 }
 

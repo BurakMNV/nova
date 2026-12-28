@@ -303,14 +303,13 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
         const res = await gonder(govde);
         expect(res.statusCode, islem).toBe(200);
         const kart = res.json();
-        expect(kart).toEqual({ onayGerekli: true, islem: 'guc_islemi', baslik: expect.any(String), ozet: expect.any(String), tekrar: govde });
+        expect(kart).toEqual({ onayId: expect.any(String), onayGerekli: true, islem: 'guc_islemi', baslik: expect.any(String), ozet: expect.any(String), tekrar: govde });
 
         const sahteOnay = await gonder({ ...govde, onay: true });
-        expect(sahteOnay.statusCode).toBe(200);
-        expect(sahteOnay.json()).toMatchObject({ onayGerekli: true });
+        expect(sahteOnay.statusCode).toBe(403);
         expect(cagrilar).toHaveLength(oncekiCagriSayisi);
 
-        const onayli = await gonder({ ...kart.tekrar, onay: true, kaynak: 'kart' });
+        const onayli = await gonder({ ...kart.tekrar, onayId: kart.onayId, onay: true, kaynak: 'kart' });
         expect(onayli.statusCode).toBe(200);
         expect(onayli.json()).toMatchObject({ ok: true, islem });
         expect(cagrilar.slice(oncekiCagriSayisi)).toEqual([govde]);
@@ -328,16 +327,16 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
       expect(zorla.statusCode).toBe(200);
       expect(zorla.json()).toMatchObject({ onayGerekli: true, islem: 'zorla_kapat', tekrar: zorlaKapatma });
       const sahteOnay = await gonder({ ...zorlaKapatma, onay: true });
-      expect(sahteOnay.json()).toMatchObject({ onayGerekli: true });
+      expect(sahteOnay.statusCode).toBe(403);
       expect(cagrilar).toHaveLength(oncekiCagriSayisi);
 
       const nazik = await gonder(kapatma);
       expect(nazik.statusCode).toBe(200);
       expect(nazik.json()).toEqual({
-        onayGerekli: true, islem: 'zorla_kapat', baslik: expect.any(String), ozet: 'Kaydedilmemiş iş olabilir.', tekrar: zorlaKapatma,
+        onayId: expect.any(String), onayGerekli: true, islem: 'zorla_kapat', baslik: expect.any(String), ozet: 'Kaydedilmemiş iş olabilir.', tekrar: zorlaKapatma,
       });
       expect(cagrilar.slice(oncekiCagriSayisi)).toEqual([{ ...kapatma, zorla: false }]);
-      const onayli = await gonder({ ...nazik.json().tekrar, onay: true, kaynak: 'kart' });
+      const onayli = await gonder({ ...nazik.json().tekrar, onayId: nazik.json().onayId, onay: true, kaynak: 'kart' });
       expect(onayli.statusCode).toBe(200);
       expect(onayli.json()).toMatchObject({ ok: true, mesaj: 'notepad kapattım.' });
       expect(cagrilar.slice(oncekiCagriSayisi)).toEqual([{ ...kapatma, zorla: false }, zorlaKapatma]);

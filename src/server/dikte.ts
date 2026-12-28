@@ -1,6 +1,7 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { cleanEnv } from './runner/env.ts';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './config.ts';
 
@@ -13,13 +14,13 @@ const ISCI_KAPANMA_AZAMI_MS = 5_000;
 /** İsteğe bağlı ses izi koruması (npm run kimlik -- ses-koruma ac): açıksa doğrulanamayan ses uyandırmaz. */
 export async function sesIziUygunMu(dataDir: string, ses: Buffer, komut = process.env.ORKESTRA_PYTHON || 'python'): Promise<boolean> {
   try {
-    statSync(path.join(dataDir, 'wake-speaker-required'));
+    if (!lstatSync(path.join(dataDir, 'wake-speaker-required')).isFile()) return false;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === 'ENOENT';
   }
   return new Promise((coz) => {
     const proc = execFile(komut, [path.join(ROOT, 'scripts', 'alice_ses_izi.py'), '--dogrula'],
-      { cwd: ROOT, windowsHide: true, timeout: 15_000 }, (err, cikti) => coz(!err && cikti.trim() === 'match'));
+      { env: { ...cleanEnv(), NOVA_VERI: path.dirname(path.resolve(dataDir)) }, cwd: ROOT, windowsHide: true, timeout: 15_000 }, (err, cikti) => coz(!err && cikti.trim() === 'match'));
     proc.stdin?.on('error', () => {});
     proc.stdin?.end(ses);
   });
@@ -171,7 +172,7 @@ export class DikteServisi {
       const pid = yasayanIsciPid(proc);
       if (pid === undefined) continue;
       if (process.platform === 'win32') {
-        spawnSync('taskkill', taskkillArgumanlari(pid), { windowsHide: true });
+        spawnSync('taskkill', taskkillArgumanlari(pid), { env: cleanEnv(), windowsHide: true });
       } else {
         proc.kill('SIGKILL');
       }
@@ -185,6 +186,7 @@ export class DikteServisi {
     this.stderrTampon = '';
 
     const proc = spawn(this.komut, this.argumanlar, {
+      env: cleanEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -262,7 +264,7 @@ export class DikteServisi {
       const zorla = setTimeout(() => {
         if (yasayanIsciPid(proc) !== pid) return;
         if (process.platform === 'win32') {
-          execFile('taskkill', taskkillArgumanlari(pid), { windowsHide: true, timeout: 2_000 }, (err) => {
+          execFile('taskkill', taskkillArgumanlari(pid), { env: cleanEnv(), windowsHide: true, timeout: 2_000 }, (err) => {
             if (err) dogrudanOldur();
           });
         } else {

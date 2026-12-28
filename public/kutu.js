@@ -143,7 +143,7 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
   function ac(sahip, tur, ogeler, uygula, ilk = 0) {
     kapat();
     if (!ogeler.length) return;
-    liste.setAttribute('aria-label', tur === '/' ? 'Skiller ve komutlar' : tur === '@' ? 'Dosyalar' : AYARLAR[tur].etiket);
+    liste.setAttribute('aria-label', tur === '/' ? 'Uzmanlar ve skiller' : tur === '@' ? 'Dosyalar' : AYARLAR[tur].etiket);
     const secenekDugumleri = ogeler.map(({ ad, aciklama, daha }, i) => {
       const el = document.createElement('li');
       el.id = 'kutu-secenek-' + i;
@@ -174,6 +174,19 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
         baslik.textContent = MODEL_AJANLARI[ajan];
         return [baslik, ...dugumler];
       }), ...secenekDugumleri.filter((_, i) => ogeler[i].daha));
+    } else if (tur === '/') {
+      // Menü sırası sunucudan gelir (uzman, hazır yetenek, diğer); burada yalnız başlık eklenir.
+      let onceki;
+      liste.replaceChildren(...ogeler.flatMap((oge, i) => {
+        const grup = oge.kaynak !== 'nova' ? 'Skiller ve komutlar' : oge.tur === 'uzman' ? 'Uzmanlar' : 'Hazır yetenekler';
+        if (grup === onceki) return [secenekDugumleri[i]];
+        onceki = grup;
+        const baslik = document.createElement('li');
+        baslik.setAttribute('role', 'presentation');
+        baslik.dataset.grup = 'yetenek';
+        baslik.textContent = grup;
+        return [baslik, secenekDugumleri[i]];
+      }));
     } else liste.replaceChildren(...secenekDugumleri);
     sahip.setAttribute('aria-controls', liste.id);
     if (sahip !== giris) sahip.setAttribute('aria-expanded', 'true');
@@ -245,8 +258,11 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
       giris.focus();
     }
     if (tur === '/') {
-      const sorgu = q.toLocaleLowerCase('tr-TR');
-      const ogeler = (yetenekler?.skiller || []).filter(({ ad }) => ad.toLocaleLowerCase('tr-TR').includes(sorgu));
+      // "denetçi" yazan da /denetci'yi bulsun.
+      const sade = (s) => s.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ı', 'i');
+      const sorgu = sade(q);
+      const ogeler = (yetenekler?.skiller || []).filter(({ ad, aciklama, kaynak }) =>
+        sade(ad).includes(sorgu) || (kaynak === 'nova' && sorgu.length > 2 && sade(aciklama || '').includes(sorgu)));
       ac(giris, tur, ogeler, ekle);
       return;
     }

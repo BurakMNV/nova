@@ -32,6 +32,12 @@ const yetenekler = {
     { id: 'plan', ad: 'Plan' },
   ],
   skiller: [
+    { ad: 'kasif', aciklama: 'Dosyaları, kod akışını ve bağımlılıkları salt okuma ile haritalar.', kaynak: 'nova', tur: 'uzman', yetki: 'oku' },
+    { ad: 'planci', aciklama: 'Çok dosyalı veya belirsiz işi sıralı adımlara ve sahipliğe böler.', kaynak: 'nova', tur: 'uzman', yetki: 'oku' },
+    { ad: 'yapici', aciklama: 'Sınırlı bir kod veya dosya değişikliğini uygular ve doğrular.', kaynak: 'nova', tur: 'uzman', yetki: 'yaz' },
+    { ad: 'denetci', aciklama: 'Değişikliği hata, gerileme, güvenlik ve uyum açısından inceler.', kaynak: 'nova', tur: 'uzman', yetki: 'oku' },
+    { ad: 'belge-ozetle', aciklama: 'Okunabilir belgelerden kararları, tarihleri ve eylem maddelerini çıkarır.', kaynak: 'nova', tur: 'skill', yetki: 'oku' },
+    { ad: 'hata-ayikla', aciklama: 'Hatayı önce yeniden üretir, kök nedeni bulur ve en küçük düzeltmeyle doğrular.', kaynak: 'nova', tur: 'skill', yetki: 'yaz' },
     { ad: 'ekip', aciklama: 'İşi GPT ve Gemini şeritlerine dağıt.', kaynak: 'kullanici' },
     { ad: 'test-ustasi', aciklama: 'Kabul ölçütlerini test et ve sonucu doğrula.', kaynak: 'kullanici' },
     { ad: 'impeccable', aciklama: 'Arayüzü erişilebilirlik ve tasarım açısından incele.', kaynak: 'kullanici' },

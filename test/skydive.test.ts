@@ -36,7 +36,7 @@ function sahteSkydive(secenek: { onay?: 'ver' | 'red' | 'yok'; sonuc?: Record<st
         olaylar.push(m.komut);
         if (dilsiz) return true;
         if (m.komut === 'yap') eylemler.push(m.eylemler!);
-        const y = m.komut === 'gozle' ? { tamam: true, mime: 'image/png', veri: 'iVBO', ...onPencere } : m.komut === 'pencere' ? { tamam: true, ...onPencere } : m.komut === 'yap' ? { tamam: true, ...secenek.sonuc } : { tamam: true };
+        const y = m.komut === 'gozle' ? { tamam: true, mime: 'image/png', veri: 'iVBO', pencereler: [], ...onPencere } : m.komut === 'pencere' ? { tamam: true, ...onPencere } : m.komut === 'yap' ? { tamam: true, ...secenek.sonuc } : { tamam: true };
         setTimeout(() => s.emit('message', { id: m.id, ...y }), 1);
         return true;
       },
@@ -100,7 +100,7 @@ describe('gömülü motor', () => {
     const { motor, baslat, bagli } = sahteSkydive();
     expect(baslat).not.toHaveBeenCalled();
     expect(await Promise.all([motor.durum(), motor.durum()])).toEqual([{ hal: 'hazir', faz: 'idle' }, { hal: 'hazir', faz: 'idle' }]);
-    expect(await motor.gozle()).toEqual({ mime: 'image/png', veri: 'iVBO', baslik: 'Not Defteri', surec: 'notepad' });
+    expect(await motor.gozle()).toEqual({ mime: 'image/png', veri: 'iVBO', baslik: 'Not Defteri', surec: 'notepad', pencereler: [] });
     expect(baslat).toHaveBeenCalledTimes(1);
     motor.kapat();
     expect(bagli()).toBe(false);
@@ -139,10 +139,14 @@ describe('gömülü motor', () => {
     expect(b.bagli()).toBe(false);
   });
 
-  it.runIf(process.platform === 'win32')('gerçek motor açılır, ekranı PNG olarak verir ve Nova bırakınca çıkar', async () => {
+  it.runIf(process.platform === 'win32')('gerçek motor yalnız doğrulanan ön pencereyi PNG olarak verir ve Nova bırakınca çıkar', async () => {
     const motor = new SkydiveMotoru();
     temizlik.push(() => motor.kapat());
     expect((await motor.durum()).hal).toBe('hazir');
+    if (!(await motor.pencere()).surec) {
+      await expect(motor.gozle()).rejects.toMatchObject({ kod: 'skydive_goruntu_yok' });
+      return;
+    }
     const { mime, veri } = await motor.gozle();
     expect(mime).toBe('image/png');
     expect(await motor.pencere()).toEqual({ baslik: expect.any(String), surec: expect.any(String) });
@@ -172,7 +176,7 @@ describe('ekranda_yap', () => {
     expect(g.gecmisler.at(-1)).toHaveLength(4);
   });
 
-  it('adıyla bulunamayan öğeyi motor koordinatla yapar ([y, x] → x, y); izni işte bir kez ister', async () => {
+  it('adıyla bulunamayan öğeyi motor koordinatla yapar ([y, x] → x, y); her ham tıklamayı sorar', async () => {
     const sky = sahteSkydive();
     const g = gorevKur(sky, [
       { eylem: 'tikla', hedef: 'yeşil ikon', nokta: [250, 700], ozet: 'Yeşil ikona basıyorum' },
@@ -188,8 +192,7 @@ describe('ekranda_yap', () => {
       [{ name: 'click', x: 500, y: 100 }, { name: 'type', text: 'çığ' }],
       [{ name: 'scroll', dy: 500 }],
     ]);
-    // Sıradan adımlara iş başına bir kez izin istenir.
-    expect(sky.onaylar).toEqual(['Yeşil ikona basıyorum']);
+    expect(sky.onaylar).toEqual([expect.stringContaining('x=700, y=250'), expect.stringContaining('çığ')]);
   });
 
   it('kritik adım Nova\'nın elinden geçmez; her seferinde onay ister', async () => {
@@ -254,7 +257,7 @@ describe('ekranda_yap', () => {
       await g.bitene();
       expect(g.istekler).toEqual([]);
       expect(sky.eylemler).toEqual([]);
-      expect(g.gecmisler[1]![0]).toContain('yapılmadı');
+      expect(g.gecmisler).toHaveLength(0);
     }
   });
 
@@ -267,11 +270,11 @@ describe('ekranda_yap', () => {
     const g = gorevKur(sky, [...adimlar, adimlar[1]!, { eylem: 'bitti', ozet: 'ok' }], { el: bulunamadi });
     await g.servis.basla('bir iş yap');
     await g.bitene();
-    expect(sky.onaylar).toEqual(['sıradan 1', 'sil 1', 'gönder']);
+    expect(sky.onaylar).toHaveLength(4);
     await g.servis.basla('ikinci iş');
     await g.bitene();
-    expect(sky.onaylar.at(-1)).toBe('sıradan 2');
-    expect(sky.onaylar).toHaveLength(4);
+    expect(sky.onaylar.at(-1)).toContain('x=2, y=2');
+    expect(sky.onaylar).toHaveLength(5);
   });
 
   it('onay verilmezse, sen devralırsan, Esc\'e basarsan ya da onay hiç gelmezse durur ve motoru kapatır', async () => {
@@ -287,7 +290,7 @@ describe('ekranda_yap', () => {
     const sky = sahteSkydive({ onay: 'yok' });
     const g = gorevKur(sky, [{ eylem: 'tikla', hedef: 'x', nokta: [5, 5] }], { el: bulunamadi });
     await g.servis.basla('tıkla');
-    await vi.waitFor(() => expect(g.servis.durum()!.onay).toMatchObject({ tekSefer: false }), { interval: 1 });
+    await vi.waitFor(() => expect(g.servis.durum()!.onay).toMatchObject({ tekSefer: true }), { interval: 1 });
     sky.esc();
     expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: 'Durdurdum.' });
     expect(sky.eylemler).toEqual([]);
@@ -316,7 +319,7 @@ describe('ekranda_yap', () => {
     expect(await g.bitene()).toMatchObject({ durum: 'bitti' });
   });
 
-  it('önde şifre dosyası varsa görüntü almadan durur; Not Defteri ise önce boş sekme açar', async () => {
+  it('önde şifre dosyası varsa görüntü almadan ve tuşa basmadan durur', async () => {
     for (const ad of ['Şifrelerim.txt, Not Defteri', 'bu da sfreler.txt', 'passwrd.txt', 'KeePass']) expect(sifrePenceresiMi(ad)).toBe(true);
     for (const ad of ['Adsız, Not Defteri', 'Yeni Metin Belgesi.txt']) expect(sifrePenceresiMi(ad)).toBe(false);
     const sky = sahteSkydive();
@@ -325,7 +328,7 @@ describe('ekranda_yap', () => {
     await g.servis.basla('not yaz');
     expect(await g.bitene()).toMatchObject({ durum: 'durdu', mesaj: expect.stringContaining('şifre') });
     expect(gozle).not.toHaveBeenCalled();
-    expect(g.istekler).toEqual([expect.objectContaining({ eylem: 'tus', kisayol: 'ctrl+n' })]);
+    expect(g.istekler).toEqual([]);
   });
 
   it('onay beklerken sayfa bankaya geçerse onaylansa bile basmaz', async () => {

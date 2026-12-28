@@ -116,10 +116,15 @@ export interface ModelKatalogu {
   guncellendi: string;
 }
 
+export type YetenekTuru = 'uzman' | 'skill';
+export type YetenekYetkisi = 'oku' | 'yaz';
+
 export interface SkillBilgi {
   ad: string;
   aciklama: string;
-  kaynak: 'kullanici' | 'proje' | 'komut';
+  kaynak: 'nova' | 'kullanici' | 'proje' | 'komut';
+  tur?: YetenekTuru;
+  yetki?: YetenekYetkisi;
 }
 
 export interface YeteneklerYanit {

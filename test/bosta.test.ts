@@ -239,7 +239,7 @@ it('dikte çıkış kancası bekleyen işçiyi eşzamanlı kapatır ve işçi ç
   sonCare?.(0);
   if (process.platform === 'win32') {
     expect(spawnSync).toHaveBeenCalledExactlyOnceWith(
-      'taskkill', ['/PID', String(isci.pid), '/T', '/F'], { windowsHide: true },
+      'taskkill', ['/PID', String(isci.pid), '/T', '/F'], { windowsHide: true, env: expect.any(Object) },
     );
   } else {
     expect(isci.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');

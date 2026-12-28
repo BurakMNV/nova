@@ -4,6 +4,8 @@ import { sade, yonlendir, type Yonlendirme } from './yonlendirici.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { homedir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type {
@@ -31,7 +33,7 @@ import { KasaHatasi, type AliceKasasi } from './alice-kasa.ts';
 import type { Readable } from 'node:stream';
 import { EkHatasi, type AliceEkleri } from './alice-ek.ts';
 import { YerelKomutHatasi, type YerelKomutlar } from './yerel-komut.ts';
-import { BilgisayarUi, BilgisayarUiHatasi } from './bilgisayar-ui.ts';
+import { BilgisayarUi, BilgisayarUiHatasi, terminalMi } from './bilgisayar-ui.ts';
 import {
   aracGunluguneYaz,
   BilgisayarKatalogHatasi,
@@ -44,7 +46,7 @@ import { beyinOku } from './beyin.ts';
 import { CALISMA_MODLARI, MOD_ADI, kotaHavuzu } from './baskan.ts';
 import { BaskanKaynagi } from './baskan-kaynak.ts';
 import { VERI_KOKU } from './config.ts';
-import { aliceDosyaOku, aliceDosyaYoluCoz, aliceKlasorListele, aliceKlasorYoluCoz, gizliDosyaMi, gizliKlasor, izinliKokleriCoz } from './klasor.ts';
+import { agYoluMu, aliceDosyaOku, aliceDosyaYoluCoz, aliceKlasorListele, aliceKlasorYoluCoz, baglantiMi, gizliDosyaMi, gizliKlasor, izinliKokleriCoz, novaAlaniMi } from './klasor.ts';
 import { SeritDurdurHatasi } from './kaynaklar/defter.ts';
 import type { AyrintiliLimitIstegi, LimitlerKaynagi } from './kaynaklar/limitler.ts';
 import { etkinliktenPlanOku, etkinliktenSonYanitOku } from './kaynaklar/etkinlik.ts';
@@ -326,16 +328,6 @@ function gunlukHatasiniGonder(reply: FastifyReply, err: unknown): FastifyReply {
   return reply.code(500).send({ hata: 'Nova günlük işi tamamlanamadı.' });
 }
 
-function bilgisayarOnayYaniti(sonuc: Record<string, unknown>, govde: Record<string, unknown>) {
-  if (!sonuc.tekrar || typeof sonuc.tekrar !== 'object') return undefined;
-  return {
-    onayGerekli: true,
-    islem: String(sonuc.neden ?? govde.eylem),
-    baslik: String(sonuc.ozet ?? 'Bilgisayar işlemi'),
-    ozet: String(sonuc.mesaj ?? 'Onay gerekli.'),
-    tekrar: { ...govde, ...sonuc.tekrar },
-  };
-}
 
 /** Her istekte Host, korumalı uçlarda ayrıca Origin ve token kontrolü. */
 export function guvenlikKancasiEkle(app: FastifyInstance, guard: Guard): void {
@@ -420,9 +412,13 @@ function normProjeYol(yol: string): string {
   return process.platform === 'win32' ? cozulmus.toLowerCase() : cozulmus;
 }
 
-function aliceProjeCoz(bag: ApiBagimlilik, hamProje: string, klasorOlustur?: boolean, onayBekliyor = false): AliceProjeCozSonuc {
+function aliceProjeCoz(bag: ApiBagimlilik, hamProje: string, klasorOlustur?: boolean, onayBekliyor = false, alice = true): AliceProjeCozSonuc {
   const temiz = hamProje.trim();
   if (!temiz) return HEDEF_PROJE_YOK;
+  const kendiAlani = path.isAbsolute(temiz) && !agYoluMu(temiz) && novaAlaniMi(temiz);
+  if (agYoluMu(temiz) || (alice && !kendiAlani && path.isAbsolute(temiz) && gizliKlasor(path.resolve(temiz)))) {
+    return { ok: false, durum: 400, ...izinsizKlasor(bag.allowedRoots) };
+  }
   if (klasorOlustur === true) {
     const hedef = aliceKlasorYoluCoz(temiz, false, bag.allowedRoots);
     if (!hedef) return { ok: false, durum: 400, ...izinsizKlasor(bag.allowedRoots) };
@@ -434,6 +430,14 @@ function aliceProjeCoz(bag: ApiBagimlilik, hamProje: string, klasorOlustur?: boo
   }
 
   if (path.isAbsolute(temiz)) {
+    if (alice && kendiAlani) {
+      return mevcutKlasorMu(temiz) && !baglantiMi(temiz) ? { ok: true, yol: path.resolve(temiz) } : HEDEF_PROJE_YOK;
+    }
+    if (alice) {
+      const hedef = aliceKlasorYoluCoz(temiz, true, bag.allowedRoots);
+      if (!hedef) return { ok: false, durum: 400, ...izinsizKlasor(bag.allowedRoots) };
+      return hedef.var ? { ok: true, yol: hedef.yol } : HEDEF_PROJE_YOK;
+    }
     return mevcutKlasorMu(temiz) ? { ok: true, yol: path.resolve(temiz) } : HEDEF_PROJE_YOK;
   }
   if (/[\\/]/.test(temiz)) return HEDEF_PROJE_YOK;
@@ -455,7 +459,7 @@ function aliceProjeCoz(bag: ApiBagimlilik, hamProje: string, klasorOlustur?: boo
     }
   }
 
-  if (adaylar.length === 1 && mevcutKlasorMu(adaylar[0]!)) return { ok: true, yol: adaylar[0]! };
+  if (adaylar.length === 1) return aliceProjeCoz(bag, adaylar[0]!, false, onayBekliyor, alice);
   if (adaylar.length > 1) {
     return { ok: false, durum: 409, hata: 'proje belirsiz', adaylar };
   }
@@ -499,13 +503,30 @@ async function eksikYoluBul(bag: ApiBagimlilik, yol: string, tur: 'klasor' | 'do
     ...(tur === 'klasor' ? { oneri: 'klasorOlustur' } : {}) };
 }
 
-async function projeBul(bag: ApiBagimlilik, proje: string, olustur: boolean, onayBekliyor: boolean): Promise<AliceProjeCozSonuc> {
-  const sonuc = aliceProjeCoz(bag, proje, olustur, onayBekliyor);
+async function projeBul(bag: ApiBagimlilik, proje: string, olustur: boolean, onayBekliyor: boolean, alice = true): Promise<AliceProjeCozSonuc> {
+  const sonuc = aliceProjeCoz(bag, proje, olustur, onayBekliyor, alice);
   if (sonuc.ok || sonuc.durum !== 404 || olustur) return sonuc;
-  return eksikYoluBul(bag, proje, 'klasor');
+  const bulunan = await eksikYoluBul(bag, proje, 'klasor');
+  return bulunan.ok && alice ? aliceProjeCoz(bag, bulunan.yol) : bulunan;
 }
 
 export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
+  const kartlar = new Map<string, { tekrar: object; izin?: string; bitis: number }>();
+  function bilgisayarOnayYaniti(sonuc: Record<string, unknown>, govde: Record<string, unknown>) {
+    if (!sonuc.tekrar || typeof sonuc.tekrar !== 'object') return undefined;
+    const onayId = randomUUID();
+    const tekrar = { ...govde, ...sonuc.tekrar };
+    const izin = typeof sonuc.izin === 'string' ? sonuc.izin : undefined;
+    const simdi = Date.now();
+    for (const [id, kart] of kartlar) if (kart.bitis <= simdi || kartlar.size >= 100) kartlar.delete(id);
+    kartlar.set(onayId, { tekrar, izin, bitis: simdi + 120_000 });
+    return {
+      onayGerekli: true, onayId, tekrar,
+      islem: String(sonuc.neden ?? govde.eylem),
+      baslik: String(sonuc.ozet ?? 'Bilgisayar işlemi'),
+      ozet: String(sonuc.mesaj ?? 'Onay gerekli.'),
+    };
+  }
   const genelKlasor = () => bag.genelKlasor?.() ?? GENEL_KLASOR;
   const envanterOku = bag.envanterOku ?? envanterOnbellegi();
   const modelKaynagi = new ModelKaynagi(path.join(VERI_KOKU, 'data'));
@@ -834,7 +855,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       if (!hedef.dosya) return reply.code(400).send({ hata: 'bu yol bir dosya değil; klasör için dosya (eylem: listele) kullan' });
       const sonuc = await aliceDosyaOku(hedef.yol, hedef.gercekYol, sorgu.data.baslangicSatir, sorgu.data.satirSayisi);
       return { ...sonuc, ...(hedef.yol !== sorgu.data.yol ? { duzeltilenYol: hedef.yol } : {}),
-        icerik: gizliTemizle(sonuc.icerik, [process.env.GEMINI_API_KEY]) };
+        icerik: gizliTemizle(sonuc.icerik, [process.env.GEMINI_API_KEY, process.env.ALICE_KIMLIK_ANAHTARI]) };
     } catch (err) {
       const mesaj = hataMesaji(err);
       if (mesaj === 'gizli-dosya') return reply.code(403).send({ hata: 'gizli bilgi içeren dosyalar okunamaz' });
@@ -880,6 +901,9 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     const parsed = KomutGovde.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ hata: 'geçersiz komut gövdesi' });
+    }
+    if ([parsed.data.proje, parsed.data.klasor, ...(parsed.data.baglam ?? [])].some(yol => yol && agYoluMu(yol))) {
+      return reply.code(400).send({ hata: 'Ağ yolu kabul edilmez.' });
     }
     const gorselKontrol = gorselleriDogrula(parsed.data.gorseller);
     if (!gorselKontrol.ok) {
@@ -955,7 +979,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       const duzeltmeler = new Map<string, string>();
       const bitis = Date.now() + DOSYA_ARA_ZAMAN_ASIMI_MS;
       if (proje && !parsed.data.klasorOlustur) {
-        const cozum = await projeBul(bag, proje, false, false);
+        const cozum = await projeBul(bag, proje, false, false, parsed.data.kaynak === 'alice');
         if (cozum.ok) {
           if (proje !== cozum.yol) duzeltmeler.set(proje, cozum.yol);
           proje = cozum.yol;
@@ -1496,15 +1520,16 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       tur: 'zamanlayici'; dakika?: number; saniye?: number; etiket?: string;
     });
     if (!komut) return { yerel: false };
-    const onayliKart = Boolean(parsed.data.onay && parsed.data.kaynak === 'kart');
     const kodGerektiren = ['uygulama', 'uygulama_kapat', 'ac', 'ayar_degistir', 'ekran_goruntusu'].includes(komut.tur);
     const kodHatasi = kodGerektiren ? kodIzniHatasi() : undefined;
     if (kodHatasi) return reply.code(403).send({ hata: kodHatasi });
     try {
-      if (komut.tur === 'ayar_degistir' || komut.tur === 'ekran_goruntusu' || komut.tur === 'uygulama_kapat' || komut.tur === 'ac' || komut.tur === 'zamanlayici') {
+      const uygulama = komut.tur === 'uygulama' && (bag.aliceGunluk?.bilgisayarKatalog || terminalMi(yerel.uygulamalar()[komut.ad] ?? ''));
+      if (komut.tur === 'ayar_degistir' || komut.tur === 'ekran_goruntusu' || komut.tur === 'uygulama_kapat' || komut.tur === 'ac' || komut.tur === 'zamanlayici' || komut.tur === 'pencere' || uygulama) {
         const { tur, ...parametreler } = komut;
-        const govde = { eylem: tur, ...parametreler };
-        const sonuc = await bilgisayarKatalog.calistir(govde, { onayli: onayliKart, ekKritikKontrol: kritikIs });
+        const govde = komut.tur === 'pencere' ? { eylem: tur, islem: komut.eylem, ...(komut.hedef ? { pencere: komut.hedef } : {}) }
+          : { eylem: tur === 'uygulama' ? 'uygulama_ac' : tur, ...parametreler };
+        const sonuc = await bilgisayarKatalog.calistir(govde, { ekKritikKontrol: kritikIs });
         if (sonuc.onayGerekli === true) {
           return {
             yerel: true, onayGerekli: true, komut: yerel.adi(komut as never), mesaj: String(sonuc.mesaj ?? 'Onay gerekli.'),
@@ -1538,14 +1563,20 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     if (kapanisEngeli(reply)) return reply;
     const parsed = AliceBilgisayarGovde.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ hata: 'geçersiz bilgisayar isteği' });
-    const govde = parsed.data as Record<string, unknown>;
+    const { onay, kaynak, onayId, ...govde } = req.body as typeof parsed.data;
     const eylem = String(govde.eylem);
     const kodMuaf = eylem === 'ses' || (eylem === 'zamanlayici' && govde.kontrol === true);
     const kodHatasi = kodMuaf ? undefined : kodIzniHatasi();
     if (kodHatasi) return reply.code(403).send({ hata: kodHatasi });
-    const onayli = govde.onay === true && govde.kaynak === 'kart';
+    const kart = typeof onayId === 'string' ? kartlar.get(onayId) : undefined;
+    if (typeof onayId === 'string') kartlar.delete(onayId);
+    if (onay || kaynak === 'kart' || onayId !== undefined) {
+      if (!onay || kaynak !== 'kart' || !kart || kart.bitis <= Date.now() || !isDeepStrictEqual(kart.tekrar, govde)) {
+        return reply.code(403).send({ hata: 'Onay kimliği eksik, geçersiz veya süresi dolmuş. Paneli yenileyip yeni kart isteyin.' });
+      }
+    }
     try {
-      const sonuc = await bilgisayarKatalog.calistir(govde, { onayli, ekKritikKontrol: kritikIs });
+      const sonuc = await bilgisayarKatalog.calistir(govde, { onayli: !!kart, izin: kart?.izin, ekKritikKontrol: kritikIs });
       if (sonuc.onayGerekli === true) {
         return bilgisayarOnayYaniti(sonuc, govde)
           ?? elleOnay(reply, 'Bilgisayar işlemi · Onay gerekli', String(sonuc.ozet ?? sonuc.mesaj ?? 'Onay gerekli.'));
@@ -1664,7 +1695,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         if (onay.hedef.proje) {
           const { klasorOlustur } = onay.hedef;
           if (onay.hedef.proje === genelKlasor()) mkdirSync(onay.hedef.proje, { recursive: true });
-          const cozum = aliceProjeCoz(bag, onay.hedef.proje, klasorOlustur);
+          const cozum = aliceProjeCoz(bag, onay.hedef.proje, klasorOlustur, false, onay.hedef.proje !== genelKlasor());
           if (!cozum.ok) {
             projeHatasi = cozum;
             throw new AliceOnayHatasi(cozum.durum, cozum.hata);
@@ -1699,6 +1730,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     }
     let hedefProje = parsed.data.proje || undefined;
     if (hedefProje) {
+      if (agYoluMu(hedefProje)) return reply.code(400).send({ hata: 'Ağ yolu kabul edilmez.' });
       try {
         const cozum = aliceProjeCoz(bag, hedefProje);
         if (cozum.ok) hedefProje = cozum.yol;
@@ -1708,7 +1740,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     }
     try {
       const metin = await beyniOku(parsed.data.soru, hedefProje);
-      return { metin: gizliTemizle(metin, [process.env.GEMINI_API_KEY]) };
+      return { metin: gizliTemizle(metin, [process.env.GEMINI_API_KEY, process.env.ALICE_KIMLIK_ANAHTARI]) };
     } catch (err) {
       console.warn('[beyin] /api/beyin/oku hatası:', err);
       return { metin: '' };
@@ -1736,8 +1768,8 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       const baslangic = Date.now();
       let sonuc = await bag.dikteEt(ses, contentType, komut, req.query.dil === 'en' ? 'en' : 'tr');
       if (req.query.arka === '1' && sonuc.metin && bag.sesIzni && !(await bag.sesIzni(ses))) sonuc = { ...sonuc, metin: '' };
-      // Uyandırma tanısı: yalnız yerelde, son 50 kayıt, metin 80 karakterle sınırlı.
-      if (komut) uyandirmaGunluguYaz({ t: new Date().toISOString(), komut, ms: Date.now() - baslangic, bayt: ses.length, metin: String((sonuc as { metin?: unknown })?.metin ?? '').slice(0, 80) });
+      // Uyandırma tanısı yalnız süre ve boyutları tutar.
+      if (komut) uyandirmaGunluguYaz({ t: new Date().toISOString(), komut, ms: Date.now() - baslangic, bayt: ses.length, uzunluk: sonuc.metin.length });
       return sonuc;
     } catch (err) {
       return reply.code(500).send({ hata: hataMesaji(err) });
@@ -1751,7 +1783,11 @@ export function uyandirmaGunluguYaz(kayit: Record<string, unknown>, dosya = UYAN
   try {
     let satirlar: string[] = [];
     try { satirlar = readFileSync(dosya, 'utf8').split('\n').filter(Boolean); } catch { /* ilk kayıt */ }
-    satirlar.push(JSON.stringify(kayit));
-    writeFileSync(dosya, satirlar.slice(-50).join('\n') + '\n');
+    const maskele = ({ metin, ...bilgi }: Record<string, unknown>) =>
+      JSON.stringify(typeof metin === 'string' ? { ...bilgi, uzunluk: metin.length } : bilgi);
+    const eski = satirlar.slice(-49).flatMap(s => {
+      try { return [maskele(JSON.parse(s))]; } catch { return []; }
+    });
+    writeFileSync(dosya, [...eski, maskele(kayit)].join('\n') + '\n');
   } catch { /* tanı yazılamazsa dikte etkilenmez */ }
 }

@@ -7,6 +7,10 @@ export function ekranKartiKur({ istek, dur, doc = document }) {
   const yazi = doc.createElement('div');
   yazi.className = 'ekran-karti-yazi';
   const baslik = doc.createElement('strong');
+  baslik.style.display = 'block';
+  baslik.style.whiteSpace = 'pre-wrap';
+  yazi.style.overflow = 'auto';
+  yazi.style.maxHeight = 'min(100%, 70vh)';
   const alt = doc.createElement('small');
   yazi.append(baslik, alt);
   const dugme = (metin, sinif, is) => {
@@ -28,7 +32,8 @@ export function ekranKartiKur({ istek, dur, doc = document }) {
     const onay = d.durum === 'onay_bekliyor' ? d.onay : undefined;
     baslik.textContent = onay?.amac || d.mesaj || 'Ekranda çalışıyorum';
     alt.textContent = !onay ? 'Durdurmak için iki kez Esc'
-      : onay.tekSefer ? 'Bu adım için onayın gerekiyor' : 'Bu iş boyunca ekranda tıklayıp yazmama izin ver';
+      : (onay.tekSefer ? 'Yalnız bu adım' : 'Bu işte bu pencere için izin ver') + ' · Modelin açıklaması: ' + d.mesaj;
+    if (onay?.no !== no) yazi.scrollTop = 0;
     if (onay?.no !== no) { no = onay?.no; onayla.disabled = false; }
     onayla.hidden = !onay;
   }

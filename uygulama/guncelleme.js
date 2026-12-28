@@ -28,11 +28,14 @@ async function guncellemeBul(mevcut, getir = fetch) {
 }
 
 /** Kurulum dosyasını klasöre indirir, yolunu döndürür. Özeti uyuşmayan dosya silinir. */
-async function kurulumuIndir({ surum, adres, ozet }, klasor, ilerleme = () => {}, getir = fetch) {
+async function kurulumuIndir({ surum, adres, ozet }, klasor, ilerleme = () => {}, getir = fetch, durgunlukMs = 30_000) {
   fs.rmSync(klasor, { recursive: true, force: true });
   fs.mkdirSync(klasor, { recursive: true });
+  const iptal = new AbortController();
+  const saat = setTimeout(() => iptal.abort(new Error('İndirme zaman aşımına uğradı')), durgunlukMs);
   try {
-    const yanit = await getir(adres);
+    const yanit = await getir(adres, { signal: iptal.signal });
+    saat.refresh();
     if (!yanit.ok) throw new Error(`İndirme hatası ${yanit.status}`);
     const toplam = Number(yanit.headers.get('content-length')) || 0;
     const hesap = createHash('sha256');
@@ -41,23 +44,45 @@ async function kurulumuIndir({ surum, adres, ozet }, klasor, ilerleme = () => {}
     try {
       let inen = 0;
       for await (const parca of yanit.body) {
+        iptal.signal.throwIfAborted();
+        if (parca.length) saat.refresh();
         hesap.update(parca);
         await dosya.writeFile(parca);
         inen += parca.length;
         if (toplam) ilerleme(Math.floor((inen / toplam) * 100));
       }
     } finally { await dosya.close(); }
+    iptal.signal.throwIfAborted();
     if (hesap.digest('hex') !== ozet) throw new Error('Kurulum dosyasının özeti uyuşmadı');
     return yol;
   } catch (hata) {
     fs.rmSync(klasor, { recursive: true, force: true });
     throw hata;
-  }
+  } finally { clearTimeout(saat); }
+}
+
+function kurulumuDogrula(yol, ozet) {
+  const hesap = createHash('sha256');
+  const tampon = Buffer.alloc(1024 * 1024);
+  const dosya = fs.openSync(yol, 'r');
+  try {
+    let n;
+    while ((n = fs.readSync(dosya, tampon))) hesap.update(tampon.subarray(0, n));
+  } finally { fs.closeSync(dosya); }
+  if (hesap.digest('hex') !== ozet) throw new Error('Kurulum dosyasının özeti uyuşmadı');
+}
+
+async function guncellemeKarari(dialog, pencere, secenekler) {
+  const { response } = pencere && !pencere.isDestroyed()
+    ? await dialog.showMessageBox(pencere, secenekler)
+    : await dialog.showMessageBox(secenekler);
+  return response === 0 ? 'durdur' : 'vazgec';
 }
 
 /** Sessiz kurar ve biten kurulum Nova'yı yeniden açar; çağıran uygulama hemen kapanmalı. */
-function kurulumuBaslat(yol) {
-  spawn(yol, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+function kurulumuBaslat(yol, ozet, baslat = spawn) {
+  kurulumuDogrula(yol, ozet);
+  baslat(yol, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
 }
 
-module.exports = { guncellemeBul, kurulumuIndir, kurulumuBaslat };
+module.exports = { guncellemeBul, kurulumuIndir, kurulumuDogrula, kurulumuBaslat, guncellemeKarari };

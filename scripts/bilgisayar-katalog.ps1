@@ -257,11 +257,22 @@ function Find-TargetWindow([string]$name) {
     return $null
 }
 
+function TerminalMi([string]$hedef) {
+    return (Normalize-Tr $hedef) -match '\b(powershell|pwsh|cmd|terminal|windowsterminal|wt|bash|wsl|conhost|openconsole|mintty|putty|wezterm|alacritty|warp|komut istemi|command prompt|ubuntu|debian)\b'
+}
+
+function BaslikEslesirMi([string]$baslik, [string]$ad) {
+    return ($ad -replace ' ', '').Length -ge 3 -and $baslik -match ('\b' + [regex]::Escape($ad) + '\b')
+}
+
 function Handle-UygulamaAc($req) {
     $ad = [string]$req.ad
     $norm = Normalize-Tr $ad
     $dogrudanHedef = if ($null -ne $req.hedef) { [string]$req.hedef } else { '' }
-    if (-not [string]::IsNullOrWhiteSpace($dogrudanHedef)) {
+    if (-not [string]::IsNullOrWhiteSpace($dogrudanHedef) -and $req.izin -notlike 'shell:AppsFolder\*') {
+        if (((TerminalMi $dogrudanHedef) -or $req.izin) -and $req.izin -cne $dogrudanHedef) {
+            return @{ ok = $false; onayGerekli = $true; hedef = $dogrudanHedef }
+        }
         try {
             Start-Process -FilePath $dogrudanHedef
             return @{ ok = $true; ad = $ad; hedef = $dogrudanHedef; mesaj = "$ad actim." }
@@ -319,7 +330,11 @@ function Handle-UygulamaAc($req) {
     }
 
     if ($secilen) {
-        Start-Process -FilePath "shell:AppsFolder\$($secilen.AppID)"
+        $hedef = "shell:AppsFolder\$($secilen.AppID)"
+        if (((TerminalMi "$($secilen.Name) $hedef") -or $req.izin) -and $req.izin -cne $hedef) {
+            return @{ ok = $false; onayGerekli = $true; hedef = $hedef }
+        }
+        Start-Process -FilePath $hedef
         return @{ ok = $true; ad = $secilen.Name; appId = $secilen.AppID; mesaj = "$($secilen.Name) actim." }
     }
     return @{ ok = $false; kod = 'uygulama_bulunamadi'; hata = "Baslat menusunde '$ad' bulunamadi." }
@@ -329,6 +344,9 @@ function Handle-UygulamaKapat($req) {
     $ad = [string]$req.ad
     $zorla = $req.zorla -eq $true
     $norm = Normalize-Tr $ad
+    if (($norm -replace ' ', '').Length -lt 3) {
+        return @{ ok = $false; kod = 'kisa_ad'; hata = 'En az uc harfli uygulama adi gerekli.' }
+    }
 
     if ($norm -eq 'dosya gezgini' -or $norm -eq 'explorer' -or $norm -eq 'file explorer') {
         $shell = New-Object -ComObject Shell.Application
@@ -388,15 +406,16 @@ function Handle-UygulamaKapat($req) {
             if ($pn -eq $s) { $eslesti = $true; break }
         }
         if (-not $eslesti -and $p.MainWindowHandle -ne [IntPtr]::Zero -and $wt) {
-            if ($wt -eq $norm -or $wt.Contains($norm)) { $eslesti = $true }
-            elseif ($norm -eq 'hesap makinesi' -and ($wt.Contains('calculator') -or $wt.Contains('hesap makinesi'))) { $eslesti = $true }
-            elseif ($norm -eq 'not defteri' -and ($wt.Contains('notepad') -or $wt.Contains('not defteri'))) { $eslesti = $true }
+            if (-not $surecHaritasi.ContainsKey($norm) -and (BaslikEslesirMi $wt $norm)) { $eslesti = $true }
         }
         if ($eslesti -and $gorulen.Add($p.Id)) {
             $hedefler.Add($p)
         }
     }
 
+    if (@($hedefler | Select-Object -ExpandProperty ProcessName -Unique).Count -gt 1) {
+        return @{ ok = $false; kod = 'belirsiz'; hata = 'Birden fazla uygulama eslesti. Tam adini belirtin.' }
+    }
     if ($hedefler.Count -eq 0) {
         return @{ ok = $false; kod = 'uygulama_bulunamadi'; hata = "$ad acik gorunmuyor." }
     }

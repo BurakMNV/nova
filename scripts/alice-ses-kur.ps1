@@ -1,6 +1,6 @@
 # Optional speaker model. The only voice feature that needs Python.
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = if ($env:NOVA_VERI) { $env:NOVA_VERI } else { Split-Path -Parent $PSScriptRoot }
 $python = if ($env:ORKESTRA_PYTHON) { $env:ORKESTRA_PYTHON } else { 'python' }
 & $python -m pip install --disable-pip-version-check sherpa-onnx==2.0.4 sounddevice==0.5.6 numpy
 if ($LASTEXITCODE -ne 0) { throw 'Speaker runtime installation failed.' }

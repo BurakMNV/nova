@@ -4,6 +4,7 @@
 // parola, kart ve kimlik numarası alanlarına asla yazılmaz ve değerleri okunmaz.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
+import { cleanEnv } from './runner/env.ts';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,6 +43,10 @@ export const IZINLI_KISAYOLLAR: ReadonlySet<string> = new Set([
   'ctrl+a',
   'ctrl+c',
   'ctrl+v',
+  'ctrl++',
+  'ctrl+-',
+  'win+left',
+  'win+right',
   'ctrl+x',
   'ctrl+z',
   'ctrl+y',
@@ -127,6 +132,8 @@ export interface UiOge {
 }
 
 export interface BilgisayarUiOnaySonucu {
+  tekrar?: object;
+  izin?: string;
   ok: false;
   onayGerekli: true;
   neden: string;
@@ -146,7 +153,7 @@ export type BilgisayarUiSonuc =
   | { ok: false; kod: 'birden_cok_aday'; hata: string; pencere: string; adaylar: UiOge[] }
   | BilgisayarUiOnaySonucu;
 
-export type UiBetikCalistir = (istek: BilgisayarUiIstek) => Promise<Record<string, unknown>>;
+export type UiBetikCalistir = (istek: BilgisayarUiIstek, kontrol?: { denetle?: boolean; kimlik?: string; onayli?: boolean }) => Promise<Record<string, unknown>>;
 
 export interface BilgisayarUiSecenek {
   platform?: NodeJS.Platform;
@@ -159,6 +166,12 @@ export interface BilgisayarUiSecenek {
 
 export function kisayolNormallestir(kisayol: string): string {
   return kisayol.trim().toLowerCase().replace(/\s+/g, '');
+}
+
+export function terminalMi(surec: string, baslik = ''): boolean {
+  const ad = path.win32.basename(surec.trim()).toLowerCase().replace(/\.exe$/, '');
+  return /^(powershell|pwsh|cmd|windowsterminal|windows terminal|terminal|wt|bash|wsl|conhost|openconsole|mintty|putty|wezterm-gui|alacritty|warp)$/.test(ad)
+    || /^(run|calistir)$/.test(sade(baslik.trim()));
 }
 
 export function kisayolIzinliMi(kisayol: string): boolean {
@@ -256,8 +269,8 @@ function ogeTemizle(ham: unknown): UiOge | undefined {
 export const uiIptali = new AsyncLocalStorage<AbortSignal>();
 
 function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBetikCalistir {
-  return (istek) => new Promise((coz, red) => {
-    const payloadB64 = Buffer.from(JSON.stringify(istek), 'utf8').toString('base64');
+  return (istek, kontrol) => new Promise((coz, red) => {
+    const payloadB64 = Buffer.from(JSON.stringify({ ...istek, ...kontrol }), 'utf8').toString('base64');
     const outDosya = path.join(tmpdir(), `orkestra-ui-${process.pid}-${randomUUID()}.json`);
     const sureMs = istek.eylem === 'ses' ? Math.min(zamanAsimiMs, UI_SES_ZAMAN_ASIMI_MS)
       // Harfler tek tek gider; uzun metne uzun süre.
@@ -268,7 +281,7 @@ function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBet
     execFile(
       'conhost.exe',
       ['--headless', 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', betikYolu, '-PayloadBase64', payloadB64, '-OutFile', outDosya],
-      { windowsHide: true, timeout: sureMs, maxBuffer: 2 * 1024 * 1024, signal: uiIptali.getStore() },
+      { env: cleanEnv(), windowsHide: true, timeout: sureMs, maxBuffer: 2 * 1024 * 1024, signal: uiIptali.getStore() },
       (hata, stdout) => {
         if (hata) {
           temizle();
@@ -293,6 +306,7 @@ function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBet
         try {
           const veri = JSON.parse(metin) as Record<string, unknown>;
           if (!veri || typeof veri !== 'object') throw new Error('bos');
+          if (kontrol?.denetle && veri.ok !== false && veri.denetim !== true) throw new Error('denetim_yok');
           coz(veri);
         } catch {
           red(new BilgisayarUiHatasi(502, 'UI otomasyonundan geçersiz JSON yanıt geldi.', 'gecersiz_json'));
@@ -356,10 +370,16 @@ export class BilgisayarUi {
 
   async calistir(
     istek: BilgisayarUiIstek,
-    cagriSecenek?: { ekKritikKontrol?: (metin: string) => boolean },
+    cagriSecenek?: { ekKritikKontrol?: (metin: string) => boolean; izin?: string },
   ): Promise<BilgisayarUiSonuc> {
     const istekPencere = 'pencere' in istek && typeof istek.pencere === 'string' ? istek.pencere.trim() : '';
     const ekKritik = cagriSecenek?.ekKritikKontrol;
+    const sifreKontrol = (baslik: string, surec = '') => {
+      if (sifrePenceresiMi(baslik) || sifrePenceresiMi(surec)) {
+        throw new BilgisayarUiHatasi(403, 'Şifre penceresinde işlem yapılmaz.', 'parola_reddedildi');
+      }
+    };
+    sifreKontrol(istekPencere);
 
     // 1. Parola / kart / kimlik numarası sert reddi (asla onay kartına çevrilmez, asla yazılmaz).
     if (istek.eylem === 'yaz') {
@@ -423,7 +443,30 @@ export class BilgisayarUi {
         : istek.eylem === 'ses' && typeof istek.seviye === 'number'
           ? { eylem: 'ses', seviye: Math.max(0, Math.min(100, Math.round(istek.seviye))) }
           : istek;
-      ham = await this.calistirici(temizIstek);
+      const giris = temizIstek.eylem === 'tus' || temizIstek.eylem === 'yaz';
+      ham = await this.calistirici(temizIstek, giris ? { denetle: true } : undefined);
+      if (giris && (ham.denetim === true || terminalMi(String(ham.surec ?? ''), String(ham.pencere ?? '')))) {
+        const baslik = String(ham.pencere ?? '');
+        const surec = String(ham.surec ?? '');
+        const kimlik = String(ham.kimlik ?? '');
+        sifreKontrol(baslik, surec);
+        if (!kimlik || !surec) throw new BilgisayarUiHatasi(403, 'Hedef pencere doğrulanamadı.');
+        const terminal = terminalMi(surec, baslik) || ham.terminal === true;
+        const izin = JSON.stringify([kimlik, surec, baslik, ham.pano]);
+        if (terminal && izin !== cagriSecenek?.izin) {
+          const yapistir = temizIstek.eylem === 'tus' && temizIstek.kisayol === 'ctrl+v';
+          if (yapistir && (typeof ham.pano !== 'string' || !ham.pano || metinHassasVeriIcerirMi(ham.pano))) {
+            throw new BilgisayarUiHatasi(403, 'Pano metni güvenle doğrulanamadı.');
+          }
+          const ayrinti = temizIstek.eylem === 'yaz' ? JSON.stringify(temizIstek.metin)
+            : temizIstek.kisayol + (yapistir ? ' · ' + JSON.stringify(ham.pano) : '');
+          return { ok: false, onayGerekli: true, neden: 'terminal', pencere: baslik, tekrar: {}, izin,
+            ozet: `${surec} · ${JSON.stringify(baslik)}`, mesaj: `${temizIstek.eylem} · ${ayrinti}` };
+        }
+        if (cagriSecenek?.izin && !terminal) throw new BilgisayarUiHatasi(409, 'Hedef pencere değişti. Yeniden deneyin.');
+        ham = await this.calistirici(temizIstek, { kimlik, onayli: terminal });
+        if (ham.denetim) throw new BilgisayarUiHatasi(409, 'Pencere veya pano değişti. Yeniden deneyin.');
+      }
     } catch (err) {
       const mesaj = err instanceof Error ? err.message : 'hata';
       this.gunlugeKaydet(istek.eylem, istekPencere, `hata (${mesaj})`);
@@ -437,6 +480,7 @@ export class BilgisayarUi {
         ? String((ham.pencere as Record<string, unknown>).baslik)
         : istekPencere);
 
+    sifreKontrol(donenPencere, String(ham.surec ?? (ham.pencere as UiPencere)?.surec ?? ''));
     if (ham.onayGerekli === true || ham.kod === 'onay_gerekli') {
       return this.onaySonucu(
         istek.eylem,

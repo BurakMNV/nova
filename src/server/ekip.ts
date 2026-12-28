@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { ModelAjani } from '../shared/model.ts';
 import { cleanEnv, findTools } from './runner/env.ts';
 import { yerelDosyaYaz } from './config.ts';
-import { baglantiMi, gizliDosyaMi } from './klasor.ts';
+import { agYoluMu, baglantiMi, gizliDosyaMi, gizliKlasor, novaAlaniMi } from './klasor.ts';
 
 /**
  * Genel ekip: bağlı her sağlayıcı (Claude, GPT, Gemini) lider ya da işçi olabilir.
@@ -46,7 +46,7 @@ export interface TespitSecenek {
 
 const codexGirisVarsayilan = (yol: string) => () => new Promise<boolean>((resolve) => {
   const kabuk = process.platform === 'win32' && /\.(cmd|bat)$/i.test(yol);
-  execFile(kabuk ? '"' + yol + '"' : yol, ['login', 'status'], { windowsHide: true, timeout: 5000, shell: kabuk }, (hata) => resolve(!hata));
+  execFile(kabuk ? '"' + yol + '"' : yol, ['login', 'status'], { env: cleanEnv(), windowsHide: true, timeout: 5000, shell: kabuk }, (hata) => resolve(!hata));
 });
 
 /** Sağlayıcıların bağlantı durumu; hiçbir içerik okunmaz, yalnız dosya varlığı ve çıkış kodu. */
@@ -131,8 +131,6 @@ export function isciBlogu(isciler: readonly Saglayici[], klasor: string, claudeH
   ].join('\n');
 }
 
-const GIZLI_KLASOR = /(^|[\\/])(\.ssh|\.gnupg|\.aws|\.azure|\.kube)([\\/]|$)/i;
-
 export interface BaglamSonucu {
   gecerli: string[];
   reddedilen: { girdi: string; neden: string }[];
@@ -149,8 +147,9 @@ export function baglamDogrula(girdiler: readonly string[], varMi: (yol: string) 
       try { new URL(girdi); gecerli.push(girdi); } catch { reddedilen.push({ girdi, neden: 'geçersiz URL' }); }
       continue;
     }
+    if (agYoluMu(girdi)) { reddedilen.push({ girdi, neden: 'ağ yolu kabul edilmez' }); continue; }
     if (!path.isAbsolute(girdi)) { reddedilen.push({ girdi, neden: 'tam yol gerekli' }); continue; }
-    if (gizliDosyaMi(girdi) || GIZLI_KLASOR.test(girdi)) { reddedilen.push({ girdi, neden: 'gizli bilgi içerebilir' }); continue; }
+    if (gizliDosyaMi(path.resolve(girdi)) || (gizliKlasor(path.resolve(girdi)) && !novaAlaniMi(girdi))) { reddedilen.push({ girdi, neden: 'gizli bilgi içerebilir' }); continue; }
     if (!varMi(girdi)) { reddedilen.push({ girdi, neden: 'bulunamadı' }); continue; }
     if (varMi === existsSync && baglantiMi(girdi)) { reddedilen.push({ girdi, neden: 'bağlantı yolu' }); continue; }
     if (!gecerli.includes(girdi)) gecerli.push(girdi);
