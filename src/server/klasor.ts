@@ -207,6 +207,19 @@ export function serbestOkumaMi(arac: string, girdi: Record<string, unknown>, cwd
   return !!hedef?.var && !gizliDosyaMi(hedef.yol) && !gizliKlasor(hedef.yol);
 }
 
+/** Salt okunur uzman kendi iş klasöründe kart açmadan okur ve arar; gizli yol ve klasör dışı yine sorulur. */
+export function isKlasorundeOkumaMi(arac: string, girdi: Record<string, unknown>, cwd: string): boolean {
+  if (!['Read', 'Glob', 'Grep'].includes(arac)) return false;
+  const ham = arac === 'Read' ? girdi.file_path : girdi.path ?? cwd;
+  if (typeof ham !== 'string' || !ham || agYoluMu(ham)) return false;
+  const desen = arac === 'Glob' ? girdi.pattern : arac === 'Grep' ? girdi.glob : undefined;
+  if (typeof desen === 'string' && (path.isAbsolute(desen) || desen.includes('..') || gizliDosyaMi(desen))) return false;
+  const tam = path.resolve(cwd, ham);
+  const goreli = path.relative(cwd, tam);
+  if (goreli === '..' || goreli.startsWith('..' + path.sep) || path.isAbsolute(goreli)) return false;
+  return !gizliDosyaMi(tam) && !gizliKlasor(goreli) && !baglantiMi(tam);
+}
+
 /** Proje kökü gibi ikinci bir yoldan da bağlantı hedeflerine geçilmesin. */
 export function baglantiMi(yol: string): boolean {
   if (agYoluMu(yol)) return true;

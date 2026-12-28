@@ -322,3 +322,15 @@ it('2 · Nova kasası ve geçici klasör AppData altında da kullanılır, için
   expect(sonuc.gecerli).toEqual([ek]);
   expect(sonuc.reddedilen.map((r) => r.girdi)).toEqual([anahtar, env]);
 });
+
+it('salt okunur uzman kendi klasöründe kartsız okur; gizli dosya, bağlantı ve klasör dışı sorulur', async () => {
+  const { isKlasorundeOkumaMi: oku } = await import('../src/server/klasor.ts');
+  const kok = process.cwd();
+  expect(oku('Glob', { pattern: '**/*.ts' }, kok)).toBe(true);
+  expect(oku('Read', { file_path: 'package.json' }, kok)).toBe(true);
+  expect(oku('Grep', { pattern: 'a', path: 'src' }, kok)).toBe(true);
+  for (const [arac, girdi] of [
+    ['Read', { file_path: '.env' }], ['Read', { file_path: '../baska/a.txt' }], ['Read', { file_path: 'C:\\Windows\\win.ini' }],
+    ['Glob', { pattern: '../**' }], ['Grep', { pattern: 'a', glob: '**/.env' }], ['Read', { file_path: '\\\\sunucu\\a' }], ['Bash', { command: 'ls' }],
+  ] as const) expect(oku(arac, girdi, kok), arac + JSON.stringify(girdi)).toBe(false);
+});

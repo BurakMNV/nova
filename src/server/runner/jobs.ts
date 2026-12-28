@@ -50,7 +50,7 @@ import { CLAUDE_ID, ModelKaynagi, modelCoz, modelleriDuzListele, yerelGruplar, V
 import { ESKI_GEMINI_AJANI } from '../../shared/model.ts';
 import { oturumAkisOku, oturumAkisOkuIdIle } from '../kaynaklar/oturumlar.ts';
 import { claudeModHesapla } from '../kaynaklar/limitler.ts';
-import { serbestOkumaMi } from '../klasor.ts';
+import { isKlasorundeOkumaMi, serbestOkumaMi } from '../klasor.ts';
 import { GENEL_KLASOR } from '../proje.ts';
 import { cleanEnv, packagedNpmDirs } from './env.ts';
 import { akisDurumuOlustur, sdkMesajCevir, type AkisDurumu, type SonYanitKaydi } from './olay.ts';
@@ -91,6 +91,13 @@ export function modeliOpusaCevir(model?: string): string {
     ? temiz : yerelGruplar()[0]?.varsayilan ?? VARSAYILAN_MODEL;
 }
 
+const SALT_OKUMA_RET = 'Bu uzman veya yetenek salt okunurdur; dosya değiştirme ve komut çalıştırma kapalıdır. Araç aramayı bırak, bulgunu cevabında yaz.';
+
+async function saltOkumaKancasi(girdi: { hook_event_name: string; tool_name?: string }) {
+  if (girdi.hook_event_name !== 'PreToolUse' || girdi.tool_name === 'AskUserQuestion' || saltOkumaAracIzinliMi(girdi.tool_name ?? '')) return {};
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: SALT_OKUMA_RET } };
+}
+
 /** SDK `query()` çağrısına geçilen çekirdek seçenekler; `effort` asla gönderilmez. */
 export function sdkTemelSecenekleri(
   info: Pick<JobRecord, 'cwd' | 'model' | 'mod'>,
@@ -103,9 +110,14 @@ export function sdkTemelSecenekleri(
     includePartialMessages: true as const,
     model: modeliOpusaCevir(info.model),
     settingSources: ['user', 'project', 'local'] as ('user' | 'project' | 'local')[],
-    permissionMode: (saltOkuma ? 'plan' : info.mod) as PermissionMode,
+    // Salt okuma turu Plan modu değildir: uzman plan değil rapor yazar. Sınırı araç listesi ve kanca koyar;
+    // kanca, kullanıcının ayarında önceden izin verilmiş araçlar (MCP dahil) için de çalışır.
+    permissionMode: (saltOkuma ? 'default' : info.mod) as PermissionMode,
     ...(saltOkuma
-      ? { disallowedTools: [...SALT_OKUMA_YASAK_ARACLAR] }
+      ? {
+        disallowedTools: [...SALT_OKUMA_YASAK_ARACLAR],
+        hooks: { PreToolUse: [{ hooks: [saltOkumaKancasi] }] },
+      }
       : { allowDangerouslySkipPermissions: true as const }),
     // Claude'un Edit/Write ile değiştirdiği dosyalar her operatör mesajında yedeklenir; "Son turu geri al" bunu kullanır.
     enableFileCheckpointing: true as const,
@@ -1524,10 +1536,10 @@ export class JobManager {
             if (!saltOkumaAracIzinliMi(toolName)) {
               return {
                 behavior: 'deny',
-                message: 'Bu uzman veya yetenek salt okunurdur; dosya değiştirme ve komut çalıştırma kapalıdır.',
+                message: SALT_OKUMA_RET,
               };
             }
-            if (info.mod === 'bypassPermissions') {
+            if (info.mod === 'bypassPermissions' || isKlasorundeOkumaMi(toolName, toolInput, info.cwd)) {
               return { behavior: 'allow', updatedInput: toolInput };
             }
             if (path.resolve(info.cwd) === GENEL_KLASOR && serbestOkumaMi(toolName, toolInput, info.cwd)) {

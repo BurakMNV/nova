@@ -28,11 +28,11 @@ export function el(etiket, ozellik = {}, ...cocuklar) {
 
 const SAGLAYICI = [
   { id: 'claude', ad: 'Claude', aciklama: t('Planlar, kod yazar; çoğu işte lider.', 'Plans and writes code; usually the leader.'),
-    kur: 'npm install -g @anthropic-ai/claude-code', giris: 'claude   →   /login', anahtar: 'ANTHROPIC_API_KEY', anahtarUrl: 'https://console.anthropic.com/settings/keys' },
+    kur: 'npm install -g @anthropic-ai/claude-code', giris: 'claude   →   /login', anahtar: 'ANTHROPIC_API_KEY' },
   { id: 'gpt', ad: 'GPT (Codex)', aciklama: t('Kod ve araştırma işçisi ya da lider.', 'Code and research worker, or leader.'),
-    kur: 'npm install -g @openai/codex', giris: 'codex login', anahtar: 'OPENAI_API_KEY', anahtarUrl: 'https://platform.openai.com/api-keys' },
+    kur: 'npm install -g @openai/codex', giris: 'codex login', anahtar: 'OPENAI_API_KEY' },
   { id: 'gemini', ad: 'Gemini', aciklama: t('Görsel, video ve kod işçisi ya da lider.', 'Image, video and code worker, or leader.'),
-    kur: 'npm install -g @google/gemini-cli', giris: 'gemini', anahtar: 'GEMINI_API_KEY', anahtarUrl: 'https://aistudio.google.com/apikey' },
+    kur: 'npm install -g @google/gemini-cli', giris: 'gemini', anahtar: 'GEMINI_API_KEY' },
 ];
 
 function rozet(d) {
@@ -121,8 +121,8 @@ async function sihirbaz() {
         if (!durum?.cli) govde.append(el('p', {}, t('1. Terminalde kur:', '1. Install in a terminal:')), komutSatiri(s.kur));
         govde.append(el('p', {}, durum?.cli ? t('Terminalde giriş yap:', 'Sign in in a terminal:') : t('2. Giriş yap:', '2. Sign in:')), komutSatiri(s.giris));
       } else {
-        govde.append(el('p', {}, el('a', { href: s.anahtarUrl, target: '_blank', rel: 'noopener' }, t('Anahtar al', 'Get a key')),
-          ` · ${t('Yalnız bu bilgisayarın .env dosyasına yazılır', 'Stored only in this computer\'s .env')} (${s.anahtar}).`));
+        govde.append(el('p', {},
+          `${t('Yalnız bu bilgisayarın .env dosyasına yazılır', 'Stored only in this computer\'s .env')} (${s.anahtar}).`));
         anahtarFormu(s.id, govde, () => yenile(true));
       }
     };
@@ -146,7 +146,7 @@ async function sihirbaz() {
     const kutu = el('section', { class: 'kurulum-satir', 'aria-label': t('Sesli asistan', 'Voice assistant') },
       el('div', { class: 'kurulum-ust' }, el('strong', {}, t('Sesli asistan (Gemini API)', 'Voice assistant (Gemini API)')), el('span', { class: `kurulum-rozet ${sinif}` }, metin)));
     if (!bagli) {
-      kutu.append(el('p', {}, el('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, t('Anahtar al', 'Get a key'))));
+      kutu.append(el('p', { class: 'kurulum-aciklama' }, t('Gemini API anahtarını yapıştır. Yalnız bu bilgisayarda saklanır.', 'Paste your Gemini API key. It is stored only on this computer.')));
       anahtarFormu('gemini', kutu, () => yenile(true));
     }
     return kutu;

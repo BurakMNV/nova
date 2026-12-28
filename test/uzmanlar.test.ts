@@ -272,7 +272,7 @@ describe('JobManager: tüm sağlayıcılarda gövde enjeksiyonu, salt okuma zorl
     await bekle(() => claudeSdk.girdiler.length === 1);
     const claudeIcerik = String(claudeSdk.girdiler[0]?.message.content);
     expect(claudeIcerik).toContain('# Denetçi');
-    expect(claudeIcerik).toContain(path.join(HAZIR_KLASOR, 'denetci'));
+    expect(claudeIcerik).not.toContain(path.join(HAZIR_KLASOR, 'denetci'));
     expect(claudeIcerik).toContain('src/a.ts incele');
     expect((claudeSdk.secenekler.systemPrompt as { append: string }).append).toContain('/kasif (oku)');
     expect(motor.getAkis(claudeIs.id)?.find((e) => e.tur === 'operator')?.metin).toBe('/denetci src/a.ts incele');
@@ -286,7 +286,7 @@ describe('JobManager: tüm sağlayıcılarda gövde enjeksiyonu, salt okuma zorl
     expect(gptArgs).toContain('--sandbox');
     expect(gptArgs[gptArgs.indexOf('--sandbox') + 1]).toBe('read-only');
     expect(gptAyar.girdi).toContain('# Denetçi');
-    expect(gptAyar.girdi).toContain(path.join(HAZIR_KLASOR, 'denetci'));
+    expect(gptAyar.girdi).not.toContain(path.join(HAZIR_KLASOR, 'denetci'));
     expect(gptAyar.girdi).toContain('src/b.ts incele');
     expect(gptIs.bekleyenPlan).toBeUndefined();
     expect(motor.getAkis(gptIs.id)?.find((e) => e.tur === 'operator')?.metin).toBe('/denetci src/b.ts incele');
@@ -298,7 +298,7 @@ describe('JobManager: tüm sağlayıcılarda gövde enjeksiyonu, salt okuma zorl
     expect(gemArgs).toContain('--approval-mode');
     expect(gemArgs[gemArgs.indexOf('--approval-mode') + 1]).toBe('plan');
     expect(gemAyar.girdi).toContain('# Denetçi');
-    expect(gemAyar.girdi).toContain(path.join(HAZIR_KLASOR, 'denetci'));
+    expect(gemAyar.girdi).not.toContain(path.join(HAZIR_KLASOR, 'denetci'));
 
     // 4) agy
     await motor.shutdown();
@@ -309,7 +309,7 @@ describe('JobManager: tüm sağlayıcılarda gövde enjeksiyonu, salt okuma zorl
     expect(agyArgs).toContain('--mode');
     expect(agyArgs[agyArgs.indexOf('--mode') + 1]).toBe('plan');
     expect(agyArgs[agyArgs.indexOf('-p') + 1]).toContain('# Denetçi');
-    expect(agyArgs[agyArgs.indexOf('-p') + 1]).toContain(path.join(HAZIR_KLASOR, 'denetci'));
+    expect(agyArgs[agyArgs.indexOf('-p') + 1]).not.toContain(path.join(HAZIR_KLASOR, 'denetci'));
   });
 
   it('kullanıcının kendi skill\'i Claude\'a ham, GPT ve Gemini\'ye gövdesiyle gider', async () => {
@@ -344,7 +344,12 @@ describe('JobManager: tüm sağlayıcılarda gövde enjeksiyonu, salt okuma zorl
     const is = motor.start({ cwd: proje, prompt: '/denetci modülü incele', mod: 'bypassPermissions' });
     await bekle(() => tur1.girdiler.length === 1);
 
-    expect(tur1.secenekler.permissionMode).toBe('plan');
+    expect(tur1.secenekler.permissionMode).toBe('default');
+    const kanca = (tur1.secenekler as any).hooks.PreToolUse[0].hooks[0];
+    for (const arac of ['Bash', 'Write', 'Edit', 'mcp__posta__gonder']) {
+      expect((await kanca({ hook_event_name: 'PreToolUse', tool_name: arac })).hookSpecificOutput.permissionDecision).toBe('deny');
+    }
+    expect(await kanca({ hook_event_name: 'PreToolUse', tool_name: 'Read' })).toEqual({});
     expect(tur1.secenekler.allowDangerouslySkipPermissions).toBeUndefined();
     expect(tur1.secenekler.disallowedTools).toEqual(expect.arrayContaining([...SALT_OKUMA_YASAK_ARACLAR]));
 
@@ -381,7 +386,7 @@ describe('JobManager: tüm sağlayıcılarda gövde enjeksiyonu, salt okuma zorl
     const tur3 = sdkKur();
     motor.send(is.id, '/kasif çağrı noktalarını listele');
     await bekle(() => tur3.girdiler.length === 1);
-    expect(tur3.secenekler.permissionMode).toBe('plan');
+    expect(tur3.secenekler.permissionMode).toBe('default');
     expect(tur3.secenekler.disallowedTools).toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write']));
     tur3.cikti.push(SONUC);
     await bekle(() => is.state === 'idle');
@@ -500,7 +505,7 @@ describe('JobManager: tüm sağlayıcılarda gövde enjeksiyonu, salt okuma zorl
 
     const is = motor.start({ cwd: proje, prompt: '/denetci bunu incele', mod: 'acceptEdits' });
     await bekle(() => girdiler1.length === 1);
-    expect(secenekler1.permissionMode).toBe('plan');
+    expect(secenekler1.permissionMode).toBe('default');
 
     // Salt okuma turu sürerken mod değiştirilirse canlı salt okuma sorgusunda setPermissionMode çağrılmaz.
     await motor.setAyar(is.id, { mod: 'bypassPermissions' });

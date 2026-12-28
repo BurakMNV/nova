@@ -390,7 +390,7 @@ export function istekCoz(girdi: IstekCozGirdi): IstekCozum {
 
     const gonderilecek = [
       `${rolEtiketi}: /${secilen.ad}${yetkiNotu}`,
-      `Klasör: ${secilen.klasorYolu}`,
+      ...(secilen.kaynak === 'nova' ? [] : [`Klasör: ${secilen.klasorYolu}`]),
       '',
       govde + kesilmeNotu,
       '',

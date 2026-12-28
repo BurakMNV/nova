@@ -222,7 +222,6 @@ window.NOVA_EN = {
 "Alanları kontrol et (ek kurallar en çok 2000 karakter).":"Check the fields (extra rules at most 2000 characters).",
 "ALICE_KIMLIK_ANAHTARI 32 bayt olmalı (64 hex veya base64).":"ALICE_KIMLIK_ANAHTARI must be 32 bytes (64 hex or base64).",
 "Ana sayfa ve menü başlıkları kontrol edildi.":"Home page and menu titles checked.",
-"Anahtar al":"Get a key",
 "Anahtar biçimi tanınmadı.":"Key format not recognized.",
 "Anahtar geçersiz.":"Invalid key.",
 "Anahtar gerekli":"Key needed",
