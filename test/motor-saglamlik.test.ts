@@ -258,7 +258,7 @@ it('4 · eşzamanlı ve eski geri alma önceki noktayı tüketmez', async () => 
   expect(ikinci.statusCode).toBe(409);
   expect(nokta).toBe(girdiler[1]?.uuid);
   expect((await post(url, { nokta })).statusCode).toBe(409);
-  expect(rewindFiles).toHaveBeenCalledTimes(2);
+  expect(rewindFiles).toHaveBeenCalledTimes(3); // önizleme, işlem öncesi liste, gerçek geri alma
   expect(is.kontrolNoktasi).toBe(1);
 });
 

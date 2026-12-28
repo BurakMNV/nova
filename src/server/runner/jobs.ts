@@ -1458,11 +1458,14 @@ export class JobManager {
     const nokta = liste?.at(-1);
     if (!nokta) throw new GeriAlmaHatasi('Geri alınacak tur yok.');
     if (beklenen !== undefined && beklenen !== nokta) throw new GeriAlmaHatasi('Tur değişti. Yeniden önizle.');
-    const sonuc = await live.query.rewindFiles(nokta, { dryRun: dene });
+    // SDK dosya listesini yalnız önizlemede verir; gerçek geri alma listesiz döner.
+    const sonuc = await live.query.rewindFiles(nokta, { dryRun: true });
     if (this.live.get(jobId) !== live || liste?.at(-1) !== nokta) throw new GeriAlmaHatasi('Tur değişti. Yeniden önizle.');
     if (!sonuc.canRewind) throw new GeriAlmaHatasi(sonuc.error || 'Bu tur geri alınamıyor.');
     const ozet = { dosyalar: (sonuc.filesChanged ?? []).map((d) => path.relative(info.cwd, d) || d), ekleme: sonuc.insertions ?? 0, silme: sonuc.deletions ?? 0 };
     if (!dene) {
+      const uygulanan = await live.query.rewindFiles(nokta, { dryRun: false });
+      if (!uygulanan.canRewind) throw new GeriAlmaHatasi(uygulanan.error || 'Bu tur geri alınamıyor.');
       liste!.pop();
       this.patch(info, { kontrolNoktasi: liste!.length || undefined, updatedAt: new Date().toISOString() });
       const adet = ozet.dosyalar.length;
