@@ -312,13 +312,15 @@ describe('JobManager kalıcılık ve durum kısaltması', () => {
       orijinalKaydet();
     };
 
-    // 1. deneme: kuyruğa eklenir ama jobs.json yazımı patlar.
+    // 1. deneme: jobs.json yazılamazsa kart beklemeye döner, talimat kuyrukta kalmaz.
     expect(() => manager.send('job-canli', 'Operatör istiyor: yayına çık', undefined, 'onay-42')).toThrow('EBUSY');
-    expect(mgrIc.kuyruklar.get('job-canli')).toHaveLength(1);
+    expect(mgrIc.kuyruklar.has('job-canli')).toBe(false);
 
     // 2. deneme aynı onayId ile: kuyruğa ikinci kez eklenmez, yazım başarıyla tamamlanır.
     expect(() => manager.send('job-canli', 'Operatör istiyor: yayına çık', undefined, 'onay-42')).not.toThrow();
     expect(mgrIc.kuyruklar.get('job-canli')).toHaveLength(1);
+    expect(info.sira).toBe(1);
+    manager.send('job-canli', 'Operatör istiyor: yayına çık', undefined, 'onay-42');
     expect(info.sira).toBe(1);
   });
 

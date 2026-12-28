@@ -485,7 +485,7 @@ describe('Doğrudan iş brief, ders toplama ve makbuz akışı', () => {
       yedek: { baslat: yedekBaslat, bashYolu: 'sahte-bash', claudeHome, codexWrapperScript: codexWrapper, geminiWrapperScript: geminiWrapper },
       beyin: { kasa, python, node, exec },
     });
-    yedekManager.start({ cwd: proje, prompt: 'Claude limitli iş' });
+    yedekManager.start({ cwd: proje, prompt: 'Claude limitli iş', mod: 'acceptEdits' });
     await vi.waitFor(() => expect(cagrilar.filter((c) => c.args[1] === 'yaz')).toHaveLength(2));
     expect(cagrilar.filter((c) => c.args[1] === 'yaz')[1]?.args).toEqual(expect.arrayContaining([
       '--baslik', 'Yedek şerit dersi | Limit | Yedekten yazıldı',

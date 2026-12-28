@@ -159,7 +159,7 @@ describe('Yedek şerit', () => {
     const secilen = vi.fn();
     const sonuc = await yedekCalistir(data, { id: 'abcdef123456', cwd: proje, mesaj: operator }, secilen, { baslat, bashYolu, claudeHome, codexWrapperScript: codexWrapper, geminiWrapperScript: geminiWrapper });
     expect(baslat).toHaveBeenCalledTimes(1);
-    expect(baslat).toHaveBeenCalledWith(bashYolu, expect.arrayContaining(['yedek-abcdef', '--effort', 'high']), { cwd: proje, windowsHide: true });
+    expect(baslat).toHaveBeenCalledWith(bashYolu, expect.arrayContaining(['yedek-abcdef', '--effort', 'high']), { cwd: proje, windowsHide: true, env: expect.any(Object) });
     expect(secilen.mock.calls).toEqual([['GPT']]);
     expect(sonuc).toMatchObject({ ajan: 'GPT', cikis: 0, rapor: metin });
     const brief = readFileSync(path.join(data, 'yedek', 'abcdef123456.brief.md'), 'utf8');
@@ -363,7 +363,7 @@ describe('Yedek şerit', () => {
     sorgu.mockReturnValueOnce(onceki).mockReturnValueOnce(sdk([reddedildi, SONUC]));
     const baslat = vi.fn<YedekSurecBaslat>().mockResolvedValue(9);
     const manager = komutAyarla(baslat);
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     await vi.waitFor(() => expect(manager.getAkis(is.id)?.at(-1)?.metin)
       .toBe("GPT ve Gemini da dolu; Claude 15:30'te açılınca devam."));
     expect(is).toMatchObject({ state: 'idle', limitte: true, sifirlanma: '2026-12-11T12:30:00.000Z' });
@@ -379,7 +379,7 @@ describe('Yedek şerit', () => {
 
   it('yardımcı şerit raporu önce metin sonra sonuç olur, yeniden açılınca yalnız Claude girdisine eklenir', async () => {
     const asistan = {
-      type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: LIMIT }] },
+      type: 'assistant', error: 'rate_limit', parent_tool_use_id: null, message: { content: [{ type: 'text', text: LIMIT }] },
     } as SDKMessage;
     sorgu.mockReturnValueOnce(sdk([asistan, SONUC]));
     const rapor = 'DURUM: tamam\n'.padEnd(1800, 'x');
@@ -389,7 +389,7 @@ describe('Yedek şerit', () => {
       return 0;
     });
     const manager = komutAyarla(baslat);
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     await vi.waitFor(() => expect(manager.getAkis(is.id)?.at(-1)?.tur).toBe('sonuc'));
     expect(manager.getAkis(is.id)?.slice(-3).map((olay) => [olay.tur, olay.metin])).toEqual([
       ['metin', "Claude limitte (sıfırlanma 15:30); iş GPT'ye devredildi."],
@@ -438,7 +438,7 @@ describe('Yedek şerit', () => {
       readAt: new Date(sabah).toISOString(), fiveHourPct: 98, fiveHourResetsAt: '2026-12-11T12:30:00.000Z',
     }));
     await manager.claudeUsage();
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     await vi.waitFor(() => expect(baslat).toHaveBeenCalledOnce());
     vi.setSystemTime('2026-12-11T12:31:00.000Z');
     manager.send(is.id, 'Hazırsa devam et.');
@@ -458,7 +458,7 @@ describe('Yedek şerit', () => {
     sorgu.mockReturnValueOnce(sdk(messages, hata));
     const baslat = vi.fn<YedekSurecBaslat>().mockResolvedValue(0);
     const manager = komutAyarla(baslat);
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     await vi.waitFor(() => expect(is.state).toBe('idle'));
     expect(is.limitte).toBe(true);
     expect(baslat).toHaveBeenCalledTimes(1);
@@ -470,7 +470,7 @@ describe('Yedek şerit', () => {
       readAt: new Date(sabah).toISOString(), fiveHourPct: 98, fiveHourResetsAt: '2026-12-11T12:30:00.000Z',
     }));
     await manager.claudeUsage();
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     await vi.waitFor(() => expect(is.state).toBe('idle'));
     expect(sorgu).not.toHaveBeenCalled();
     expect(is.sessionId).toBeUndefined();
@@ -486,7 +486,7 @@ describe('Yedek şerit', () => {
     const limit = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour' } } as SDKMessage;
     sorgu.mockReturnValueOnce(sdk([limit, SONUC]));
     const manager = komutAyarla(baslat);
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     await vi.waitFor(() => expect(baslat).toHaveBeenCalledOnce());
 
     const bitti = vi.fn();
@@ -539,7 +539,7 @@ describe('Yedek şerit', () => {
       readAt: new Date().toISOString(), fiveHourPct: 98, fiveHourResetsAt: sifirlanma,
     }));
     await manager.claudeUsage();
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     manager.send(is.id, 'Kuyruktaki takip');
     await vi.waitFor(() => expect(is.state).toBe('idle'));
     expect(sorgu).not.toHaveBeenCalled();
@@ -565,7 +565,7 @@ describe('Yedek şerit', () => {
       readAt: new Date().toISOString(), fiveHourPct: yuzde, fiveHourResetsAt: '',
     }));
     await manager.claudeUsage();
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     manager.send(is.id, 'Kuyruktaki takip');
     await vi.waitFor(() => expect(is.state).toBe('idle'));
     yuzde = 88;
@@ -577,7 +577,7 @@ describe('Yedek şerit', () => {
   });
 
   it('limit tarafından reddedilen denetim turunun notunu ilk başarılı Claude turuna kadar saklar', async () => {
-    const limit = { type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: LIMIT }] } } as SDKMessage;
+    const limit = { type: 'assistant', error: 'rate_limit', parent_tool_use_id: null, message: { content: [{ type: 'text', text: LIMIT }] } } as SDKMessage;
     const haftalikRet = { type: 'result', subtype: 'error_during_execution', errors: ['rate_limit'] } as SDKMessage;
     const girdiler: string[] = [];
     const baslat = vi.fn<YedekSurecBaslat>(async (_komut, args) => {
@@ -588,7 +588,7 @@ describe('Yedek şerit', () => {
       readAt: new Date().toISOString(), fiveHourPct: 20, fiveHourResetsAt: '',
     }));
     sorgu.mockReturnValueOnce(sdk([limit, SONUC]));
-    const is = manager.start({ cwd: proje, prompt: operator });
+    const is = manager.start({ cwd: proje, prompt: operator, mod: 'acceptEdits' });
     await vi.waitFor(() => expect(is.yedek?.denetimBekliyor).toBe(true));
 
     sorgu.mockImplementation(({ prompt }: { prompt: AsyncIterable<SDKUserMessage> }) => ({
@@ -616,8 +616,10 @@ describe('Yedek şerit', () => {
     const klasor = path.join(kok, 'git-disi');
     mkdirSync(klasor);
     execFile.mockImplementation((_komut, _args, _opts, cevap) => cevap(null));
-    const durdur = vi.fn(async () => {});
-    const baslat = vi.fn<YedekSurecBaslat>(() => ({ sonuc: new Promise(() => {}), iptal: durdur }));
+    let cik!: () => void;
+    const sonuc = new Promise<null>((tamam) => { cik = () => tamam(null); });
+    const durdur = vi.fn(async () => cik());
+    const baslat = vi.fn<YedekSurecBaslat>(() => ({ sonuc, iptal: durdur }));
     const manager = komutAyarla(baslat);
     const is = manager.start({ cwd: klasor, prompt: 'Örnek doğrudan görev', ajan: 'gpt', model: 'gpt-6.2-sol' });
     await vi.waitFor(() => expect(baslat).toHaveBeenCalledOnce());

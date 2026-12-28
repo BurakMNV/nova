@@ -45,7 +45,7 @@ describe('son turu geri al', () => {
     const ikinci = nokta();
     expect(info.kontrolNoktasi).toBe(2);
     const onizleme = await manager.geriAl('job-g', true);
-    expect(onizleme).toEqual({ dosyalar: [path.join('src', 'a.ts'), 'b.css'], ekleme: 4, silme: 2 });
+    expect(onizleme).toEqual({ nokta: ikinci.uuid, dosyalar: [path.join('src', 'a.ts'), 'b.css'], ekleme: 4, silme: 2 });
     expect(rewindFiles).toHaveBeenLastCalledWith(ikinci.uuid, { dryRun: true });
     expect(info.kontrolNoktasi).toBe(2);
     await manager.geriAl('job-g', false);

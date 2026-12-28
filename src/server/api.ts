@@ -1,4 +1,5 @@
 import { envanterOnbellegi, type Sunucu } from './arac-erisim.ts';
+import { TamYetkiOnayi } from './anaAkis.ts';
 import { sade, yonlendir, type Yonlendirme } from './yonlendirici.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -210,8 +211,9 @@ export interface ApiBagimlilik {
   komutBaslat: (proje: string, metin: string, secenek?: KomutSecenekleri) => { id: string; devam?: true };
   mesajGonder: (id: string, metin: string, gorseller?: GorselEk[], onayId?: string, secim?: ModelSecimi) => void;
   durdur: (id: string) => Promise<void>;
+  isModu?: (id: string) => string | undefined;
   /** Son turun dosya değişikliklerini geri alır; `dene` yalnız önizler. */
-  geriAl?: (id: string, dene: boolean) => Promise<{ dosyalar: string[]; ekleme: number; silme: number }>;
+  geriAl?: (id: string, dene: boolean, nokta?: string) => Promise<{ dosyalar: string[]; ekleme: number; silme: number; nokta?: string }>;
   seritDurdur?: (id: string) => Promise<void> | void;
   kapat: (id: string) => void | Promise<void>;
   limitleriYenile?: () => Promise<string>;
@@ -548,10 +550,20 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
   }
   function isTamYetkide(isId: string): boolean {
     try {
+      if (bag.isModu) return bag.isModu(isId) === 'bypassPermissions';
       return bag.durumOku().isler.some((is) => is.id === isId && is.mod === 'bypassPermissions');
     } catch {
       return true; // Yetki okunamıyorsa en güvenlisi: kartla onay.
     }
+  }
+  function tamYetkiKarti(reply: FastifyReply, isId: string, metin: string, gorseller?: GorselEk[], model?: ModelSecimi, eskiKart?: string) {
+    if (!bag.aliceOnaylari || gorseller?.length) {
+      return reply.code(409).send({ hata: 'Bu iş tam yetkide; Nova ona mesaj gönderemez. Panelden yaz ya da işin yetkisini düşür.' });
+    }
+    const kayit = bag.aliceOnaylari.iste({
+      tamYetki: true, islem: 'Tam yetkili işe mesaj', ozet: metin.slice(0, 220), talimat: metin, isId, model,
+    }, eskiKart);
+    return reply.code(202).send({ onayId: kayit.onayId, mesaj: 'Bu iş tam yetkide. Mesaj ekrandaki kartla onaylanınca gider.' });
   }
   function kritikIs(metin: string): boolean {
     // Yalnız zararsız kalıbın kendisi çıkarılır, kalan metin sıkı kurala girer: "css satırını sil ve veritabanını sil"
@@ -901,7 +913,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         }
         if (y.tur === 'baglanti' || kritikIs(metin)) {
           return elleOnay(reply, y.tur === 'baglanti' ? y.baglanti.ad + ' · İşlemi incele' : 'Kritik işlem', metin, { proje });
-        } else if (!parsed.data.lider && !secim && parsed.data.kaynak === 'alice' && yeniIs === true && y.tur === 'genel') {
+        } else if (!parsed.data.lider && !secim && parsed.data.kaynak === 'alice' && yeniIs === true && !parsed.data.devam && y.tur === 'genel') {
           // Nova model söylemeden yeni iş açtıysa model de aynı yönlendiriciden gelir.
           secim = { ajan: y.ajan, model: y.model };
           otomatikSecim = true;
@@ -995,7 +1007,13 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       } else if (!mevcutKlasorMu(proje)) {
         return reply.code(404).send({ hata: 'proje klasörü bulunamadı', oneri: 'klasorOlustur' });
       }
-      const sonuc = await bag.komutBaslat(proje, metin, secenek);
+      let sonuc;
+      try {
+        sonuc = await bag.komutBaslat(proje, metin, secenek);
+      } catch (err) {
+        if (err instanceof TamYetkiOnayi) return tamYetkiKarti(reply, err.isId, metin, secenek.gorseller, secim);
+        throw err;
+      }
       // Devir kartı lider, işçi, proje ve bağlamı gösterir.
       const ekipVar = lider || isci.length || baglam.gecerli.length || genel || duzeltmeler.size;
       if (!ekipVar) return sonuc;
@@ -1065,19 +1083,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
           }
         }
         if (parsed.data.kaynak === 'alice' && isTamYetkide(req.params.id)) {
-          // Tam yetkili iş sorusuz komut çalıştırır; Nova'dan gelen metin (ses ya da okunan içerik)
-          // oraya yalnız ekrandaki kartla, metni gösterilerek gider.
-          if (!bag.aliceOnaylari || gorselKontrol.temiz?.length) {
-            return reply.code(409).send({ hata: 'Bu iş tam yetkide; Nova ona mesaj gönderemez. Panelden yaz ya da işin yetkisini düşür.' });
-          }
-          const kayit = bag.aliceOnaylari.iste({
-            islem: 'Tam yetkili işe mesaj',
-            ozet: metin.slice(0, 220),
-            talimat: metin,
-            isId: req.params.id,
-            ...(secim ? { model: secim } : {}),
-          });
-          return reply.code(202).send({ onayId: kayit.onayId, mesaj: 'Bu iş tam yetkide. Mesaj ekrandaki kartla onaylanınca gider.' });
+          return tamYetkiKarti(reply, req.params.id, metin, gorselKontrol.temiz, secim);
         }
         if (secim) bag.mesajGonder(req.params.id, metin, gorselKontrol.temiz, undefined, secim);
         else bag.mesajGonder(req.params.id, metin, gorselKontrol.temiz);
@@ -1189,14 +1195,23 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
     }
   });
 
-  const GeriAlGovde = z.object({ dene: z.boolean().optional() }).strict();
+  const GeriAlGovde = z.object({ dene: z.boolean().optional(), nokta: z.string().min(1).max(128).optional() }).strict();
+  // Mevcut panel uygulama isteğini boş gövdeyle gönderiyor.
+  const onizlemeler = new Map<string, string | undefined>();
   app.post<{ Params: { id: string } }>('/api/is/:id/geri-al', async (req, reply) => {
     if (!bag.geriAl) return reply.code(501).send({ hata: 'geri alma kapalı' });
     if (!bag.isVarMi(req.params.id)) return reply.code(404).send({ hata: 'iş bulunamadı' });
     const govde = GeriAlGovde.safeParse(req.body ?? {});
     if (!govde.success) return reply.code(400).send({ hata: 'geçersiz gövde' });
     try {
-      return await bag.geriAl(req.params.id, govde.data.dene === true);
+      const id = req.params.id;
+      const dene = govde.data.dene === true;
+      const nokta = govde.data.nokta ?? onizlemeler.get(id);
+      if (!dene && !nokta && !onizlemeler.has(id)) throw new GeriAlmaHatasi('Önce geri alınacak turu önizle.');
+      const sonuc = await bag.geriAl(id, dene, dene ? undefined : nokta);
+      if (dene) onizlemeler.set(id, sonuc.nokta);
+      else onizlemeler.delete(id);
+      return sonuc;
     } catch (err) {
       if (err instanceof GeriAlmaHatasi) return reply.code(409).send({ hata: err.message });
       return reply.code(400).send({ hata: hataMesaji(err) });
@@ -1302,6 +1317,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
       if (y.tur === 'baglanti' || kritikIs([parsed.data.islem, parsed.data.ozet, parsed.data.talimat].join(' '))) {
         return elleOnay(reply, hassasTemizle(parsed.data.islem), talimat, { isId, proje });
       }
+      if (isId && isTamYetkide(isId)) return tamYetkiKarti(reply, isId, talimat, undefined, secim);
       if (!isId && !proje) {
         proje = genelKlasor();
         talimat += '\n\n' + GENEL_TALIMAT;
@@ -1640,6 +1656,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
           if (!bag.isVarMi(onay.hedef.isId)) {
             throw new AliceOnayHatasi(404, 'hedef iş bulunamadı');
           }
+          if (!onay.tamYetki && isTamYetkide(onay.hedef.isId)) throw new TamYetkiOnayi(onay.hedef.isId);
           if (onay.model) bag.mesajGonder(onay.hedef.isId, onay.talimat, undefined, onay.onayId, onay.model);
           else bag.mesajGonder(onay.hedef.isId, onay.talimat, undefined, onay.onayId);
           return onay.hedef.isId;
@@ -1653,7 +1670,7 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
             throw new AliceOnayHatasi(cozum.durum, cozum.hata);
           }
           const baslatilan = bag.komutBaslat(cozum.yol, onay.talimat, {
-            onayId: onay.onayId, ...onay.model, ...(klasorOlustur ? { yeniIs: true } : {}),
+            onayId: onay.onayId, ...onay.model, ...(klasorOlustur ? { yeniIs: true } : { kaynak: 'alice' }),
           });
           return baslatilan.id;
         }
@@ -1663,6 +1680,11 @@ export function apiKaydet(app: FastifyInstance, bag: ApiBagimlilik): void {
         : sonuc.isId ? { ok: true, isId: sonuc.isId } : { ok: true };
     } catch (err) {
       if (projeHatasi) return projeHatasiniGonder(reply, projeHatasi);
+      if (err instanceof TamYetkiOnayi) {
+        // Proje kartı açıkken hedef değişmiş olabilir. Yeni kart doğrudan işe bağlıdır.
+        const kart = bag.aliceOnaylari.listele().find((onay) => onay.onayId === parsed.data.onayId);
+        if (kart) return tamYetkiKarti(reply, err.isId, kart.talimat, undefined, kart.model, kart.onayId);
+      }
       if (err instanceof AliceOnayHatasi) {
         return reply.code(err.durumKodu).send({ hata: err.message });
       }

@@ -257,6 +257,7 @@ export interface AliceOnayHedef {
 
 export interface AliceOnay {
   elle?: true;
+  tamYetki?: true;
   model?: { ajan: ModelAjani; model: string };
   onayId: string;
   islem: string;

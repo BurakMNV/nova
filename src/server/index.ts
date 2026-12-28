@@ -322,7 +322,8 @@ apiKaydet(app, {
   planCevapla: (id, onay, not, dogrulama) => jobs.planKarari(id, onay, not, dogrulama),
   izinCevapla: (id, olayId, karar) => jobs.izinKarari(id, olayId, karar),
   durdur: (id) => jobs.interrupt(id),
-  geriAl: (id, dene) => jobs.geriAl(id, dene),
+  isModu: (id) => jobs.get(id)?.mod,
+  geriAl: (id, dene, nokta) => jobs.geriAl(id, dene, nokta),
   seritDurdur: (id) => defter.seritDurdur(id),
   kapat: (id) => jobs.close(id),
   limitleriYenile: () => limitler.yenile(),
@@ -509,7 +510,7 @@ process.on('SIGTERM', () => void kapan('SIGTERM'));
 if (!surekli) bosta.kapanmayiIzle(
   () => {
     const { baskanlar, seritler } = calisanIsleriOku();
-    return baskanlar.length + seritler.length > 0;
+    return baskanlar.length + seritler.length > 0 || jobs.kuyrukBekliyor();
   },
   () => void kapan('boşta 30 dk'),
 );

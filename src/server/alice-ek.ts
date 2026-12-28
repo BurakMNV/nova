@@ -142,12 +142,30 @@ export function zipGirdileri(veri: Buffer, sec: (ad: string) => boolean, enCokBa
     const ad = veri.subarray(p + 46, p + 46 + adUz).toString('utf8');
     p += 46 + adUz + ekUz + yorumUz;
     if (!sec(ad) || yerel + 30 > veri.length || veri.readUInt32LE(yerel) !== 0x04034b50) continue;
-    toplam += acik;
-    if (toplam > enCokBayt) throw new EkHatasi(413, 'Belgenin içi çok büyük.');
+    const kalan = enCokBayt - toplam;
+    if (acik > kalan) throw new EkHatasi(413, 'Belgenin içi çok büyük.');
     const bas = yerel + 30 + veri.readUInt16LE(yerel + 26) + veri.readUInt16LE(yerel + 28);
     const ham = veri.subarray(bas, bas + sikisik);
-    if (yontem === 0) sonuc.set(ad, Buffer.from(ham));
-    else if (yontem === 8) sonuc.set(ad, inflateRawSync(ham, { maxOutputLength: enCokBayt }));
+    let cikti: Buffer | undefined;
+    if (yontem === 0) {
+      if (ham.length > kalan) throw new EkHatasi(413, 'Belgenin içi çok büyük.');
+      cikti = Buffer.from(ham);
+    } else if (yontem === 8) {
+      try {
+        cikti = inflateRawSync(ham, { maxOutputLength: Math.max(1, kalan) });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ERR_BUFFER_TOO_LARGE') {
+          throw new EkHatasi(413, 'Belgenin içi çok büyük.');
+        }
+        throw err;
+      }
+      if (cikti.length > kalan) throw new EkHatasi(413, 'Belgenin içi çok büyük.');
+    }
+    if (cikti) {
+      toplam += cikti.length;
+      if (toplam > enCokBayt) throw new EkHatasi(413, 'Belgenin içi çok büyük.');
+      sonuc.set(ad, cikti);
+    }
   }
   return sonuc;
 }

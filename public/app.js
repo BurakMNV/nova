@@ -2392,12 +2392,15 @@ function aliceMesajHedefiMi(is) {
 async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs, klasorOlustur, isId: istenenIsId, gorseller: ekler, model, onay, lider, isci, baglam, baglamPaketi }, secim, signal) {
   const modelAlani = typeof model === 'string' && model.trim() ? { model } : {};
   // Genel ekip: lider/işçi/bağlam sunucuda doğrulanır; tam klasör yolu proje yerine geçer.
+  const gecerliIsci = Array.isArray(isci) ? isci.filter((s) => ['claude', 'gpt', 'gemini'].includes(s)).slice(0, 3) : [];
+  const gecerliBaglam = Array.isArray(baglam) ? baglam.filter((g) => typeof g === 'string' && g.trim()).slice(0, 20) : [];
   const ekipAlani = {
     ...(['claude', 'gpt', 'gemini'].includes(lider) ? { lider } : {}),
-    ...(Array.isArray(isci) && isci.length ? { isci: isci.filter((s) => ['claude', 'gpt', 'gemini'].includes(s)).slice(0, 3) } : {}),
-    ...(Array.isArray(baglam) && baglam.length ? { baglam: baglam.filter((g) => typeof g === 'string').slice(0, 20) } : {}),
+    ...(gecerliIsci.length ? { isci: gecerliIsci } : {}),
+    ...(gecerliBaglam.length ? { baglam: gecerliBaglam } : {}),
     ...(typeof baglamPaketi === 'string' && baglamPaketi.trim() ? { baglamPaketi: baglamPaketi.trim() } : {}),
   };
+  const ekipVar = Object.keys(ekipAlani).length > 0;
   if (typeof klasor === 'string' && klasor.trim() && !soylendigiProje) soylendigiProje = klasor.trim();
   const aracHatasi = (sorun) => modelHatasi(sorun) ||
     (sorun.oneri || sorun.izinli ? { hata: sorun.message, oneri: sorun.oneri, izinli: sorun.izinli } : undefined);
@@ -2437,7 +2440,7 @@ async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs,
     if (istenenIsId || secim.isId) return is.id === (istenenIsId || secim.isId);
     return secim.sessionId && is.sessionId === secim.sessionId && is.proje === secim.proje;
   });
-  const takip = yeniIs !== true && klasorOlustur !== true;
+  const takip = yeniIs !== true && klasorOlustur !== true && !ekipVar;
   const ayniProje = !belirtilenYol || (kayit && normYol(kayit.proje) === normYol(belirtilenYol));
   if (takip && istenenIsId && (!kayit || !ayniProje || (!aliceMesajHedefiMi(kayit) && (onay || kayit.tur !== 'oturum')))) {
     return { hata: 'Hedef oturum bulunamadı veya projeyle eşleşmiyor.', oneri: 'bilgi_oku (konu: durum) ile açık oturumları kontrol et.' };
@@ -2445,7 +2448,7 @@ async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs,
   const hedef = takip && aliceMesajHedefiMi(kayit) && ayniProje
     ? { isId: kayit.id, sessionId: kayit.sessionId }
     : undefined;
-  const yol = belirtilenYol || (takip && kayit?.proje) || secim.proje || (demo ? projeListesi[0] : '');
+  const yol = belirtilenYol || (yeniIs !== true && klasorOlustur !== true && kayit?.proje) || secim.proje || (demo ? projeListesi[0] : '');
   // Proje yoksa da sunucuya sorulur: tüm bilgisayar ya da bağlantı işi proje istemez.
   const projeSor = () => ({ hata: 'Hangi proje?', adaylar: projeKartlari.slice(0, 3).map(({ ad }) => ad) });
   const projeYokMu = (sorun) => !yol && sorun?.status === 400 && /proje seç|hedef gerekli/.test(sorun.message || '');
@@ -2476,7 +2479,7 @@ async function aliceIlet({ talimat, ham, proje: soylendigiProje, klasor, yeniIs,
       const { mod } = kutu.ayarlar();
       const yanit = await istek('/api/komut', {
         ...mesaj, ...ekipAlani, mod, ...(yol ? { proje: yol } : {}), kaynak: 'alice', devam: hedef?.sessionId,
-        ...(yeniIs === true ? { yeniIs: true } : {}),
+        ...(yeniIs === true || ekipVar ? { yeniIs: true } : {}),
         ...(klasorOlustur === true ? { klasorOlustur: true } : {}),
       }, { signal, aliceAraci: true });
       if (yanit.onayId) { aliceOnayKartinaGit(yanit.onayId); return { ok: true, ...yanit }; }
@@ -3245,7 +3248,7 @@ function orkestraAnaliziYaz() {
     satir.append(kim, orta, seviye);
     limitBolum.append(satir);
   }
-  if (durum?.plan) limitBolum.append(panoBos(`Limitler yetsin diye aynı anda en çok ${durum.plan.gptSerit} GPT, ${durum.plan.neonSerit} Gemini işi çalışır.`));
+  if (durum?.plan) limitBolum.append(panoBos(`Limitler yetsin diye aynı anda en çok ${durum.plan.gptSerit} GPT, ${durum.plan.geminiSerit} Gemini işi çalışır.`));
   ray.append(limitBolum);
 
   const hataBolum = panoBolum('Başarısız işler', basarisiz.length ? `${basarisiz.length} iş · ayrıntı için tıkla` : '');
@@ -3615,6 +3618,7 @@ komut.addEventListener('submit', (olay) => {
   komutuGonder();
 });
 async function komutuGonder({ yeniIs = false } = {}) {
+  if (komutuGonder.mesgul || (typeof istekler !== 'undefined' && istekler.has($('komut-gonder')))) return;
   const taslak = komutMetin.value;
   const yol = projeYolu();
   const ekler = kutu.ekler();
@@ -3642,64 +3646,69 @@ async function komutuGonder({ yeniIs = false } = {}) {
     hataGoster(komutHata, 'Bu oturum mesaj kabul etmiyor.');
     return;
   }
-  const ayarlar = kutu.ayarlar();
-  const degisenModel = taslakModelleri.get(gonderilenAnahtar);
-  // Tek yönlendirici (sunucu): bağlantı isteyen iş o bağlantıyı tutan ajana gider, proje gerekmez.
-  let yonlendirme;
-  if (!hedef && metin && !degisenModel && !demo) {
-    try { yonlendirme = await istek('/api/yonlendir', { metin, ...(yol ? { proje: yol } : {}) }); } catch { yonlendirme = undefined; }
-    if (yonlendirme?.tur === 'erisim-yok') return hataGoster(komutHata, yonlendirme.mesaj);
+  komutuGonder.mesgul = true;
+  try {
+    const ayarlar = kutu.ayarlar();
+    const degisenModel = taslakModelleri.get(gonderilenAnahtar);
+    // Tek yönlendirici (sunucu): bağlantı isteyen iş o bağlantıyı tutan ajana gider, proje gerekmez.
+    let yonlendirme;
+    if (!hedef && metin && !degisenModel && !demo) {
+      try { yonlendirme = await istek('/api/yonlendir', { metin, ...(yol ? { proje: yol } : {}) }); } catch { yonlendirme = undefined; }
+      if (yonlendirme?.tur === 'erisim-yok') return hataGoster(komutHata, yonlendirme.mesaj);
+    }
+    const baglantiIsi = yonlendirme?.tur === 'baglanti';
+    seciliProje = yol;
+    yaz('proje', yol);
+    kutu.kapat();
+    const akilliSecim = !baglantiIsi && !hedef && !degisenModel && !ekler.length && dagit.value !== 'manuel' && yonlendirme;
+    if (akilliSecim) {
+      if (yonlendirme.tur !== 'genel') return hataGoster(komutHata, yonlendirme.mesaj || 'Uygun model yok. Limitleri veya elle seçimi kontrol et.');
+      if (yonlendirme.model !== ayarlar.model) {
+        const model = modelKatalogKaydi(yonlendirme.model) || { id: yonlendirme.model, ad: yonlendirme.model, ajan: yonlendirme.ajan };
+        const karar = await modelSor({ model, neden: yonlendirme.neden, karar: yonlendirme.karar },modelKatalogKaydi(ayarlar.model)?.ad || 'Seçili model');
+        if (!['gonder','mevcut'].includes(karar) || komutMetin.value !== taslak || projeYolu() !== yol) return;
+        if (karar === 'gonder') ayarlar.model = yonlendirme.model;
+      }
+    }
+    const modelAlani = degisenModel ? { model: degisenModel } : {};
+    const yeniIsAlani = yeniIs || akilliSecim || baglantiIsi ? { yeniIs: true } : {};
+    let onizlemeler;
+    return await islem($('komut-gonder'), komutHata, async () => {
+      const gorseller = ekler.length ? await kutu.gorseller(ekler) : undefined;
+      if (gorseller?.length) {
+        onizlemeler = gorseller.map((g, i) => ({
+          ad: ekler[i]?.dosya?.name || 'görsel-' + (i + 1),
+          src: `data:${g.tip};base64,${g.veri}`,
+        }));
+      }
+      try {
+        if (hedef?.isId) return await istek('/api/is/' + encodeURIComponent(hedef.isId) + '/mesaj', { metin, gorseller, ...modelAlani });
+        return await istek('/api/komut', { proje: yol || '', metin, ...ayarlar, gorseller, kaynak: 'panel', devam: hedef?.sessionId, ...yeniIsAlani });
+      } catch (sorun) {
+        throw new Error(hataMesaji(sorun, hedef?.sessionId ? 'Oturum henüz sürdürülemiyor.' : 'Komut gönderilemedi.'));
+      }
+    }, ({ id, onayId }) => {
+      const sesliGecis = sesliYeniIs;
+      sesliYeniIs = false;
+      if (onayId) { if (sesliGecis) kutuHedefiniYaz(); aliceOnayKartinaGit(onayId); return; }
+      const hedefId = hedef?.isId || id;
+      if (onizlemeler?.length && hedefId) sohbet.gorselKaydet(hedefId, metin, onizlemeler);
+      taslaklar.delete(gonderilenAnahtar);
+      taslakModeliniTemizle(gonderilenAnahtar, degisenModel);
+      if (aktifTaslakAnahtari === gonderilenAnahtar && komutMetin.value === taslak) komutMetin.value = '';
+      if (ekler.length) kutu.ekleriSil(ekler);
+      if (sesliGecis) kutuHedefiniYaz();
+      if (hedef?.isId || !id) return;
+      yeniIsModu = false;
+      const is = durum?.isler.find((is) => is.id === id);
+      if (is) isiSec(is);
+      else sohbetiSec({ isId: id, sessionId: hedef?.sessionId, proje: yol, baslik: metin.split('\n')[0] || 'Görsel' });
+      if (yol) oturumlar.proje(yol, true);
+      sohbetiGoster();
+    }, true);
+  } finally {
+    komutuGonder.mesgul = false;
   }
-  const baglantiIsi = yonlendirme?.tur === 'baglanti';
-  seciliProje = yol;
-  yaz('proje', yol);
-  kutu.kapat();
-  const akilliSecim = !baglantiIsi && !hedef && !degisenModel && !ekler.length && dagit.value !== 'manuel' && yonlendirme;
-  if (akilliSecim) {
-    if (yonlendirme.tur !== 'genel') return hataGoster(komutHata, yonlendirme.mesaj || 'Uygun model yok. Limitleri veya elle seçimi kontrol et.');
-    if (yonlendirme.model !== ayarlar.model) {
-      const model = modelKatalogKaydi(yonlendirme.model) || { id: yonlendirme.model, ad: yonlendirme.model, ajan: yonlendirme.ajan };
-      const karar = await modelSor({ model, neden: yonlendirme.neden, karar: yonlendirme.karar },modelKatalogKaydi(ayarlar.model)?.ad || 'Seçili model');
-      if (!['gonder','mevcut'].includes(karar) || komutMetin.value !== taslak || projeYolu() !== yol) return;
-      if (karar === 'gonder') ayarlar.model = yonlendirme.model;
-    }
-  }
-  const modelAlani = degisenModel ? { model: degisenModel } : {};
-  const yeniIsAlani = yeniIs || akilliSecim || baglantiIsi ? { yeniIs: true } : {};
-  let onizlemeler;
-  return islem($('komut-gonder'), komutHata, async () => {
-    const gorseller = ekler.length ? await kutu.gorseller(ekler) : undefined;
-    if (gorseller?.length) {
-      onizlemeler = gorseller.map((g, i) => ({
-        ad: ekler[i]?.dosya?.name || 'görsel-' + (i + 1),
-        src: `data:${g.tip};base64,${g.veri}`,
-      }));
-    }
-    try {
-      if (hedef?.isId) return await istek('/api/is/' + encodeURIComponent(hedef.isId) + '/mesaj', { metin, gorseller, ...modelAlani });
-      return await istek('/api/komut', { proje: yol || '', metin, ...ayarlar, gorseller, kaynak: 'panel', devam: hedef?.sessionId, ...yeniIsAlani });
-    } catch (sorun) {
-      throw new Error(hataMesaji(sorun, hedef?.sessionId ? 'Oturum henüz sürdürülemiyor.' : 'Komut gönderilemedi.'));
-    }
-  }, ({ id, onayId }) => {
-    const sesliGecis = sesliYeniIs;
-    sesliYeniIs = false;
-    if (onayId) { if (sesliGecis) kutuHedefiniYaz(); aliceOnayKartinaGit(onayId); return; }
-    const hedefId = hedef?.isId || id;
-    if (onizlemeler?.length && hedefId) sohbet.gorselKaydet(hedefId, metin, onizlemeler);
-    taslaklar.delete(gonderilenAnahtar);
-    taslakModeliniTemizle(gonderilenAnahtar, degisenModel);
-    if (aktifTaslakAnahtari === gonderilenAnahtar && komutMetin.value === taslak) komutMetin.value = '';
-    if (ekler.length) kutu.ekleriSil(ekler);
-    if (sesliGecis) kutuHedefiniYaz();
-    if (hedef?.isId || !id) return;
-    yeniIsModu = false;
-    const is = durum?.isler.find((is) => is.id === id);
-    if (is) isiSec(is);
-    else sohbetiSec({ isId: id, sessionId: hedef?.sessionId, proje: yol, baslik: metin.split('\n')[0] || 'Görsel' });
-    if (yol) oturumlar.proje(yol, true);
-    sohbetiGoster();
-  }, true);
 }
 document.addEventListener('keydown', (olay) => {
   if (olay.defaultPrevented || olay.isComposing) return;

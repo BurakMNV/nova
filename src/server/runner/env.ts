@@ -56,6 +56,21 @@ export function cleanEnv(
   return env;
 }
 
+/** Sarıcı da doğrudan CLI da yalnız kendi sağlayıcısının anahtarlarını alır. */
+export function seritOrtami(ajan: 'GPT' | 'Gemini', kaynak = process.env): Record<string, string> {
+  const env = cleanEnv(kaynak);
+  for (const ad of Object.keys(env)) {
+    if (/^ANTHROPIC_(API_KEY|AUTH_TOKEN)$/i.test(ad) ||
+        (ajan !== 'GPT' && /^(OPENAI|CODEX)_API_KEY$/i.test(ad))) delete env[ad];
+  }
+  if (ajan === 'Gemini') {
+    for (const [ad, deger] of Object.entries(kaynak)) {
+      if (SECRET.test(ad) && deger !== undefined) env[ad] = deger;
+    }
+  }
+  return env;
+}
+
 /** Panel oturumlarının PATH'te bulacağı araçlar; bulunamayan null (sağlık bilgisi için). */
 export function findTools(env = cleanEnv(), names = ['codex', 'node', 'git']): Record<string, string | null> {
   const dirs = (env[pathKey(env)] ?? '').split(path.delimiter).filter(Boolean);

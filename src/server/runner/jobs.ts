@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   query,
@@ -63,6 +63,8 @@ import {
   limitMetniniCoz,
   sifirlanmaSaati,
   yedekCalistir,
+  YedekIptal,
+  type YedekIs,
   DIS_ICERIK_KURALI,
   type ClaudeLimiti,
   type YedekAjan,
@@ -180,11 +182,20 @@ interface KuyrukOgesi {
   secim?: ModelSecimi;
 }
 
+type KayitliOge = Omit<KuyrukOgesi, 'gorseller'> & { gorselVardi?: boolean };
+
+function klasorAnahtari(klasor: string): string {
+  let yol = path.resolve(klasor);
+  try { yol = realpathSync.native(yol); } catch { /* Klasör taşınmış olabilir. */ }
+  return process.platform === 'win32' ? yol.toLowerCase() : yol;
+}
+
 interface LiveJob {
   info: JobRecord;
   input: AsyncQueue<SDKUserMessage>;
   query: Query;
   denetimRaporu?: string;
+  bitti?: Promise<void>;
 }
 
 interface BekleyenPlanKarari {
@@ -295,6 +306,7 @@ export class JobManager {
   private readonly kuyruklar = new Map<string, KuyrukOgesi[]>();
   private readonly live = new Map<string, LiveJob>();
   private readonly kontrolNoktalari = new Map<string, string[]>();
+  private readonly geriAliniyor = new Set<string>();
   private readonly geriAlinanlar = new Map<string, string>();
   private readonly answers = new Map<string, (answers: Record<string, string>) => void>();
   private readonly planKararlari = new Map<string, BekleyenPlanKarari>();
@@ -305,7 +317,8 @@ export class JobManager {
   private readonly closing = new Set<string>();
   /** Operatörün "Durdur" dediği işler: kesilen tur SDK'dan hata sonucu olarak döner; iş bozulmaz, mesaj bekler. */
   private readonly stopping = new Set<string>();
-  private readonly yedekCalisanlar = new Map<string, { iptal: AbortController; bitti: Promise<void> }>();
+  private readonly yedekCalisanlar = new Map<string, { iptal: YedekIptal; bitti: Promise<void> }>();
+  private kapaniyor = false;
   private readonly bekleyenModelAyarlari = new Map<string, ModelSecimi>();
   private readonly kuyrukZamanlayicilari = new Map<string, NodeJS.Timeout>();
   private readonly turLimitleri = new Map<string, ClaudeLimiti>();
@@ -433,7 +446,7 @@ export class JobManager {
         tur: 'plan',
         baslik: 'Plan onayı',
         proje: job.cwd,
-        ajan: 'claude',
+        ajan: job.yedek ? (job.yedek.ajan === 'GPT' ? 'gpt' : 'gemini') : job.ajan,
         ilkT: plan.t,
         ozet: plan.ozetMetin,
       });
@@ -494,6 +507,7 @@ export class JobManager {
   }
 
   start(opts: KomutBaslatSecenek): JobRecord {
+    if (this.kapaniyor) throw new Error('Sunucu kapanıyor.');
     if (opts.onayId) {
       const mevcutJobId = this.iletilenOnaylar.get(opts.onayId);
       if (mevcutJobId) {
@@ -527,7 +541,7 @@ export class JobManager {
       : undefined;
 
     const id = randomUUID();
-    const mod: ClaudeMod = opts.mod ?? VARSAYILAN_MOD;
+    const mod: ClaudeMod = opts.mod ?? (dogrudan ? 'acceptEdits' : VARSAYILAN_MOD);
     const akis = akisDurumuOlustur(baslangicEtkinlik, model, baslangicSonYanit);
     const opOlay = etkinlikGuncelleVeyaEkle(akis.etkinlik, {
       id: randomUUID(),
@@ -592,12 +606,14 @@ export class JobManager {
    * Aynı `onayId` ile daha önce kuyruğa alınmış ya da iletilmiş mesaj ikinci kez eklenmez.
    */
   send(jobId: string, text: string, gorseller?: GorselEk[], onayId?: string, secim?: ModelSecimi): void {
+    if (this.kapaniyor) throw new Error('Sunucu kapanıyor.');
+    if (this.geriAliniyor.has(jobId)) throw new GeriAlmaHatasi('Geri alma sürüyor.');
     const info = this.mustGet(jobId);
     const trimmed = text.trim();
     const ekler = gorseller && gorseller.length > 0 ? gorseller : undefined;
     if (!trimmed && !ekler) throw new Error('mesaj boş');
 
-    if (onayId && this.iletilenOnaylar.has(onayId)) {
+    if (onayId && (this.iletilenOnaylar.has(onayId) || this.kuyruklar.get(jobId)?.some((k) => k.onayId === onayId))) {
       return;
     }
 
@@ -631,6 +647,7 @@ export class JobManager {
         return;
       }
       if (secim) info.acikModel = true;
+      if (info.state === 'idle') this.yazarUyarisi(info);
       this.akisGetir(info).turSonMetni = undefined;
       this.operatorMesajiEkle(info, text, ekler, now);
       if (info.state === 'idle') {
@@ -656,7 +673,10 @@ export class JobManager {
   }
 
   private secimliTuruAc(info: JobRecord, girdi: KuyrukOgesi, now: string): void {
+    if (this.kapaniyor) return;
     const oncekiAjan = info.ajan;
+    const yarim = info.state === 'yarida' && info.dogrudan ? this.yarimTurNotu(info) : '';
+    const talimat = yarim ? `${girdi.metin}\n\n${yarim}` : girdi.metin;
     const oncekiRapor = this.sonYanitOku(info.id)?.metin;
     if (girdi.secim) this.modelSeciminiUygula(info, girdi.secim);
     this.claudeSureciniAyir(info.id);
@@ -665,11 +685,11 @@ export class JobManager {
     this.operatorMesajiEkle(info, girdi.metin, girdi.gorseller, now);
     if (girdi.onayId) this.onayIletildiKaydet(girdi.onayId, info.id);
     if (info.dogrudan) {
-      this.dogrudanTurunuAc(info, info.dogrudan, girdi.metin, girdi.gorseller, oncekiRapor);
+      this.dogrudanTurunuAc(info, info.dogrudan, talimat, girdi.gorseller, yarim ? undefined : oncekiRapor);
     } else {
-      const metin = oncekiAjan !== 'claude' && oncekiRapor
-        ? `${girdi.metin}\n\nÖnceki tur\n${oncekiRapor.slice(-4000)}`
-        : girdi.metin.trim();
+      const metin = oncekiAjan !== 'claude' && oncekiRapor && !yarim
+        ? `${talimat}\n\nÖnceki tur\n${oncekiRapor.slice(-4000)}`
+        : talimat.trim();
       const denetim = this.denetimliGirdi(info, metin, girdi.gorseller);
       const limit = info.acikModel ? this.onleyiciLimit() : undefined;
       if (limit) this.limiteUlasti(info, limit, false);
@@ -681,6 +701,7 @@ export class JobManager {
     const live = this.live.get(id);
     if (!live) return;
     this.live.delete(id);
+    this.closing.delete(id);
     this.turLimitleri.delete(id);
     this.stopping.delete(id);
     this.bekleyenleriIptalEt(live.info);
@@ -692,14 +713,51 @@ export class JobManager {
 
   private mesajiKuyrugaAl(info: JobRecord, girdi: KuyrukOgesi, now: string): void {
     const kuyruk = this.kuyruklar.get(info.id) ?? [];
-    if (!girdi.onayId || !kuyruk.some((k) => k.onayId === girdi.onayId)) kuyruk.push(girdi);
+    const onceki = { sira: info.sira, updatedAt: info.updatedAt };
+    kuyruk.push(girdi);
     this.kuyruklar.set(info.id, kuyruk);
-    this.patch(info, { sira: kuyruk.length, updatedAt: now });
+    try {
+      this.patch(info, { sira: kuyruk.length, updatedAt: now });
+    } catch (hata) {
+      kuyruk.pop();
+      if (!kuyruk.length) this.kuyruklar.delete(info.id);
+      Object.assign(info, onceki);
+      throw hata;
+    }
+  }
+
+  kuyrukBekliyor(): boolean {
+    return [...this.kuyruklar.values()].some((kuyruk) => kuyruk.length > 0);
+  }
+
+  private yarimTurNotu(info: JobRecord): string {
+    const akis = this.akisGetir(info).etkinlik;
+    const sira = akis.findLastIndex((olay) => olay.tur === 'operator');
+    const ilerleme = akis.slice(sira + 1).findLast((olay) => olay.tur === 'metin' &&
+      !/^(Panel kapandığı için yarıda kaldı|(?:GPT|Gemini) ile çalışıyor|Uyarı: Aynı klasörde)/.test(olay.metin));
+    return [
+      'Yarım kalan turun son operatör talimatı:', akis[sira]?.metin ?? info.title,
+      'Son ilerleme (bilgi amaçlı):', ilerleme?.metin ?? info.sonYanit?.metin ?? 'Henüz ilerleme kaydedilmedi.',
+    ].join('\n');
+  }
+
+  private yazarUyarisi(info: JobRecord, mod = info.mod): void {
+    if (mod === 'plan') return;
+    const klasor = klasorAnahtari(info.cwd);
+    if (klasor === klasorAnahtari(GENEL_KLASOR)) return;
+    const diger = [...this.jobs.values()].find((is) => is.id !== info.id && is.mod !== 'plan' &&
+      (is.state === 'running' || is.state === 'starting') && klasorAnahtari(is.cwd) === klasor);
+    if (diger) this.yedekOlaylariEkle(info, {
+      tur: 'metin', metin: `Uyarı: Aynı klasörde “${diger.title}” işi de çalışıyor. Dosya değişiklikleri çakışabilir.`,
+    });
   }
 
   /** Çalışan ya da bekleyen işin model veya izin modunu günceller (yalnız Opus; efor yok sayılır). */
   async setAyar(jobId: string, ayar: JobAyar): Promise<void> {
     const info = this.mustGet(jobId);
+    if (ayar.mod && ayar.mod !== info.mod && this.yedekCalisanlar.has(jobId)) {
+      throw new Error('Yetkiyi değiştirmek için önce çalışan turu durdur.');
+    }
     const live = this.live.get(jobId);
     const degisim: Partial<JobRecord> = { updatedAt: new Date().toISOString() };
 
@@ -762,13 +820,8 @@ export class JobManager {
     this.kuyrukTemizle(info);
     const yedek = this.yedekCalisanlar.get(jobId);
     if (yedek) {
-      const zatenIptal = yedek.iptal.signal.aborted;
-      yedek.iptal.abort();
+      await yedek.iptal.durdur();
       await yedek.bitti;
-      if (!zatenIptal && info.state !== 'closed') {
-        this.yedekOlaylariEkle(info, { tur: 'metin', metin: 'Durduruldu.' });
-        this.patch(info, { state: 'idle', updatedAt: new Date().toISOString() });
-      }
       return;
     }
     const live = this.live.get(jobId);
@@ -786,7 +839,7 @@ export class JobManager {
     if (live) this.closing.add(jobId);
     live?.input.close();
     const yedek = this.yedekCalisanlar.get(jobId);
-    yedek?.iptal.abort();
+    if (yedek) await yedek.iptal.durdur();
     const now = new Date().toISOString();
     this.patch(info, {
       state: 'closed',
@@ -866,6 +919,7 @@ export class JobManager {
   }
 
   private limitKuyrugunuDegerlendir(info: JobRecord): void {
+    if (this.kapaniyor) return;
     this.kuyrukZamanlayicisiniSil(info.id);
     const kuyruk = this.kuyruklar.get(info.id);
     if (!kuyruk?.length || !info.limitte || (info.state !== 'idle' && info.state !== 'yarida') ||
@@ -919,6 +973,7 @@ export class JobManager {
   }
 
   private limiteUlasti(info: JobRecord, limit: ClaudeLimiti, reddedildi = true): void {
+    if (this.kapaniyor) return;
     const akis = this.akisGetir(info);
     akis.turSonMetni = undefined;
     akis.akanBloklar.clear();
@@ -953,34 +1008,65 @@ export class JobManager {
       ?? akis.etkinlik.findLast((olay) => olay.tur === 'operator')?.metin
       ?? '';
     this.sonOperatorMesajlari.delete(info.id);
-    const iptal = new AbortController();
+    const iptal = new YedekIptal();
     const devir = hassasVeriTemizle(devirNotu(akis.etkinlik, mesaj)) as string;
-    const bitti = yedekCalistir(this.dataDir, { id: info.id, cwd: info.cwd, mesaj, ...(devir ? { devirNotu: devir } : {}) }, (ajan) => {
+    const bitti = this.seritCalistir(info, { id: info.id, cwd: info.cwd, mesaj, devirNotu: devir }, iptal, (ajan) => {
       this.patch(info, { yedek: { ajan } });
       const saat = sifirlanmaSaati(info.sifirlanma);
       this.yedekOlaylariEkle(info, {
         tur: 'metin',
         metin: `Claude limitte${saat ? ` (sıfırlanma ${saat})` : ''}; iş ${ajan === 'GPT' ? "GPT'ye" : "Gemini'ye"} devredildi.`,
       });
-    }, this.yedekSecenek, iptal.signal).then(
+    }).then(
       (sonuc) => { if (!iptal.signal.aborted) this.yedekBitti(info, sonuc); },
       (hata) => {
         if (!iptal.signal.aborted) this.yedekBitti(info, { ajan: info.yedek?.ajan ?? 'GPT', cikis: null, hata: (hata as Error).message });
         else if (hata !== iptal.signal.reason) throw hata;
       },
     ).finally(() => {
-      this.yedekCalisanlar.delete(info.id);
-      if (info.state === 'closed') return;
-      this.bekleyenModelAyariniUygula(info);
-      if (!info.limitte && !iptal.signal.aborted) {
-        const siradaki = this.kuyruklar.get(info.id)?.shift();
-        if (siradaki) this.secimliTuruAc(info, siradaki, new Date().toISOString());
-        return;
-      }
-      this.limitKuyrugunuDegerlendir(info);
+      this.seritKapandi(info, iptal);
     });
     this.yedekCalisanlar.set(info.id, { iptal, bitti });
     void bitti.catch((hata) => console.error('Yedek şerit hatası:', hata));
+  }
+
+  private seritKapandi(info: JobRecord, iptal: YedekIptal): void {
+    this.yedekCalisanlar.delete(info.id);
+    if (this.kapaniyor || info.state === 'closed') return;
+    this.bekleyenModelAyariniUygula(info);
+    if (iptal.signal.aborted) {
+      this.yedekOlaylariEkle(info, { tur: 'metin', metin: 'Durduruldu.' });
+      this.patch(info, { state: 'idle', updatedAt: new Date().toISOString() });
+      return;
+    }
+    if (info.limitte) return this.limitKuyrugunuDegerlendir(info);
+    const siradaki = this.kuyruklar.get(info.id)?.shift();
+    if (siradaki) this.secimliTuruAc(info, siradaki, new Date().toISOString());
+  }
+
+  private async seritCalistir(info: JobRecord, is: YedekIs, iptal: YedekIptal, devret: (ajan: YedekAjan) => void): Promise<YedekSonuc> {
+    const talimat = is.mesaj;
+    while (true) {
+      iptal.signal.throwIfAborted();
+      if (this.kapaniyor) throw new Error('Sunucu kapanıyor.');
+      const mod = info.mod;
+      if (mod === 'plan') {
+        this.yedekOlaylariEkle(info, { tur: 'metin', metin: 'Plan modu açık. Dosyaları değiştirmeden önce planı onayına sunacağım.' });
+      } else {
+        this.yazarUyarisi(info);
+      }
+      const sonuc = await yedekCalistir(this.dataDir, { ...is, mod }, devret, this.yedekSecenek, iptal);
+      if (mod !== 'plan' || sonuc.cikis !== 0 || !sonuc.rapor) return sonuc;
+      iptal.signal.throwIfAborted();
+      const karar = await this.planSor(info, randomUUID(), { plan: sonuc.rapor }, iptal.signal).catch((hata) => {
+        iptal.signal.throwIfAborted();
+        throw hata;
+      });
+      iptal.signal.throwIfAborted();
+      const not = karar.behavior === 'allow' ? 'Operatör planı onayladı. Uygula.' : karar.message;
+      if (karar.behavior === 'allow') this.patch(info, { mod: 'acceptEdits' });
+      is = { ...is, mesaj: `${talimat}\n\nPlan:\n${sonuc.rapor}\n\n${not}` };
+    }
   }
 
   private yedekBitti(info: JobRecord, sonuc: YedekSonuc): void {
@@ -1068,10 +1154,10 @@ export class JobManager {
     const baslangic = Date.now();
     this.patch(info, { state: 'running', limitte: undefined, lastError: undefined, sifirlanma: undefined, endedAt: undefined });
     this.yedekOlaylariEkle(info, { tur: 'metin', metin: `${ad} ile çalışıyor (${dogrudan.model}).` });
-    const iptal = new AbortController();
-    const bitti = yedekCalistir(
-      this.dataDir, { id: info.id, cwd: info.cwd, mesaj, dogrudan, oncekiRapor, gorseller },
-      () => {}, this.yedekSecenek, iptal.signal,
+    const iptal = new YedekIptal();
+    const bitti = this.seritCalistir(
+      info, { id: info.id, cwd: info.cwd, mesaj, dogrudan, oncekiRapor, gorseller },
+      iptal, () => {},
     ).then(
       (sonuc) => { if (!iptal.signal.aborted) this.dogrudanBitti(info, sonuc, ad, baslangic, dogrudan.model); },
       (hata) => {
@@ -1079,12 +1165,7 @@ export class JobManager {
         else if (hata !== iptal.signal.reason) throw hata;
       },
     ).finally(() => {
-      this.yedekCalisanlar.delete(info.id);
-      if (info.state === 'closed') return;
-      this.bekleyenModelAyariniUygula(info);
-      if (iptal.signal.aborted) return;
-      const siradaki = this.kuyruklar.get(info.id)?.shift();
-      if (siradaki) this.secimliTuruAc(info, siradaki, new Date().toISOString());
+      this.seritKapandi(info, iptal);
     });
     this.yedekCalisanlar.set(info.id, { iptal, bitti });
     void bitti.catch((hata) => console.error('Doğrudan şerit hatası:', hata));
@@ -1251,7 +1332,17 @@ export class JobManager {
    * `dene` yalnız neyin değişeceğini söyler. Tur sürerken, süreç kapalıyken ya da GPT/Gemini işinde çalışmaz;
    * Bash komutlarının ve şeritlerin yaptığı değişiklikler bu yedekte yoktur.
    */
-  async geriAl(jobId: string, dene: boolean): Promise<{ dosyalar: string[]; ekleme: number; silme: number }> {
+  async geriAl(jobId: string, dene: boolean, beklenen?: string) {
+    if (this.geriAliniyor.has(jobId)) throw new GeriAlmaHatasi('Geri alma sürüyor.');
+    this.geriAliniyor.add(jobId);
+    try {
+      return await this.noktayaDon(jobId, dene, beklenen);
+    } finally {
+      this.geriAliniyor.delete(jobId);
+    }
+  }
+
+  private async noktayaDon(jobId: string, dene: boolean, beklenen?: string) {
     const info = this.mustGet(jobId);
     const live = this.live.get(jobId);
     if (info.dogrudan || info.yedek) throw new GeriAlmaHatasi('Geri alma yalnız Claude işlerinde var.');
@@ -1260,7 +1351,9 @@ export class JobManager {
     const liste = this.kontrolNoktalari.get(jobId);
     const nokta = liste?.at(-1);
     if (!nokta) throw new GeriAlmaHatasi('Geri alınacak tur yok.');
+    if (beklenen !== undefined && beklenen !== nokta) throw new GeriAlmaHatasi('Tur değişti. Yeniden önizle.');
     const sonuc = await live.query.rewindFiles(nokta, { dryRun: dene });
+    if (this.live.get(jobId) !== live || liste?.at(-1) !== nokta) throw new GeriAlmaHatasi('Tur değişti. Yeniden önizle.');
     if (!sonuc.canRewind) throw new GeriAlmaHatasi(sonuc.error || 'Bu tur geri alınamıyor.');
     const ozet = { dosyalar: (sonuc.filesChanged ?? []).map((d) => path.relative(info.cwd, d) || d), ekleme: sonuc.insertions ?? 0, silme: sonuc.deletions ?? 0 };
     if (!dene) {
@@ -1275,7 +1368,7 @@ export class JobManager {
         metin: adet ? `Son turun dosya değişiklikleri geri alındı: ${ozet.dosyalar.slice(0, 8).join(', ')}${adet > 8 ? ` ve ${adet - 8} dosya daha` : ''}.` : 'Son turda Claude dosya değiştirmemişti; geri alınacak bir şey yoktu.',
       });
     }
-    return ozet;
+    return { ...ozet, nokta };
   }
 
   private denetimliGirdi(info: JobRecord, metin: string, gorseller?: GorselEk[]) {
@@ -1292,14 +1385,27 @@ export class JobManager {
   }
 
   async shutdown(): Promise<void> {
+    this.kapaniyor = true;
     for (const id of this.kuyrukZamanlayicilari.keys()) this.kuyrukZamanlayicisiniSil(id);
-    for (const live of this.live.values()) live.input.close();
-    const sonuclar = await Promise.allSettled([...this.yedekCalisanlar.keys()].map((id) => this.close(id)));
+    const sorgular = [...this.live.values()].map(async (live) => {
+      this.closing.add(live.info.id);
+      live.input.close();
+      live.query.close();
+      await live.bitti;
+    });
+    const seritler = [...this.yedekCalisanlar].map(async ([id, yedek]) => {
+      await yedek.iptal.durdur();
+      await yedek.bitti;
+      const info = this.mustGet(id);
+      if (!info.sira) this.patch(info, { state: 'closed', endedAt: new Date().toISOString() });
+    });
+    const sonuclar = await Promise.allSettled([...sorgular, ...seritler]);
     const hata = sonuclar.find((sonuc) => sonuc.status === 'rejected');
     if (hata) throw hata.reason;
   }
 
   private launch(info: JobRecord, first: SDKUserMessage, resume?: string, denetimRaporu?: string): void {
+    this.yazarUyarisi(info);
     const input = new AsyncQueue<SDKUserMessage>();
     // Kontrol noktaları sürece bağlıdır: yeni süreçte eski noktalar geri alınamaz.
     this.kontrolNoktalari.delete(info.id);
@@ -1331,7 +1437,8 @@ export class JobManager {
         stderr: (data) => appendFileSync(log, data),
       },
     });
-    this.live.set(info.id, { info, input, query: q, denetimRaporu });
+    const live: LiveJob = { info, input, query: q, denetimRaporu };
+    this.live.set(info.id, live);
     this.patch(info, {
       state: 'running',
       limitte: undefined,
@@ -1340,7 +1447,7 @@ export class JobManager {
       updatedAt: new Date().toISOString(),
       endedAt: undefined,
     });
-    void this.consume(info, q);
+    live.bitti = this.consume(info, q);
   }
 
   private async consume(info: JobRecord, q: Query): Promise<void> {
@@ -1396,6 +1503,7 @@ export class JobManager {
       if (info.soru) this.answers.delete(info.soru.id);
       this.patch(info, { soru: undefined, bekleyenPlan: undefined, bekleyenIzinSayisi: undefined });
     }
+    if (this.kapaniyor) return;
     if (info.state !== 'closed' && this.bekleyenModelAyarlari.has(info.id)) {
       this.bekleyenModelAyariniUygula(info);
       const siradaki = !info.limitte && this.kuyruklar.get(info.id)?.shift();
@@ -1405,11 +1513,11 @@ export class JobManager {
       }
     }
     if (info.limitte) this.limitKuyrugunuDegerlendir(info);
-    else this.kuyruklar.delete(info.id);
+    else if (!this.kuyruklar.get(info.id)?.length) this.kuyruklar.delete(info.id);
   }
 
   private onMessage(info: JobRecord, msg: SDKMessage): boolean | void {
-    if (this.closing.has(info.id)) return;
+    if (this.kapaniyor || this.closing.has(info.id)) return;
     const now = new Date().toISOString();
     const akis = this.akisGetir(info);
     const oncekiLimit = this.turLimitleri.get(info.id);
@@ -1445,6 +1553,7 @@ export class JobManager {
     }
     if (sonuc.mod && GECERLI_MODLAR.has(sonuc.mod) && sonuc.mod !== info.mod) {
       degisim.mod = sonuc.mod as PermissionMode;
+      if (info.mod === 'plan' && info.state === 'running') this.yazarUyarisi(info, degisim.mod);
       degisti = true;
     }
     if (sonuc.efor && GECERLI_EFORLAR.has(sonuc.efor) && sonuc.efor !== info.efor) {
@@ -1803,6 +1912,7 @@ export class JobManager {
     this.kuyrukZamanlayicisiniSil(info.id);
     if (this.kuyruklar.delete(info.id) && info.sira) {
       info.sira = undefined;
+      this.kaydet();
     }
   }
 
@@ -1847,15 +1957,46 @@ export class JobManager {
 
   private patch(info: JobRecord, change: Partial<JobRecord>): void {
     Object.assign(info, change);
+    info.sira = this.kuyruklar.get(info.id)?.length || undefined;
     this.jobs.set(info.id, info);
     this.kaydet();
-    this.onChange();
+    try { this.onChange(); } catch (hata) { console.warn('İş değişikliği bildirilemedi:', hata); }
+  }
+
+  private kuyruguYukle(id: string, kayitlar: KayitliOge[], akis: Etkinlik[]): number {
+    const kuyruk: KuyrukOgesi[] = [];
+    for (const oge of kayitlar) {
+      if (!oge || typeof oge.metin !== 'string') continue;
+      if (oge.secim && (!['claude', 'gpt', 'gemini'].includes(oge.secim.ajan) || typeof oge.secim.model !== 'string')) continue;
+      if (oge.gorselVardi) {
+        akis.push({ id: randomUUID(), t: new Date().toISOString(), tur: 'metin',
+          metin: 'Kuyruktaki görsel kaydedilmedi. Gerekirse yeniden ekle.' });
+      }
+      if (!oge.metin.trim()) continue;
+      kuyruk.push({
+        metin: oge.metin,
+        ...(typeof oge.onayId === 'string' ? { onayId: oge.onayId } : {}),
+        ...(oge.secim ? { secim: { ajan: oge.secim.ajan, model: oge.secim.model } } : {}),
+      });
+    }
+    if (kuyruk.length) this.kuyruklar.set(id, kuyruk);
+    return kuyruk.length;
+  }
+
+  private kuyruklariSurdur(): void {
+    if (this.kapaniyor) return;
+    for (const [id, kuyruk] of this.kuyruklar) {
+      const info = this.mustGet(id);
+      if (!kuyruk.length || this.live.has(id) || this.yedekCalisanlar.has(id)) continue;
+      if (info.limitte) this.limitKuyrugunuDegerlendir(info);
+      else this.secimliTuruAc(info, kuyruk.shift()!, new Date().toISOString());
+    }
   }
 
   private yukle(): void {
     if (!existsSync(this.file)) return;
     try {
-      const kayitlar = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<JobRecord>[];
+      const kayitlar = JSON.parse(readFileSync(this.file, 'utf8')) as (Partial<JobRecord> & { kuyruk?: KayitliOge[] })[];
       if (!Array.isArray(kayitlar)) return;
       let yaridaKaydedilecek = false;
       for (const j of kayitlar) {
@@ -1864,6 +2005,7 @@ export class JobManager {
         // Yalnız gerçek hatalar ekranda kalır; "Durdur"la kesilmiş eski tur hata değildir.
         const gercekHata = j.state === 'error' && !isInterruptedTurn(j.lastError ?? '');
         const tamEtkinlik = this.etkinlikOku(j.id, j.etkinlik);
+        const sira = Array.isArray(j.kuyruk) ? this.kuyruguYukle(j.id, j.kuyruk, tamEtkinlik) : 0;
         const model = typeof j.model === 'string' && j.model ? j.model : VARSAYILAN_MODEL;
         const ajan = j.ajan === 'gpt' || j.ajan === 'gemini' ? j.ajan : 'claude';
         const efor = typeof j.efor === 'string' && GECERLI_EFORLAR.has(j.efor)
@@ -1896,6 +2038,7 @@ export class JobManager {
 
         const kayit: JobRecord = {
           id: j.id,
+          ...(sira ? { sira } : {}),
           cwd: j.cwd,
           title: typeof j.title === 'string' ? j.title : j.id,
           kaynak: j.kaynak === 'alice' ? 'alice' : 'panel',
@@ -1903,7 +2046,7 @@ export class JobManager {
           updatedAt: guncelUpdatedAt,
           endedAt: typeof j.endedAt === 'string' ? j.endedAt : undefined,
           sessionId: typeof j.sessionId === 'string' ? j.sessionId : undefined,
-          state: j.state === 'closed' ? 'closed'
+          state: sira && j.limitte ? 'idle' : j.state === 'closed' ? 'closed'
             : j.state === 'yarida' || dogrudanYaridaKaldi ? 'yarida'
             : gercekHata ? 'error' : ajan !== 'claude' || j.limitte ? 'idle' : 'closed',
           ajan,
@@ -1930,12 +2073,13 @@ export class JobManager {
         };
         this.akislar.set(kayit.id, akisDurumuOlustur(tamEtkinlik, model, kayitliSonYanit));
         this.jobs.set(kayit.id, kayit);
-        if (dogrudanYaridaKaldi) {
+        if (dogrudanYaridaKaldi || (Array.isArray(j.kuyruk) && j.kuyruk.some((oge) => oge?.gorselVardi))) {
           this.etkinlikKaydet(kayit.id);
           yaridaKaydedilecek = true;
         }
       }
       if (yaridaKaydedilecek) this.kaydet();
+      if (this.kuyrukBekliyor()) queueMicrotask(() => this.kuyruklariSurdur());
     } catch {
       // Bozuk jobs.json başlangıcı düşürmez.
     }
@@ -2002,9 +2146,24 @@ export class JobManager {
       ...kalan
     }) => ({
       ...kalan,
+      kuyruk: _sira ? this.kuyruklar.get(kalan.id)?.map(({ metin, onayId, secim, gorseller }): KayitliOge => ({
+        metin: hassasVeriTemizle(metin), onayId, secim, ...(gorseller?.length ? { gorselVardi: true } : {}),
+      })) : undefined,
       etkinlik: this.durumEtkinlikDilimi(etkinlik),
     }));
-    writeFileSync(this.file, JSON.stringify(diske, null, 2));
+    const gecici = this.file + '.tmp';
+    writeFileSync(gecici, JSON.stringify(diske, null, 2));
+    // Windows dosyayı kısa süre kilitleyebilir. Kalıcı hatada eski kayıt korunur.
+    for (let deneme = 0; ; deneme++) {
+      try {
+        renameSync(gecici, this.file);
+        return;
+      } catch (hata) {
+        const kod = (hata as NodeJS.ErrnoException).code;
+        if (process.platform !== 'win32' || deneme >= 3 || (kod !== 'EPERM' && kod !== 'EBUSY')) throw hata;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * (deneme + 1));
+      }
+    }
   }
 
   private mustGet(jobId: string): JobRecord {
@@ -2025,15 +2184,15 @@ function sdkLimitSinyali(msg: SDKMessage): ClaudeLimiti | undefined {
     const sifir = new Date((limit.resetsAt ?? 0) * 1000);
     return limit.resetsAt && Number.isFinite(sifir.getTime()) ? { sifirlanma: sifir.toISOString() } : {};
   }
-  if (msg.type === 'assistant' && !msg.parent_tool_use_id) {
+  if (msg.type === 'assistant' && !msg.parent_tool_use_id && msg.error === 'rate_limit') {
     const metin = msg.message.content
       .map((blok) => blok.type === 'text' ? blok.text : '')
       .join('\n');
-    return limitMetniniCoz(metin) ?? (msg.error === 'rate_limit' ? {} : undefined);
+    return limitMetniniCoz(metin) ?? {};
   }
   if (msg.type === 'result') {
     if (msg.subtype === 'success') {
-      return msg.is_error ? limitHataMetniniCoz(msg.result ?? '') : limitMetniniCoz(msg.result ?? '');
+      return msg.is_error ? limitHataMetniniCoz(msg.result ?? '') : undefined;
     }
     return limitHataMetniniCoz([msg.stop_reason, ...(msg.errors ?? [])].join('\n'));
   }

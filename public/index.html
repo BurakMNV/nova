@@ -385,17 +385,35 @@
     <p id="merkez-mod"></p>
     <div class="merkez-ic">
       <section>
-        <h3>Günlük özet</h3>
-        <p>Aktif işler, kararlar ve son 24 saatteki teslimler.</p>
+        <h3>Sabah brifingi</h3>
+        <p>Bekleyen kararlar, son 24 saatteki işler ve bugünün görevleri.</p>
         <form id="gunluk-form">
-          <label>Her gün · İstanbul<input type="time" name="saat" required value="09:00"></label>
+          <label>Her gün saat<input type="time" name="saat" required value="09:00"></label>
           <button>Saati kaydet</button><button type="button" id="simdi-ozet">Şimdi özetle</button>
         </form>
-        <h3>Tek seferlik inceleme</h3>
+        <h3>Zamanlanmış inceleme</h3>
         <label>Proje<select id="merkez-proje"></select></label>
         <form id="plan-form">
           <textarea name="talimat" required minlength="3" maxlength="1200" aria-label="İnceleme isteği" placeholder="Örneğin, son değişiklikleri incele ve eksik testleri listele."></textarea>
-          <label>İstanbul saati<input type="datetime-local" name="tarih" required></label>
+          <label>Sıklık<select name="tekrar">
+            <option value="tek">Bir kez</option>
+            <option value="hergun">Her gün</option>
+            <option value="haftaici">Hafta içi</option>
+            <option value="gunler">Seçtiğim günler</option>
+          </select></label>
+          <div id="plan-tarih-alan"><label>Tarih ve saat<input type="datetime-local" name="tarih" required></label></div>
+          <div id="plan-saat-alan" hidden><label>Saat<input type="time" name="saat" value="09:00" disabled></label></div>
+          <div id="plan-gunler" hidden>
+            <div role="group" aria-label="Günler" style="display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px">
+              <label style="margin:0;gap:5px;align-items:center"><input type="checkbox" name="gun" value="1"> Pzt</label>
+              <label style="margin:0;gap:5px;align-items:center"><input type="checkbox" name="gun" value="2"> Sal</label>
+              <label style="margin:0;gap:5px;align-items:center"><input type="checkbox" name="gun" value="3"> Çar</label>
+              <label style="margin:0;gap:5px;align-items:center"><input type="checkbox" name="gun" value="4"> Per</label>
+              <label style="margin:0;gap:5px;align-items:center"><input type="checkbox" name="gun" value="5"> Cum</label>
+              <label style="margin:0;gap:5px;align-items:center"><input type="checkbox" name="gun" value="6"> Cmt</label>
+              <label style="margin:0;gap:5px;align-items:center"><input type="checkbox" name="gun" value="0"> Paz</label>
+            </div>
+          </div>
           <label><input name="onay" type="checkbox" required> Claude Plan oturumunu ve kota kullanımını onaylıyorum.</label>
           <button>İncelemeyi planla</button>
         </form>

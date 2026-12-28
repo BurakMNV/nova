@@ -25,6 +25,12 @@ export function anaAkisSec(isler: JobRecord[], cwd: string): JobRecord | undefin
   return enYeni;
 }
 
+export class TamYetkiOnayi extends Error {
+  constructor(readonly isId: string) {
+    super('Tam yetkili işe mesaj için karttan onay gerekiyor.');
+  }
+}
+
 export function komutYonlendir(
   jobs: Pick<JobManager, 'list' | 'send' | 'start'>,
   proje: string,
@@ -43,6 +49,10 @@ export function komutYonlendir(
   }
 
   if (hedef) {
+    // Yeni işin istenen modu, süren işin gerçek yetkisini değiştirmez.
+    if (secenek.kaynak === 'alice' && hedef.mod === 'bypassPermissions') {
+      throw new TamYetkiOnayi(hedef.id);
+    }
     if (secenek.ajan && secenek.model) {
       jobs.send(hedef.id, metin, secenek.gorseller, secenek.onayId, { ajan: secenek.ajan, model: secenek.model });
     } else {

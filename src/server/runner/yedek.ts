@@ -8,7 +8,7 @@ import type { GorselEk } from '../../shared/model.ts';
 import { beyinBriefEki, type BeyinSecenek } from '../beyin.ts';
 import { loadConfig } from '../config.ts';
 import { GPT_VARSAYILAN, yerelGruplar, type ModelSecimi } from '../modeller.ts';
-import { findTools } from './env.ts';
+import { findTools, seritOrtami } from './env.ts';
 import { ESKI_GEMINI_AJANI } from '../../shared/model.ts';
 
 export type YedekAjan = 'GPT' | 'Gemini';
@@ -78,6 +78,19 @@ interface YedekSurec {
   sonuc: Promise<number | null>;
   iptal: () => Promise<void>;
   hataOku?: () => string;
+}
+
+/** İptal isteği tek seferliktir, süreç kapanmazsa durdurma yeniden denenebilir. */
+export class YedekIptal extends AbortController {
+  surec?: YedekSurec;
+  private deneme?: Promise<void>;
+
+  durdur(): Promise<void> {
+    this.abort();
+    if (!this.surec) return Promise.resolve();
+    const surec = this.surec;
+    return this.deneme ??= Promise.resolve().then(() => surec.iptal()).finally(() => { this.deneme = undefined; });
+  }
 }
 
 export type YedekSurecBaslat = (
@@ -169,12 +182,15 @@ const surecBaslat: YedekSurecBaslat = (komut, argumanlar, { girdi, ciktiDosyasi,
     // Brief yankısı uzun olabilir; sadeleştirme başlığı ve yankıyı görebilsin diye geniş tutulur.
     stderr = (stderr + parca).slice(-64_000);
   });
-  const cikis = new Promise<number | null>((resolve) => {
-    cocuk.once('close', resolve);
-  });
-  const hata = new Promise<never>((_resolve, reject) => cocuk.once('error', reject));
-  const sonuc = Promise.race([cikis, hata]);
   const pid = cocuk.pid;
+  // Çalışan süreçte 'error' öldürme girişiminin hatası da olabilir. Çıkışı yalnız 'close' doğrular.
+  const cikis = new Promise<number | null>((resolve, reject) => {
+    cocuk.once('close', resolve);
+    cocuk.on('error', (hata) => {
+      if (pid === undefined) reject(hata);
+      else stderr = hata.message;
+    });
+  });
   if (dogrudan) {
     if (pid !== undefined) {
       try { setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Süreç çoktan çıkmış olabilir. */ }
@@ -183,7 +199,7 @@ const surecBaslat: YedekSurecBaslat = (komut, argumanlar, { girdi, ciktiDosyasi,
     cocuk.stdin?.on('error', () => {}).end(girdi, 'utf8');
   }
   return {
-    pid, sonuc, hataOku: () => {
+    pid, sonuc: cikis, hataOku: () => {
       if (dogrudan && /^\s*ERROR\b/i.test(yarimSatir)) kotaMetni ??= GPT_KOTA_METNI.exec(yarimSatir)?.[0];
       const sade = cliGunlugunuSadele(stderr).slice(-2000);
       return kotaMetni && !GPT_KOTA_METNI.test(sade) ? `${kotaMetni}\n${sade}` : sade;
@@ -228,10 +244,11 @@ export interface YedekSecenek {
   beyin?: BeyinSecenek | false;
 }
 
-interface YedekIs {
+export interface YedekIs {
   id: string;
   cwd: string;
   mesaj: string;
+  mod?: string;
   dogrudan?: ModelSecimi & { ajan: 'gpt' | 'gemini' };
   oncekiRapor?: string;
   gorseller?: GorselEk[];
@@ -365,8 +382,10 @@ export async function yedekCalistir(
   is: YedekIs,
   devredildi: (ajan: YedekAjan) => void,
   secenek: YedekSecenek = {},
-  signal?: AbortSignal,
+  iptalIstegi?: AbortSignal | YedekIptal,
 ): Promise<YedekSonuc> {
+  const denetim = iptalIstegi instanceof YedekIptal ? iptalIstegi : undefined;
+  const signal = iptalIstegi instanceof YedekIptal ? iptalIstegi.signal : iptalIstegi;
   signal?.throwIfAborted();
   if (!/^[a-zA-Z0-9-]+$/.test(is.id)) throw new Error('Geçersiz şerit iş kimliği.');
   const baslat = secenek.baslat ?? surecBaslat;
@@ -381,12 +400,20 @@ export async function yedekCalistir(
   const repo = gitKoku(orijinalKlasor);
   const codexBetigi = secenek.codexWrapperScript?.trim() || '';
   const geminiBetigi = secenek.geminiWrapperScript?.trim() || '';
-  const codexSarici = Boolean(repo && codexBetigi && existsSync(codexBetigi));
-  const geminiSarici = Boolean(geminiBetigi && existsSync(geminiBetigi));
+  // Özel betiklerin salt okuma güvencesi yok. Planı doğrudan kısıtlı CLI ile çalıştır.
+  const plan = is.mod === 'plan';
+  const codexSarici = !plan && Boolean(repo && codexBetigi && existsSync(codexBetigi));
+  const geminiSarici = !plan && Boolean(geminiBetigi && existsSync(geminiBetigi));
   const araclar = secenek.araclar
     ?? (secenek.baslat ? { codex: 'codex', gemini: null, agy: null } : findTools(undefined, ['codex', 'gemini', 'agy']));
   const agy = secenek.agyYolu || araclar.agy;
   const geminiAraci = agy && !/\.(?:bat|cmd)$/i.test(agy) ? 'agy' : araclar.gemini ? 'gemini' : undefined;
+  const planHatasi = 'Salt okuma sağlanamadı. Plan için güncel bir GPT veya Gemini komut satırı aracı gerekli.';
+  const surecHatasi = (hata?: string) => plan && /unknown (?:option|argument|flag)|invalid (?:value|choice)|unsupported|not recognized|flag provided but not defined/i.test(hata ?? '')
+    ? planHatasi : hata;
+  if (plan && (dogrudanAjan === 'GPT' ? !araclar.codex : dogrudanAjan === 'Gemini' ? !geminiAraci : !araclar.codex && !geminiAraci)) {
+    return { ajan: dogrudanAjan ?? 'GPT', cikis: 1, hata: planHatasi };
+  }
   const bag = /[^\x00-\x7F]/.test(orijinalKlasor)
     ? path.resolve(secenek.bagKoku ?? VARSAYILAN_BAG_KOKU, is.id)
     : undefined;
@@ -394,23 +421,28 @@ export async function yedekCalistir(
   const brief = path.resolve(dataDir, 'yedek', `${is.id}.brief.md`);
   const apiAnahtari = process.env.OPENAI_API_KEY && !process.env.CODEX_API_KEY
     && !existsSync(path.join(homedir(), '.codex', 'auth.json')) ? process.env.OPENAI_API_KEY : undefined;
-  const baslatSecenek = {
-    windowsHide: true,
-    ...(is.dogrudan || apiAnahtari ? { env: {
-      ...process.env,
-      ...(apiAnahtari ? { CODEX_API_KEY: apiAnahtari } : {}),
-      ...(is.dogrudan ? { ORKESTRA_OPERATOR_MODEL: is.dogrudan.model } : {}),
-    } } : {}),
-  } as const;
-  const sureciBekle = async (komut: string, args: string[], girdi?: string, ciktiDosyasi?: string): Promise<{ cikis: number | null; hata?: string }> => {
+  const sureciBekle = async (ajan: YedekAjan, komut: string, args: string[], girdi?: string, ciktiDosyasi?: string): Promise<{ cikis: number | null; hata?: string }> => {
     signal?.throwIfAborted();
+    const env = seritOrtami(ajan);
+    if (ajan === 'GPT' && apiAnahtari) env.CODEX_API_KEY = apiAnahtari;
+    if (is.dogrudan) env.ORKESTRA_OPERATOR_MODEL = is.dogrudan.model;
     const surec = baslat(komut, args, {
-      ...baslatSecenek, cwd, ...(girdi === undefined ? {} : { girdi }), ...(ciktiDosyasi ? { ciktiDosyasi } : {}),
+      windowsHide: true, env, cwd, ...(girdi === undefined ? {} : { girdi }), ...(ciktiDosyasi ? { ciktiDosyasi } : {}),
     });
     if (surec instanceof Promise || !signal) {
       const cikis = await (surec instanceof Promise ? surec : surec.sonuc);
       signal?.throwIfAborted();
       return { cikis, hata: surec instanceof Promise ? undefined : surec.hataOku?.() };
+    }
+    if (denetim) {
+      denetim.surec = surec;
+      try {
+        const cikis = await surec.sonuc;
+        signal.throwIfAborted();
+        return { cikis, hata: surec.hataOku?.() };
+      } finally {
+        denetim.surec = undefined;
+      }
     }
     let iptal!: () => void;
     let iptalSozu: Promise<void> | undefined;
@@ -443,14 +475,14 @@ export async function yedekCalistir(
     let rapor = '';
     let kota = false;
     try {
-      const sonuc = await sureciBekle('codex', [
+      const sonuc = await sureciBekle('GPT', 'codex', [
         'exec', '--skip-git-repo-check', '-m', model, '-c', 'model_reasoning_effort="high"',
         // Onay soran bir adım komut satırında sessizce reddedilir; ajan onu denemez, raporda
-        // ONAY GEREKİYOR satırıyla yazar. Kum havuzu yine workspace-write, yetki genişlemez.
+        // ONAY GEREKİYOR satırıyla yazar.
         '-c', 'approval_policy="never"',
-        '--sandbox', 'workspace-write', '--cd', cwd,
+        '--sandbox', plan ? 'read-only' : 'workspace-write', '--cd', cwd,
         // Junction'da dosya yazımı gerçek (Türkçe) yola çözülür; o yol da yazılabilir olmalı.
-        ...(cwd !== orijinalKlasor ? ['--add-dir', orijinalKlasor] : []),
+        ...(!plan && cwd !== orijinalKlasor ? ['--add-dir', orijinalKlasor] : []),
         '-o', raporYolu, '-',
       ], girdi);
       hamCikis = sonuc.cikis;
@@ -462,7 +494,7 @@ export async function yedekCalistir(
         ajan: 'GPT', cikis: kota ? 9 : hamCikis, model, efor: 'high',
         ...(rapor.trim() ? { raporYolu, rapor } : {}),
         ...(kota ? { sifirlanma: kotaSifirlanmasi('GPT', claudeHome) } : {}),
-        ...(!kota && hamCikis !== 0 && sonuc.hata ? { hata: sonuc.hata } : {}),
+        ...(!kota && hamCikis !== 0 ? { hata: surecHatasi(sonuc.hata) } : {}),
       };
     } finally {
       const durduruldu = Boolean(signal?.aborted);
@@ -485,16 +517,16 @@ export async function yedekCalistir(
     const komut = (geminiAraci === 'gemini' ? araclar.gemini : agy)!;
     // Gemini CLI brief'i stdin'den, Antigravity doğrudan argüman olarak alır.
     const args = geminiAraci === 'gemini'
-      ? ['--approval-mode', 'auto_edit', ...(model ? ['-m', model] : [])]
-      : ['-p', girdi.slice(0, 30_000), ...(model ? ['--model', model] : []), '--sandbox'];
-    const sonuc = await sureciBekle(komut, args, geminiAraci === 'gemini' ? girdi : undefined, raporYolu);
+      ? ['--approval-mode', plan ? 'plan' : 'auto_edit', ...(model ? ['-m', model] : [])]
+      : ['-p', girdi.slice(0, 30_000), ...(model ? ['--model', model] : []), '--sandbox', '--mode', plan ? 'plan' : 'accept-edits'];
+    const sonuc = await sureciBekle('Gemini', komut, args, geminiAraci === 'gemini' ? girdi : undefined, raporYolu);
     const rapor = await readFile(raporYolu, 'utf8').catch(() => '');
     signal?.throwIfAborted();
     const kota = sonuc.cikis === 9 || (sonuc.cikis !== 0 && GEMINI_KOTA_METNI.test(sonuc.hata ?? ''));
     return {
       ajan: 'Gemini', cikis: kota ? 9 : sonuc.cikis,
       ...(rapor.trim() ? { raporYolu, rapor } : {}),
-      ...(!kota && sonuc.cikis !== 0 && sonuc.hata ? { hata: sonuc.hata } : {}),
+      ...(!kota && sonuc.cikis !== 0 ? { hata: surecHatasi(sonuc.hata) } : {}),
     };
   };
 
@@ -521,7 +553,7 @@ export async function yedekCalistir(
       '--lane', lane, '--dir', dir, '--rol', 'kod', '--effort', 'high',
       '--owns', `${dir},*`, '--brief-file', briefArg,
     ];
-    const { cikis, hata: stderr } = await sureciBekle(secenek.bashYolu ?? bashYolu(), args);
+    const { cikis, hata: stderr } = await sureciBekle(ajan, secenek.bashYolu ?? bashYolu(), args);
     const seritDizini = '-lane' + 's';
     const geminiRapor = path.join(orijinalKlasor, '.gemini' + seritDizini, `${lane}.report.md`);
     const raporYolu = ajan === 'GPT'
@@ -577,7 +609,8 @@ export async function yedekCalistir(
     const briefMetni = [
       `İş: ${isAdi}`,
       is.dogrudan ? 'Operatör bu işi doğrudan sana verdi.' : 'Claude başkan limitte; başkanın yerine bu işi sen yapıyorsun.',
-      ...(!codexSarici ? [`Çalışma klasörü: ${orijinalKlasor}. Operatörün andığı dosyalar bu klasörde; adlarını ls ile doğrula. Yalnız bu klasörün içinde yaz.`] : []),
+      ...(plan ? ['Yalnız incele ve uygulanacak planı yaz. Dosyaları değiştirme.'] :
+        !codexSarici ? [`Çalışma klasörü: ${orijinalKlasor}. Operatörün andığı dosyalar bu klasörde; adlarını ls ile doğrula. Yalnız bu klasörün içinde yaz.`] : []),
       `İşin klasörü: ${cwd}`,
       'Commit, deploy, para harcama, silme ve yayın yapma. Bunlardan biri istenirse uygulamadan açık soru olarak raporla.',
       'Onay isteyen bir adım (ağ, klasör dışına yazma, kurulum gibi) gerekirse deneme; raporda "ONAY GEREKİYOR: <adım ve neden>" satırıyla yaz.',

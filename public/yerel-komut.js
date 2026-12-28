@@ -60,10 +60,14 @@ function adimOku(soz, varsayilan) {
 function uygulamaBul(soz, uygulamalar) {
   const m = soz.match(/^(.+?)(?: i| u| yi| yu| ni| nu| programini| uygulamasini)? (?:ac|baslat|calistir)$/u);
   if (!m) return undefined;
-  const ad = m[1].replace(/(?:yi|yu|ni|nu|i|u|ini|unu|sini|sunu)$/u, '').trim();
+  const ham = m[1].trim();
+  const ad = ham.replace(/(?:yi|yu|ni|nu|i|u|ini|unu|sini|sunu)$/u, '').trim();
   const adaylar = Object.keys(uygulamalar).map((a) => [a, yerelSozNormal(a)]);
   for (const [anahtar, normal] of adaylar) {
-    if (m[1] === normal || ad === normal || m[1].startsWith(normal + ' ') || m[1].replace(/ /g, '') .startsWith(normal.replace(/ /g, ''))) {
+    const bitisikHam = ham.replace(/ /g, '');
+    const bitisikNorm = normal.replace(/ /g, '');
+    const ek = bitisikHam.startsWith(bitisikNorm) ? bitisikHam.slice(bitisikNorm.length) : null;
+    if (ham === normal || ad === normal || (ek !== null && /^(?:|i|u|yi|yu|ni|nu|si|su|ini|unu|sini|sunu)$/u.test(ek))) {
       return anahtar;
     }
   }
@@ -178,7 +182,7 @@ function ingilizceKomutCoz(sozHam, uygulamalar) {
     return duzey[1] === 'volume' ? { tur: 'ses', seviye: Number(duzey[2]) } : { tur: 'parlaklik', deger: Number(duzey[2]) };
   }
   if (/^(?:un)?mute(?: (?:sound|volume))?$/u.test(soz)) return { tur: 'sessiz' };
-  if (/^(?:play|pause|resume)(?: (?:music|song|video|movie))?$/u.test(soz)) return { tur: 'medya', eylem: 'oynat' };
+  if (/^(?:play|pause|resume) (?:music|song|video|movie|media)$/u.test(soz)) return { tur: 'medya', eylem: 'oynat' };
   if (/^(?:next|skip)(?: this)? (?:song|track|video)$/u.test(soz)) return { tur: 'medya', eylem: 'sonraki' };
   if (/^previous (?:song|track|video)$/u.test(soz)) return { tur: 'medya', eylem: 'onceki' };
   if (/^lock(?: (?:computer|pc|screen))?$/u.test(soz)) return { tur: 'kilit' };
@@ -236,11 +240,14 @@ export function yerelKomutCoz(sozHam, uygulamalar = VARSAYILAN_UYGULAMALAR) {
     if (seviye !== undefined) return { tur: 'ses', seviye };
   }
 
-  // Medya oynat/duraklat: Chrome/YouTube/Netflix/Spotify'daki dizi, film, video, müzik dahil.
-  const medyaKonusu = /\b(?:muzik|muzigi|sarki|sarkiyi|video|videoyu|dizi|diziyi|film|filmi|bolum|bolumu|medya|medyayi|oynatma|oynatmayi|yayin|yayini|podcast|podcasti|youtube|netflix|spotify|acik dili)\b/u.test(soz);
+  // Medya oynat/duraklat: yalnız açık medya nesnesi + durdur/oynat eylemi; şarkı/sanatçı/proje cümleleri Nova'ya gider.
+  const medyaNesnesi = /\b(?:muzik|muzigi|sarki|sarkiyi|parca|parcayi|video|videoyu|dizi|diziyi|film|filmi|bolum|bolumu|medya|medyayi|oynatma|oynatmayi|yayin|yayini|podcast|podcasti|acik dili)\b/u.test(soz);
+  const medyaPlatformu = /\b(?:youtube|netflix|spotify)\b/u.test(soz);
   const medyaEylemi = /\b(?:durdur|durdursana|durdursam|duraklat|devam ettir|devam et|oynat|oynatsana|baslat|baslatsana|cal|calsana)\b/u.test(soz);
-  if ((/^(?:muzigi |sarkiyi |videoyu |diziyi |filmi |medyayi |oynatmayi )?(?:durdur|durdursana|duraklat|devam ettir|devam et|oynat|oynatsana|cal|baslat|baslatsana)$/u.test(soz) &&
-      !/^(?:baslat|cal)$/u.test(soz)) || (medyaKonusu && medyaEylemi)) {
+  const medyaDurdurDevam = /\b(?:durdur|durdursana|durdursam|duraklat|devam ettir|devam et)\b/u.test(soz);
+  const MEDYA_KELIMESI = /^(?:muzik|muzigi|sarki|sarkiyi|parca|parcayi|video|videoyu|dizi|diziyi|film|filmi|bolum|bolumu|medya|medyayi|oynatma|oynatmayi|yayin|yayini|podcast|podcasti|chrome|chromeda|tarayici|tarayicida|youtube|youtubeda|youtubeta|netflix|netflixte|spotify|spotifyda|da|de|ta|te|daki|deki|taki|teki|i|u|yi|yu|arkada|arka|planda|bilgisayarda|sekmede|acik|olan|calan|oynayan|durdurmustum|duraklatmistim|durmus|kalan|bu|o|bunu|dili|tekrar|yeniden|geri|durdur|durdursana|durdursam|duraklat|devam|ettir|et|oynat|oynatsana|baslat|baslatsana|cal|calsana)$/u;
+  if (((medyaNesnesi && medyaEylemi) || (medyaPlatformu && medyaDurdurDevam)) &&
+      soz.split(' ').every((k) => MEDYA_KELIMESI.test(k))) {
     return { tur: 'medya', eylem: 'oynat' };
   }
   if (/^(?:sonraki (?:sarki|parca|video|bolum)(?:ya|e|a)?(?: gec)?|sarkiyi gec|parcayi gec|videoyu gec|siradaki (?:sarki|parca|video|bolum))$/u.test(soz)) return { tur: 'medya', eylem: 'sonraki' };
@@ -284,7 +291,7 @@ export function oyunModuKomutu(sozHam) {
 /** Uyandırma sözünün arkasındaki kısmı döndürür ("hey nova sesi kıs" → "sesi kıs"). */
 export function uyandirmaSonrasi(sozHam) {
   const soz = yerelSozNormal(sozHam);
-  const m = soz.match(/^(?:hey|hay|hei|ey|hi) ?(?:nova|nava|noha|novah|nowa)\b ?(.*)$/u);
+  const m = soz.match(/^(?:hey|hay|hei|ey|hi|he|hen|hai|ai|ay|e) ?n{1,2}(?:ova|ava|oha|oah|ovah|owa|ove|uva|oa|uova|oba)(?:$|[^\p{L}\p{N}])(.*)$/u);
   return m ? m[1].trim() : undefined;
 }
 

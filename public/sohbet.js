@@ -263,6 +263,15 @@ function kararKarti(satir, olay, bicimle, { karar, bolumuAl, karariYenile, planU
   satir.replaceChildren(kart);
 }
 
+export const GORSEL_ONIZLEME_SINIRI = 30;
+export const YARDIMCI_HARITA_SINIRI = 100;
+
+export function haritayaSinirliEkle(harita, anahtar, deger, sinir) {
+  if (harita.has(anahtar)) harita.delete(anahtar);
+  harita.set(anahtar, deger);
+  while (harita.size > sinir) harita.delete(harita.keys().next().value);
+}
+
 export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, katalogAdi }) {
   const kaydir = $('sohbet-kaydir');
   const panel = $('sohbet');
@@ -541,7 +550,7 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, ka
     if (!(sira >= 0)) return [];
     const [{ onizlemeler }] = bekleyen.splice(sira, 1);
     if (!bekleyen.length) gorselBekleyen.delete(hedef.isId);
-    gorselOnizlemeleri.set(id, onizlemeler);
+    haritayaSinirliEkle(gorselOnizlemeleri, id, onizlemeler, GORSEL_ONIZLEME_SINIRI);
     return onizlemeler;
   }
 
@@ -580,7 +589,7 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, ka
     if (!(sira >= 0)) return;
     const [{ ham }] = bekleyen.splice(sira, 1);
     if (!bekleyen.length) sesliBekleyen.delete(hedef.isId);
-    hamMetinler.set(id, ham);
+    haritayaSinirliEkle(hamMetinler, id, ham, YARDIMCI_HARITA_SINIRI);
     return ham;
   }
 
@@ -878,7 +887,8 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, ka
       if (!isId || !onizlemeler?.length) return;
       const bekleyen = gorselBekleyen.get(isId) || [];
       bekleyen.push({ metin: metin || '', adet: onizlemeler.length, onizlemeler });
-      gorselBekleyen.set(isId, bekleyen);
+      while (bekleyen.length > GORSEL_ONIZLEME_SINIRI) bekleyen.shift();
+      haritayaSinirliEkle(gorselBekleyen, isId, bekleyen, GORSEL_ONIZLEME_SINIRI);
       if (hedef?.isId !== isId) return;
       const kayit = dizilecek.find(({ olay }) => olay.tur === 'operator' && (olay.metin || '') === (metin || '')
         && olay.gorsel === onizlemeler.length && !gorselOnizlemeleri.has(kimlik(olay)));
@@ -894,7 +904,8 @@ export function sohbetKur({ $, istek, bicimle, soruYaz, hataMesaji, sesliOku, ka
     sesliMesaj(isId, metin, ham, zaman) {
       const bekleyen = sesliBekleyen.get(isId) || [];
       bekleyen.push({ metin, ham, zaman });
-      sesliBekleyen.set(isId, bekleyen);
+      while (bekleyen.length > YARDIMCI_HARITA_SINIRI) bekleyen.shift();
+      haritayaSinirliEkle(sesliBekleyen, isId, bekleyen, YARDIMCI_HARITA_SINIRI);
       if (hedef?.isId !== isId) return;
       const kayit = dizilecek.find(({ olay }) => olay.tur === 'operator' && olay.metin === metin
         && zaman <= olay.t && !hamMetinler.has(kimlik(olay)));

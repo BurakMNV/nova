@@ -30,6 +30,8 @@ const UYANDIRMA_HATA_TABAN = 1000;
 const UYANDIRMA_HATA_TAVAN = 30_000;
 const UYANDIRMA_SAGLIK_SURESI = 60_000;
 const UYANDIRMA_CIFT_TETIK = 2000;
+const UYANDIRMA_GECICI_BEKLEME = 550;
+const UYANDIRMA_GECICI_TAVAN = 700;
 
 export const LIVE_VAD_AYARI = Object.freeze({
   automaticActivityDetection: Object.freeze({
@@ -850,7 +852,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   async function yereleGecmeyiDene() {
     try {
       const durum = await istek('/api/alice/yerel-durum', {});
-      if (!durum?.hazir) return;
+      if (!durum?.hazir || oturum) return;
       yerelMod = true;
       durumuYaz('İnternet yok, yerel moddayım. "Hey Nova" deyip sor.');
       clearTimeout(yerelModZamani);
@@ -932,6 +934,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   let sayfaEtkin = true;
   let uyandirmaAcik = true;
   let tanima, tanimaCalisiyor, tanimaZamani, tanimaEngelli;
+  let uyandirmaKararZamani, geciciUyandirmaSoz = '', geciciUyandirmaIlkAn = -Infinity;
   let ortakSes, workletYuklendi;
   let tanimaHataSayisi = 0;
   let sonTanimaHatasi, tanimaSaglikZamani;
@@ -1597,11 +1600,19 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     }
   }
 
+  function geciciUyandirmaTemizle() {
+    clearTimeout(uyandirmaKararZamani);
+    uyandirmaKararZamani = undefined;
+    geciciUyandirmaSoz = '';
+    geciciUyandirmaIlkAn = -Infinity;
+  }
+
   function uyandirmayiDurdur() {
     clearTimeout(tanimaZamani);
     tanimaZamani = undefined;
     clearTimeout(tanimaSaglikZamani);
     tanimaSaglikZamani = undefined;
+    geciciUyandirmaTemizle();
     heyZamani = -Infinity;
     if (yerel) {
       yerel.iptal.abort();
@@ -1632,10 +1643,15 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
   }
 
   function oynatmayiKes(kayit) {
-    const sesVardi = Boolean(kayit.kaynaklar.size || kayit.oynayanTur || kayit.tur?.sesBasladi);
+    const eskiTur = kayit.oynayanTur;
+    const aktifKesilecek = Boolean(kayit.tur && (kayit.tur === eskiTur || kayit.tur.sesBasladi));
+    if (eskiTur) {
+      eskiTur.kesildi = true;
+      eskiTur.sesBasladi = false;
+    }
     kayit.oynayanTur = undefined;
     kayit.yankiBitis = 0;
-    if (kayit.tur && sesVardi) {
+    if (aktifKesilecek) {
       kayit.tur.kesildi = true;
       kayit.tur.sesBasladi = false;
     }
@@ -1649,6 +1665,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     kayit.sozKesme = sozKesmeBaslangic();
     oynatmaKazanciAyarla(kayit, 1, 0);
     genlikYayinla('alice', 0);
+    return aktifKesilecek;
   }
 
   function tekrariKaldir() {
@@ -1702,7 +1719,8 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     if (!kayit && !baglanmaZamani) return false;
     clearTimeout(baglanmaZamani);
     baglanmaZamani = undefined;
-    if (!yenidenBaglan) baglanmaDenemesi = 0;
+    const tekrarDene = yenidenBaglan && sayfaEtkin && baglanmaDenemesi < YENIDEN_BAGLANMA.length;
+    if (!tekrarDene) baglanmaDenemesi = 0;
     oturum = undefined;
     tekrariKaldir();
     if (kayit) {
@@ -1731,13 +1749,14 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     genlikYayinla('operator', 0);
     konus.setAttribute('aria-pressed', 'false');
     ustKonus?.setAttribute('aria-pressed', 'false');
-    durumuYaz(yazi);
+    const denemeBitti = yenidenBaglan && sayfaEtkin && !tekrarDene;
+    durumuYaz(denemeBitti ? BAGLANAMADI_METIN() : yazi);
     bildirimleriGoster();
-    if (yenidenBaglan && sayfaEtkin) {
-      const bekleme = YENIDEN_BAGLANMA[Math.min(baglanmaDenemesi++, YENIDEN_BAGLANMA.length - 1)];
+    if (tekrarDene) {
+      const bekleme = YENIDEN_BAGLANMA[baglanmaDenemesi++];
       baglanmaZamani = setTimeout(() => {
         baglanmaZamani = undefined;
-        void baslat(false, kayit.mikrofonAcik);
+        void baslat(false, kayit?.mikrofonAcik ?? true);
       }, bekleme);
     } else if (sayfaEtkin && uyandirmaAcik) {
       clearTimeout(tanimaZamani);
@@ -1746,6 +1765,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
         uyandirmayiBaslat();
       }, UYANDIRMA_KAPAT_BEKLEME);
     }
+    if (denemeBitti) void yereleGecmeyiDene();
     return true;
   }
 
@@ -1844,9 +1864,10 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       genlikYayinla('operator', rms);
       for (const parca of sonuc.gonderilecek) pcmKaresiGonder(kayit, parca);
       if (sonuc.eylem === 'kes') {
-        oynatmayiKes(kayit);
-        if (kayit.tur) kayit.tur.yanit = kayit.tur.yanitMetni = '';
-        kayit.siradakiTur ??= turBaslat();
+        if (oynatmayiKes(kayit)) {
+          kayit.tur.yanit = kayit.tur.yanitMetni = '';
+          kayit.siradakiTur ??= turBaslat();
+        }
         durumuYaz('dinliyor');
       }
       return;
@@ -2484,12 +2505,10 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       if (ekranGorevi.calisiyor() && sozKesmeSozuMu(duyulan)) void ekranGorevi.dur();
       if ((kayit.kaynaklar.size > 0 || kayit.oynayanTur || kayit.tur?.sesBasladi) &&
           (sozKesmeSozuMu(duyulan) || sozKesmeSozuMu(kayit.duyulan))) {
-        oynatmayiKes(kayit);
-        if (kayit.tur) {
-          kayit.tur.kesildi = true;
+        if (oynatmayiKes(kayit)) {
           kayit.tur.yanit = kayit.tur.yanitMetni = '';
+          kayit.siradakiTur ??= turBaslat();
         }
-        kayit.siradakiTur ??= turBaslat();
         kayit.duyulan = '';
         durumuYaz('dinliyor');
       }
@@ -2515,7 +2534,9 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     const gecerli = turGecerli(kayit, tur);
     if (gecerli && duyulan) {
       kayit.sonEtkinlik = performance.now();
-      tur.konusma = ((tur.konusma || '') + icerik.inputTranscription.text).slice(-600);
+      const konusmaTuru = tur.kesildi && kayit.siradakiTur && turGecerli(kayit, kayit.siradakiTur)
+        ? kayit.siradakiTur : tur;
+      konusmaTuru.konusma = ((konusmaTuru.konusma || '') + icerik.inputTranscription.text).slice(-600);
     }
     const parcalar = icerik?.modelTurn?.parts ?? [];
     if (parcalar.length || icerik?.outputTranscription?.text || mesaj.toolCall?.functionCalls?.length) {
@@ -2642,12 +2663,10 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       const kapatmaDinle = yerelKomutDinleyici(kayit.istekIptal.signal, false, () => {
         if (oturum !== kayit) return;
         if (kayit.kaynaklar.size > 0 || kayit.oynayanTur || kayit.tur?.sesBasladi) {
-          oynatmayiKes(kayit);
-          if (kayit.tur) {
-            kayit.tur.kesildi = true;
+          if (oynatmayiKes(kayit)) {
             kayit.tur.yanit = kayit.tur.yanitMetni = '';
+            kayit.siradakiTur ??= turBaslat();
           }
-          kayit.siradakiTur ??= turBaslat();
           durumuYaz('dinliyor');
         }
       });
@@ -2681,8 +2700,10 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     } catch (sorun) {
       if (oturum !== kayit) return;
       if (sorun.name === 'NotAllowedError' || sorun.name === 'PermissionDeniedError') kapat(MIKROFON_IZNI);
-      else if (anahtarKotaHatasi(sorun)) kapat(ANAHTAR_KOTA_METIN());
-      else if (baglanmaDenemesi) kapat(BAGLANTI_KOPTU, true);
+      else if (anahtarKotaHatasi(sorun)) {
+        kapat(ANAHTAR_KOTA_METIN());
+        if (sorun.status === 503 || sorun.code === 'anahtar_yok') void yereleGecmeyiDene();
+      } else if (baglanmaDenemesi && baglanmaDenemesi < YENIDEN_BAGLANMA.length) kapat(BAGLANTI_KOPTU, true);
       else {
         kapat(BAGLANAMADI_METIN());
         void yereleGecmeyiDene();
@@ -2779,21 +2800,67 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
       tanimaSaglikZamani = undefined;
       if (dikteEtkin || !sayfaEtkin || !uyandirmaAcik || oturum || yerelKullan || tanimaEngelli) return;
       const an = performance.now();
-      let uyandi = false;
+      let kesinUyandi = false;
+      let geciciEslesme = '';
+      let finalVardi = false;
       for (let i = olay.resultIndex; i < olay.results.length; i++) {
-        const soz = olay.results[i]?.[0]?.transcript || '';
-        if (olay.results[i]?.isFinal && kapanacak(soz, an)) {
+        const sonuc = olay.results[i];
+        const soz = sonuc?.[0]?.transcript || '';
+        const gecici = sonuc?.isFinal === false;
+        if (gecici) {
+          if (kapanmaSozuMu(soz)) {
+            geciciUyandirmaTemizle();
+            tamamenKapat();
+            return;
+          }
+          for (const aday of Array.from(sonuc ?? [])) {
+            if (uyandirmaSozuMu(aday.transcript)) { geciciEslesme = soz || aday.transcript; break; }
+            if (an - heyZamani < 1500 && uyandirmaSozuMu('hey ' + aday.transcript)) {
+              geciciEslesme = 'hey ' + (soz || aday.transcript);
+              break;
+            }
+          }
+          continue;
+        }
+        finalVardi = true;
+        if (kapanacak(soz, an)) {
+          geciciUyandirmaTemizle();
           tamamenKapat();
           return;
         }
-        if (olay.results[i]?.isFinal && uyandirmadaYerelKomut(soz)) return;
-        for (const aday of Array.from(olay.results[i] ?? [])) {
+        if (uyandirmadaYerelKomut(soz)) {
+          geciciUyandirmaTemizle();
+          return;
+        }
+        for (const aday of Array.from(sonuc ?? [])) {
           if (uyandirmaSozuMu(aday.transcript) ||
-              (an - heyZamani < 1500 && uyandirmaSozuMu('hey ' + aday.transcript))) uyandi = true;
+              (an - heyZamani < 1500 && uyandirmaSozuMu('hey ' + aday.transcript))) kesinUyandi = true;
         }
         heyZamani = /^(hey|hay|hei|ey|hi)$/.test(sozuNormallestir(soz)) ? an : -Infinity;
       }
-      if (uyandi) uyandir();
+      if (kesinUyandi) {
+        geciciUyandirmaTemizle();
+        uyandir();
+      } else if (geciciEslesme) {
+        const norm = sozuNormallestir(geciciEslesme);
+        if (!uyandirmaKararZamani) geciciUyandirmaIlkAn = an;
+        if (!uyandirmaKararZamani || norm !== sozuNormallestir(geciciUyandirmaSoz)) {
+          geciciUyandirmaSoz = geciciEslesme;
+          const kalanTavan = Math.max(0, UYANDIRMA_GECICI_TAVAN - (an - geciciUyandirmaIlkAn));
+          const bekle = Math.min(UYANDIRMA_GECICI_BEKLEME, kalanTavan);
+          clearTimeout(uyandirmaKararZamani);
+          uyandirmaKararZamani = setTimeout(() => {
+            const bekleyen = geciciUyandirmaSoz;
+            geciciUyandirmaTemizle();
+            if (dikteEtkin || !sayfaEtkin || !uyandirmaAcik || oturum || yerelKullan || tanimaEngelli) return;
+            if (kapanmaSozuMu(bekleyen)) { tamamenKapat(); return; }
+            if (uyandirmadaYerelKomut(bekleyen)) return;
+            uyandir();
+          }, bekle);
+        }
+      } else if (finalVardi) {
+        geciciUyandirmaTemizle();
+      }
     };
     tanima.onerror = ({ error }) => {
       clearTimeout(tanimaSaglikZamani);

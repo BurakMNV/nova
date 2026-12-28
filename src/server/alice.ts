@@ -561,6 +561,7 @@ export class AliceOnayHatasi extends Error {
 
 export interface AliceOnayIstegi {
   elle?: true;
+  tamYetki?: true;
   islem: string;
   ozet: string;
   talimat: string;
@@ -609,13 +610,14 @@ export class AliceOnayMerkezi {
     }
   }
 
-  iste(girdi: AliceOnayIstegi): AliceOnay {
+  iste(girdi: AliceOnayIstegi, eskiKart?: string): AliceOnay {
     const an = this.simdi();
     this.temizle(an);
     const onayId = randomUUID();
     const onay: AliceOnay = {
       onayId,
       ...(girdi.elle ? { elle: true } : {}),
+      ...(girdi.tamYetki ? { tamYetki: true } : {}),
       islem: girdi.islem,
       ozet: girdi.ozet,
       talimat: girdi.talimat,
@@ -628,6 +630,7 @@ export class AliceOnayMerkezi {
       durum: 'bekliyor',
       t: new Date(an).toISOString(),
     };
+    if (eskiKart && this.kayitlar.get(eskiKart)?.onay.durum === 'bekliyor') this.kayitlar.delete(eskiKart);
     this.kayitlar.set(onayId, { onay, olusturmaMs: an });
     this.onChange();
     return { ...onay, hedef: { ...onay.hedef } };
@@ -666,17 +669,18 @@ export class AliceOnayMerkezi {
 
     // Karar işlenirken durum önce 'iletiliyor' olur (ikinci istek 409 alır).
     kayit.onay = { ...kayit.onay, durum: 'iletiliyor' };
+    let isId: string | undefined;
     try {
-      const isId = kayit.onay.elle ? undefined : ilet({ ...kayit.onay, hedef: { ...kayit.onay.hedef } });
-      kayit.onay = { ...kayit.onay, durum: 'onaylandi' };
-      kayit.cozulmeMs = this.simdi();
-      this.onChange();
-      return kayit.onay.elle ? { elle: true } : { isId };
+      if (!kayit.onay.elle) isId = ilet({ ...kayit.onay, hedef: { ...kayit.onay.hedef } });
     } catch (err) {
       kayit.onay = { ...kayit.onay, durum: 'bekliyor' };
       this.onChange();
       throw err;
     }
+    kayit.onay = { ...kayit.onay, durum: 'onaylandi' };
+    kayit.cozulmeMs = this.simdi();
+    this.onChange();
+    return kayit.onay.elle ? { elle: true } : { isId };
   }
 
   temizle(simdi = this.simdi()): boolean {
