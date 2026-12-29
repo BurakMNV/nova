@@ -24,6 +24,16 @@ function Find-UninstallKey($targetFolder) {
 }
 
 $setupPath = (Resolve-Path $Setup).Path
+
+# A folder with someone's files must never become the program folder: the uninstaller deletes that folder.
+$busy = Join-Path ([IO.Path]::GetTempPath()) "nova-busy-$PID"
+New-Item -ItemType Directory $busy | Out-Null
+Set-Content (Join-Path $busy 'mine.txt') 'keep'
+$busyProc = Start-Process $setupPath -ArgumentList '/S', "/D=$busy" -Wait -PassThru
+Assert ($busyProc.ExitCode -eq 3) 'silent install into a folder with other files is refused'
+Assert (((Get-ChildItem $busy).Name -join ',') -eq 'mine.txt') 'refused folder is untouched'
+Remove-Item $busy -Recurse
+
 $installProc = Start-Process $setupPath -ArgumentList '/S', "/D=$Folder" -Wait -PassThru
 Assert ($installProc.ExitCode -eq 0) 'silent fresh install exits 0'
 $exe = Join-Path $Folder 'Nova.exe'

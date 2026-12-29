@@ -84,6 +84,7 @@
   Var NovaForeignDesktop    ; "1" ise masaüstü Nova.lnk başka bir kurulumu gösteriyor
   Var NovaForeignStartMenu  ; "1" ise Başlat menüsü Nova.lnk başka bir kurulumu gösteriyor
   Var NovaUserPassedDir     ; "1" ise /D= verildi
+  Var NovaDirLocked         ; "1" ise klasör kurulu Nova'nınki, değiştirilemez
   Var NovaDirExistedBefore  ; "1" ise kurulum öncesi hedef klasör zaten vardı
   Var NovaInstallDone       ; "1" ise kurulum başarıyla bitti
   Var NovaInInstFiles       ; "1" ise dosya kopyalama sayfasındayız
@@ -136,8 +137,8 @@
 !macro _NovaDarkCtrl hwnd
   Push $R8
   StrCpy $R8 ${hwnd}
-  System::Call 'uxtheme::#133(p r8, i 1)'
-  System::Call 'uxtheme::SetWindowTheme(p r8, w "DarkMode_Explorer", p 0)'
+  System::Call 'uxtheme::#133(p R8, i 1)'
+  System::Call 'uxtheme::SetWindowTheme(p R8, w "DarkMode_Explorer", p 0)'
   Pop $R8
 !macroend
 
@@ -200,6 +201,7 @@
 !macro customInit
   StrCpy $NovaInstallDone "0"
   StrCpy $NovaDirExistedBefore "1"
+  StrCpy $NovaDirLocked "0"
   StrCpy $NovaInInstFiles "0"
   StrCpy $NovaDowngradeConfirm "0"
   StrCpy $NovaOptLaunch "1"
@@ -280,23 +282,29 @@
         StrCpy $NovaState "fresh"
       ${EndIf}
     ${Else}
-      ; Kayıt var ama kaldırıcı yoksa ve Nova.exe duruyorsa yarım kalmış kurulum sayılır.
-      ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      Push "${VERSION}"
+      Push "$NovaInstalledVer"
+      Call NovaCompareVersions
+      Pop $0
+      ${If} $0 == "1"
+        StrCpy $NovaState "upgrade"
+      ${ElseIf} $0 == "0"
+        StrCpy $NovaState "same"
+      ${Else}
+        StrCpy $NovaState "downgrade"
+      ${EndIf}
+      ; Kaldırıcı eksikse kurulum yarım kalmıştır; daha yeni sürüm uyarısı yine de öncelikli.
+      ${If} $NovaState != "downgrade"
+      ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
       ${AndIfNot} ${FileExists} "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"
         StrCpy $NovaState "partial"
-      ${Else}
-        Push "${VERSION}"
-        Push "$NovaInstalledVer"
-        Call NovaCompareVersions
-        Pop $0
-        ${If} $0 == "1"
-          StrCpy $NovaState "upgrade"
-        ${ElseIf} $0 == "0"
-          StrCpy $NovaState "same"
-        ${Else}
-          StrCpy $NovaState "downgrade"
-        ${EndIf}
       ${EndIf}
+    ${EndIf}
+
+    ${If} $NovaInstalledDir != ""
+    ${AndIf} $INSTDIR == $NovaInstalledDir
+    ${AndIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      StrCpy $NovaDirLocked "1"
     ${EndIf}
 
     ; Nova.lnk başka bir yeri gösteriyor mu? (Kaynaktan çalışan Nova koruması)
@@ -334,10 +342,30 @@
         Quit
       ${EndIf}
     ${EndIf}
-    ${If} ${FileExists} "$INSTDIR\*.*"
-      StrCpy $NovaDirExistedBefore "1"
+    ${If} $NovaDirLocked != "1"
+      Push "$INSTDIR"
+      Call NovaNormalizeDir
+      Pop $0
+      Push "$0"
+      Call NovaFolderBlocked
+      Pop $1
+      Push "$0"
+      Call NovaFolderIsForeign
+      Pop $2
+      ${If} $1 == "1"
+      ${OrIf} $2 == "1"
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
+      StrCpy $INSTDIR "$0"
     ${Else}
-      StrCpy $NovaDirExistedBefore "0"
+      ; Güncellemede kullanıcının sildiği kısayol geri konmaz.
+      ${IfNot} ${FileExists} "$DESKTOP\Nova.lnk"
+        StrCpy $NovaOptDesktop "0"
+      ${EndIf}
+      ${IfNot} ${FileExists} "$SMPROGRAMS\Nova.lnk"
+        StrCpy $NovaOptStartMenu "0"
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend
@@ -863,6 +891,7 @@
   FunctionEnd
 
   Function NovaOnDowngradeToggle
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkDowngrade $0
     ${If} $0 == ${BST_CHECKED}
       StrCpy $NovaDowngradeConfirm "1"
@@ -876,12 +905,14 @@
   FunctionEnd
 
   Function NovaOnDowngradeLabelClick
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkDowngrade $0
     ${If} $0 == ${BST_CHECKED}
       ${NSD_Uncheck} $NovaChkDowngrade
     ${Else}
       ${NSD_Check} $NovaChkDowngrade
     ${EndIf}
+    Push $0
     Call NovaOnDowngradeToggle
   FunctionEnd
 
@@ -985,6 +1016,10 @@
     SendMessage $NovaBtnBrowse ${WM_SETFONT} $NovaFontBody 0
     !insertmacro _NovaDarkCtrl $NovaBtnBrowse
     ${NSD_OnClick} $NovaBtnBrowse NovaOnBrowseClick
+    ${If} $NovaDirLocked == "1"
+      SendMessage $NovaEditDir ${EM_SETREADONLY} 1 0
+      EnableWindow $NovaBtnBrowse 0
+    ${EndIf}
 
     !insertmacro _NovaT $1 \
       "Ayarların ve verilerin ayrı olarak %APPDATA%\Nova klasöründe saklanır." \
@@ -1009,8 +1044,8 @@
       ${NSD_Uncheck} $NovaChkDesktop
       EnableWindow $NovaChkDesktop 0
       !insertmacro _NovaT $1 \
-        "Masaüstündeki Nova kısayolu başka bir kurulumu gösteriyor — dokunulmayacak" \
-        "Desktop Nova shortcut points to another install — will not be touched"
+        "Masaüstü kısayolu başka bir Nova'yı açıyor, değişmeyecek" \
+        "The desktop shortcut opens another Nova and will not change"
       !insertmacro _NovaLabel 31u 117u 284u 14u "$1" $NovaLblDesktop
       SendMessage $NovaLblDesktop ${WM_SETFONT} $NovaFontSmall 0
       SetCtlColors $NovaLblDesktop 0xFFD9A0 0x040C1D
@@ -1037,8 +1072,8 @@
       ${NSD_Uncheck} $NovaChkStartMenu
       EnableWindow $NovaChkStartMenu 0
       !insertmacro _NovaT $1 \
-        "Başlat menüsündeki Nova kısayolu başka bir kurulumu gösteriyor — dokunulmayacak" \
-        "Start Menu Nova shortcut points to another install — will not be touched"
+        "Başlat menüsü kısayolu başka bir Nova'yı açıyor, değişmeyecek" \
+        "The Start menu shortcut opens another Nova and will not change"
       !insertmacro _NovaLabel 31u 136u 284u 14u "$1" $NovaLblStartMenu
       SendMessage $NovaLblStartMenu ${WM_SETFONT} $NovaFontSmall 0
       SetCtlColors $NovaLblStartMenu 0xFFD9A0 0x040C1D
@@ -1085,6 +1120,7 @@
   FunctionEnd
 
   Function NovaOnBrowseClick
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetText} $NovaEditDir $0
     !insertmacro _NovaT $1 "Nova kurulum klasörünü seç" "Select Nova installation folder"
     nsDialogs::SelectFolderDialog "$1" "$0"
@@ -1096,6 +1132,7 @@
   FunctionEnd
 
   Function NovaOnDesktopToggle
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkDesktop $0
     ${If} $0 == ${BST_CHECKED}
       StrCpy $NovaOptDesktop "1"
@@ -1105,16 +1142,19 @@
   FunctionEnd
 
   Function NovaOnDesktopLabelClick
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkDesktop $0
     ${If} $0 == ${BST_CHECKED}
       ${NSD_Uncheck} $NovaChkDesktop
     ${Else}
       ${NSD_Check} $NovaChkDesktop
     ${EndIf}
+    Push $0
     Call NovaOnDesktopToggle
   FunctionEnd
 
   Function NovaOnStartMenuToggle
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkStartMenu $0
     ${If} $0 == ${BST_CHECKED}
       StrCpy $NovaOptStartMenu "1"
@@ -1124,15 +1164,69 @@
   FunctionEnd
 
   Function NovaOnStartMenuLabelClick
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkStartMenu $0
     ${If} $0 == ${BST_CHECKED}
       ${NSD_Uncheck} $NovaChkStartMenu
     ${Else}
       ${NSD_Check} $NovaChkStartMenu
     ${EndIf}
+    Push $0
     Call NovaOnStartMenuToggle
   FunctionEnd
 
+  ; Yolu tam yola çevirir (.. ve / çözülür, sondaki \ atılır). Sürücü harfiyle başlamıyorsa "" döndürür.
+  Function NovaNormalizeDir
+    Exch $R0
+    Push $R1
+    StrCpy $R1 $R0 1 1
+    ${If} $R1 != ":"
+      StrCpy $R0 ""
+    ${Else}
+      System::Call 'kernel32::GetFullPathName(t R0, i ${NSIS_MAX_STRLEN}, t .R0, p 0) i .R1'
+      ${Do}
+        StrCpy $R1 $R0 1 -1
+        ${If} $R1 == "\"
+          StrCpy $R0 $R0 -1
+        ${Else}
+          ${ExitDo}
+        ${EndIf}
+      ${Loop}
+    ${EndIf}
+    Pop $R1
+    Exch $R0
+  FunctionEnd
+
+  ; Sürücü kökü ya da kullanıcı verisiyle ($APPDATA\Nova) iki yönde çakışan klasör için "1".
+  Function NovaFolderBlocked
+    Exch $R0
+    Push $R1
+    Push $R2
+    Push $R3
+    Push $R4
+    StrCpy $R4 "0"
+    StrLen $R2 $R0
+    ${If} $R2 <= 3
+      StrCpy $R4 "1"
+    ${EndIf}
+    StrCpy $R1 "$APPDATA\Nova\"
+    StrLen $R2 $R1
+    StrCpy $R3 "$R0\" $R2
+    ${If} $R3 == $R1
+      StrCpy $R4 "1"
+    ${EndIf}
+    StrLen $R2 "$R0\"
+    StrCpy $R3 $R1 $R2
+    ${If} $R3 == "$R0\"
+      StrCpy $R4 "1"
+    ${EndIf}
+    StrCpy $R0 $R4
+    Pop $R4
+    Pop $R3
+    Pop $R2
+    Pop $R1
+    Exch $R0
+  FunctionEnd
   ; Klasör dolu ve içinde Nova yoksa "1", yoksa / boşsa / Nova kuruluysa "0" döndürür.
   Function NovaFolderIsForeign
     Exch $R0
@@ -1165,29 +1259,23 @@
   FunctionEnd
 
   Function NovaOptionsLeave
-    ${NSD_GetText} $NovaEditDir $0
-    ${Do}
-      StrCpy $1 $0 1 -1
-      ${If} $1 == "\"
-        StrCpy $0 $0 -1
-      ${Else}
-        ${ExitDo}
-      ${EndIf}
-    ${Loop}
-
-    StrLen $1 $0
-    ${If} $1 <= 3
-      !insertmacro _NovaT $2 \
-        "Lütfen geçerli bir alt klasör seç (örneğin: $LOCALAPPDATA\Programs\Nova)." \
-        "Please choose a valid subfolder (for example: $LOCALAPPDATA\Programs\Nova)."
-      MessageBox MB_OK|MB_ICONEXCLAMATION "$2"
-      Abort
+    ; Kurulu Nova kendi klasöründe güncellenir ya da onarılır.
+    ${If} $NovaDirLocked == "1"
+      StrCpy $NovaDirExistedBefore "1"
+      Return
     ${EndIf}
 
-    ${If} $0 == "$APPDATA\Nova"
+    ${NSD_GetText} $NovaEditDir $0
+    Push "$0"
+    Call NovaNormalizeDir
+    Pop $0
+    Push "$0"
+    Call NovaFolderBlocked
+    Pop $1
+    ${If} $1 == "1"
       !insertmacro _NovaT $2 \
-        "Bu klasör kullanıcı verileri için ayrılmıştır. Lütfen başka bir kurulum klasörü seç." \
-        "This folder is reserved for user data. Please choose a different installation folder."
+        "Buraya kurulamaz. Lütfen başka bir klasör seç (örneğin: $LOCALAPPDATA\Programs\Nova)." \
+        "Nova cannot be installed here. Please choose another folder (for example: $LOCALAPPDATA\Programs\Nova)."
       MessageBox MB_OK|MB_ICONEXCLAMATION "$2"
       Abort
     ${EndIf}
@@ -1381,6 +1469,7 @@
   FunctionEnd
 
   Function NovaOnLaunchToggle
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkLaunch $0
     ${If} $0 == ${BST_CHECKED}
       StrCpy $NovaOptLaunch "1"
@@ -1390,12 +1479,14 @@
   FunctionEnd
 
   Function NovaOnLaunchLabelClick
+    Pop $0 ; nsDialogs denetimin HWND'sini yığına koyar
     ${NSD_GetState} $NovaChkLaunch $0
     ${If} $0 == ${BST_CHECKED}
       ${NSD_Uncheck} $NovaChkLaunch
     ${Else}
       ${NSD_Check} $NovaChkLaunch
     ${EndIf}
+    Push $0
     Call NovaOnLaunchToggle
   FunctionEnd
 
