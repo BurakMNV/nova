@@ -1461,8 +1461,9 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     return oturum === kayit && tur?.hedefSurumu === hedefSurumu && !tur.iptal.signal.aborted;
   }
 
-  function canliMetinGonder(kayit, text) {
-    if (kayit.tur || !canliGonder(kayit, { realtimeInput: { text } })) return false;
+  function canliMetinGonder(kayit, text, zorla = false) {
+    if ((!zorla && kayit.tur) || !canliGonder(kayit, { realtimeInput: { text } })) return false;
+    kayit.siradakiTur = undefined;
     kayit.tur = { ...turBaslat(), yanitSuruyor: true };
     kayit.sonEtkinlik = performance.now();
     return true;
@@ -2847,7 +2848,7 @@ export function aliceKur({ $, demo, kartGoster, ilerlemeGoster, gunlukOzet, iste
     }).catch(() => {});
   });
   tekrar.addEventListener('click', () => {
-    if (oturum?.hazir && kesilenYanit && canliMetinGonder(oturum, 'Şunu baştan oku: ' + kesilenYanit)) {
+    if (oturum?.hazir && kesilenYanit && canliMetinGonder(oturum, 'Şunu baştan oku: ' + kesilenYanit, true)) {
       tekrariKaldir();
       konus.focus({ preventScroll: true });
     }
