@@ -153,6 +153,7 @@ export function yiginUstundeMi(x, y, yigin) {
 const uzunMu = m => m.length>65 || m.includes('\n') || /\S{22}/.test(m);
 
 export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
+  const darEkran = matchMedia('(max-width: 960px)');
   const liste = kutu.querySelector('section');
   const ac = kutu.querySelector('[aria-expanded]');
   const analiz = kutu.querySelector('[aria-pressed]');
@@ -291,7 +292,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     const ayniIsBirlesim = Boolean(once && (id.startsWith('is:') || id.startsWith('is-kart:')));
     const adet = ayniIsBirlesim ? (once.adet || 1) + 1 : (veri.adet || 1);
     kayitlar.set(id, {...veri, adet, no:++sira, id});
-    if (!ilk && (!once || veri.tip !== once.tip) && !kutu.contains(document.activeElement)) genislet(true);
+    if (!ilk && !darEkran.matches && (!once || veri.tip !== once.tip) && !kutu.contains(document.activeElement)) genislet(true);
   }
   function grafik(veriler) {
     const grup=eleman('div','balon-grafik');
@@ -570,7 +571,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
         kalici:true,etiket:({soru:'Yanıtla',plan:'Planı incele',harici:'Nerede bekliyor?'})[b.tur] || 'İsteği incele',eylem:()=>kararAc(b.id)});
     }
     if(kayitlar.has('grafik')) analizYaz();
-    if(ilk) genislet(!matchMedia('(max-width: 960px)').matches);
+    if(ilk) genislet(!darEkran.matches);
     ilk=false;
     if (baslangic || eskiSira!==sira || eskiAdet!==kayitlar.size) ciz();
   }
@@ -609,7 +610,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     if (girdi.sohbet && typeof girdi.sohbet==='object' && !gorselVar && !hedef) {
       const etiket=veri.baslik==='Nova' ? '' : veri.baslik.replace(/^Nova\s*·\s*/,'');
       const k=sohbeteYaz(girdi.sohbet,s=>{s.suren=''; s.mesajlar=sohbeteEkle(s.mesajlar,{etiket,metin:veri.metin});});
-      if (k && !k.gizli) {genislet(true); ciz(); liste.scrollTop=0;}
+      if (k && !k.gizli) {if (!darEkran.matches) genislet(true); ciz(); liste.scrollTop=0;}
       else ciz();
       return true;
     }
@@ -623,7 +624,9 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     const kartId = isId && !gorselVar ? 'is-kart:' + isId : 'alice:' + sira;
     ekle(kartId,{...veri,baslik:gorselVar?ad+' · '+veri.baslik:veri.baslik,imza:JSON.stringify([veri.baslik,veri.metin,veri.veriler,veri.tablo,veri.ozetler]),tip:gorselVar?'grafik':(girdi.tip||'alice'),isId:isId||undefined,etiket,
       eylem:hedef && (()=>{if(hedef==='gorevler'){analizAc();return false;} hedefAc(hedef);})});
-    genislet(true);ciz();liste.scrollTop=0;
+    if (!darEkran.matches) genislet(true);
+    ciz();
+    liste.scrollTop=0;
     return true;
   }
   return {guncelle,goster,analizAc,ilerleme};

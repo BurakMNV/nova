@@ -42,7 +42,7 @@ async function pencereAc() {
   });
 
   const baslik = el('h2', { id: 'skydive-baslik', tabindex: '-1' }, AD);
-  const dlg = el('dialog', { id: 'skydive-ayar', class: 'kurulum', 'aria-labelledby': 'skydive-baslik', 'aria-modal': 'true' },
+  const dlg = el('dialog', { id: 'skydive-ayar', class: 'kurulum', 'aria-labelledby': 'skydive-baslik', 'aria-modal': 'true', closedby: 'any' },
     baslik, rozet,
     el('p', { class: 'kurulum-alt' }, t('Nova’ya “şunu aç, şuraya tıkla, bunu yaz” de; ekranına bakıp adım adım yapsın.',
       'Tell Nova “open this, click there, type that” and it does it on your screen, step by step.')),

@@ -3619,6 +3619,7 @@ projePaneli.addEventListener('toggle', ({ target }) => {
 }, true);
 document.addEventListener('click', (olay) => {
   if (!proje.contains(olay.target) && !projePaneli.contains(olay.target)) projePaneliniKapat();
+  if (!projeYeniForm.hidden && !projeYeni.contains(olay.target) && !projeYeniForm.contains(olay.target)) projeYeniGoster(false);
 });
 komut.addEventListener('submit', (olay) => {
   olay.preventDefault();
