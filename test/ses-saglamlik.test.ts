@@ -13,6 +13,7 @@ import { EkHatasi, zipGirdileri } from '../src/server/alice-ek.ts';
 
 const aliceKur = aliceKurHam as (secenekler: Record<string, unknown>) => {
   kapat: (yazi?: string, yenidenBaglan?: boolean) => boolean;
+  dikteDurumu: (etkin: boolean) => void;
 };
 const uyandirmaSozuMu = uyandirmaSozuMuHam as (soz: string) => boolean;
 
@@ -210,10 +211,12 @@ function canliAliceKur({
   istek,
   kartGoster = vi.fn(),
   tanimaVar = true,
+  mikrofonIzni = async () => {},
 }: {
-  istek: (yol: string, govde?: unknown) => Promise<unknown>;
+  istek: (yol: string, govde?: unknown, ayar?: { signal?: AbortSignal }) => Promise<unknown>;
   kartGoster?: ReturnType<typeof vi.fn>;
   tanimaVar?: boolean;
+  mikrofonIzni?: () => Promise<void>;
 }) {
   const elemanlar = new Map<string, SahteEleman>();
   const $ = (id: string) => {
@@ -238,13 +241,16 @@ function canliAliceKur({
   globalAyarla('AudioWorkletNode', SahteWorkletNode);
   globalAyarla('WebSocket', SahteWebSocket);
   globalAyarla('CustomEvent', class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; });
+  const izler: Array<{ enabled: boolean; stop: ReturnType<typeof vi.fn> }> = [];
   globalAyarla('navigator', {
     userAgent: 'Chrome/130',
     mediaDevices: {
-      getUserMedia: async () => ({
-        getTracks: () => [{ enabled: true, stop() {} }],
-        getAudioTracks: () => [{ enabled: true, stop() {} }],
-      }),
+      getUserMedia: async () => {
+        await mikrofonIzni();
+        const iz = { enabled: true, stop: vi.fn() };
+        izler.push(iz);
+        return { getTracks: () => [iz], getAudioTracks: () => [iz] };
+      },
     },
   });
   SahteTanima.son = undefined;
@@ -265,7 +271,7 @@ function canliAliceKur({
     bekleyenPlanId: () => undefined,
     kartGoster,
   });
-  return { $, denetim, kartGoster };
+  return { $, denetim, kartGoster, izler, win };
 }
 
 describe('Bulgu 1 — barge-in sonrası yeni tur susturulmaz ve konuşma metni sıradaki tura yazılır', () => {
@@ -1002,5 +1008,169 @@ describe('Sıralı konuşma (canlı olmayan anahtar) küreyle kapanır', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(konus.nitelikler.get('aria-pressed')).toBe('false');
     expect(denetim.kapat()).toBe(false);
+  });
+});
+
+describe('Nova sesini iptal etme', () => {
+  const token = () => ({
+    belirtec: 'auth_tokens/iptal', model: 'models/gemini-live-test', bitis: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const canliYok = () => Object.assign(new Error('Canlı ses yok'), { status: 503, code: 'anahtar_yok' });
+  const zaman = () => vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  function beklet<T>() {
+    let resolve!: (deger: T) => void;
+    const promise = new Promise<T>((coz) => { resolve = coz; });
+    return { promise, resolve };
+  }
+  const pointer = { isPrimary: true, button: 0, pointerId: 1 };
+  const tikla = (dugme: SahteEleman) => {
+    dugme.tetikle('pointerdown', pointer);
+    dugme.tetikle('pointerup', pointer);
+  };
+
+  it.each(['küre', 'üst düğme', 'durdur', 'Esc', 'dikte'])('yerel seçenek sorgusu beklerken %s geç gelen konuşmayı engeller', async (yol) => {
+    zaman();
+    const bekleyen = beklet<unknown>();
+    const istek = vi.fn(async (yol: string, _govde?: unknown, _ayar?: { signal?: AbortSignal }) => {
+      if (yol === '/api/alice/oturum') throw canliYok();
+      if (yol === '/api/alice/yerel-durum') return bekleyen.promise;
+      return {};
+    });
+    const { $, denetim } = canliAliceKur({ istek });
+    tikla($('alice-konus'));
+    await vi.advanceTimersByTimeAsync(0);
+    const sorgu = istek.mock.calls.find(([yol]) => yol === '/api/alice/yerel-durum');
+    expect(sorgu).toBeDefined();
+    if (yol === 'küre') tikla($('alice-konus'));
+    if (yol === 'üst düğme') $('alice-ust-konus').tetikle('click');
+    if (yol === 'durdur') $('alice-kapat').tetikle('click');
+    if (yol === 'Esc') expect(denetim.kapat()).toBe(true);
+    if (yol === 'dikte') denetim.dikteDurumu(true);
+
+    expect(sorgu?.[2]?.signal?.aborted).toBe(true);
+    bekleyen.resolve({ hazir: true, bulut: true, ad: 'Deneme' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect($('alice-konus').getAttribute('aria-pressed')).toBe('false');
+    expect($('alice-ust-durum').getAttribute('data-durum')).toBe(yol === 'durdur' ? 'kapali' : 'uyku');
+    expect(istek.mock.calls.filter(([yol]) => yol === '/api/alice/oturum')).toHaveLength(1);
+  });
+
+  it.each(['küre', 'dikte'])('sıralı konuşmayı %s bitirince eski yanıt yeni oturuma düşmez', async (yol) => {
+    zaman();
+    const eski = beklet<unknown>();
+    const yeni = beklet<unknown>();
+    let sira = 0;
+    const istek = vi.fn(async (yol: string, _govde?: unknown, _ayar?: { signal?: AbortSignal }) => {
+      if (yol === '/api/alice/oturum') throw canliYok();
+      if (yol === '/api/alice/yerel-durum') return { hazir: true, bulut: true, ad: 'Deneme' };
+      if (yol.startsWith('/api/dikte?')) return { metin: 'Gökyüzü neden mavi?' };
+      if (yol === '/api/alice/yerel-sohbet') return (++sira === 1 ? eski : yeni).promise;
+      return {};
+    });
+    const { $, denetim, izler, kartGoster } = canliAliceKur({ istek });
+    const soruSor = async () => {
+      tikla($('alice-konus'));
+      await vi.advanceTimersByTimeAsync(0);
+      const port = SahteWorkletNode.son!.port;
+      for (let i = 0; i < 52; i++) port.onmessage?.({ data: { veri: new Int16Array(320), rms: i < 7 ? 0.05 : 0 } });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await soruSor();
+    const eskiIstek = istek.mock.calls.find(([yol]) => yol === '/api/alice/yerel-sohbet');
+    expect(eskiIstek).toBeDefined();
+    if (yol === 'küre') tikla($('alice-konus'));
+    else { denetim.dikteDurumu(true); denetim.dikteDurumu(false); }
+    expect(eskiIstek?.[2]?.signal?.aborted).toBe(true);
+    expect(izler[0]?.stop).toHaveBeenCalledOnce();
+    expect($('alice-konus').getAttribute('aria-pressed')).toBe('false');
+    await soruSor();
+    eski.resolve({ cevap: 'Eski yanıt' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kartGoster).not.toHaveBeenCalledWith(expect.objectContaining({ metin: 'Eski yanıt' }));
+    expect($('alice-ust-durum').getAttribute('data-durum')).toBe('dusunuyor');
+    yeni.resolve({ cevap: 'Yeni yanıt' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(kartGoster).toHaveBeenCalledWith(expect.objectContaining({ metin: 'Yeni yanıt' }));
+    expect(denetim.kapat()).toBe(true);
+  });
+
+  it('mikrofon izni beklerken çift basış geç gelen izi durdurur ve sonraki basış bağlanır', async () => {
+    zaman();
+    const izin = beklet<void>();
+    const istek = vi.fn(async () => token());
+    const { $, denetim, izler } = canliAliceKur({ istek, mikrofonIzni: () => izin.promise });
+    const dugme = $('alice-konus');
+    tikla(dugme);
+    await vi.advanceTimersByTimeAsync(0);
+    tikla(dugme);
+    izin.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(izler[0]?.stop).toHaveBeenCalledOnce();
+    expect(SahteWebSocket.son).toBeUndefined();
+    expect(dugme.getAttribute('aria-pressed')).toBe('false');
+    tikla(dugme);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(SahteWebSocket.son?.readyState).toBe(1);
+    expect(dugme.getAttribute('aria-pressed')).toBe('true');
+    denetim.kapat();
+  });
+
+  it('küreye başlayan dokunma iptal olunca ses oturumu da iptal olur', async () => {
+    zaman();
+    const bekleyen = beklet<unknown>();
+    const istek = vi.fn(async (_yol: string, _govde?: unknown, _ayar?: { signal?: AbortSignal }) => bekleyen.promise);
+    const { $, denetim } = canliAliceKur({ istek });
+    const dugme = $('alice-konus');
+    dugme.tetikle('pointerdown', pointer);
+    dugme.tetikle('pointercancel', pointer);
+    expect(istek.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
+    bekleyen.resolve(token());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dugme.getAttribute('aria-pressed')).toBe('false');
+    expect(SahteWebSocket.son).toBeUndefined();
+    expect(denetim.kapat()).toBe(false);
+  });
+
+  it('sayfadan ayrılırken sıra ile konuşan Nova etkin izini bırakır', async () => {
+    zaman();
+    const { $, izler, win } = canliAliceKur({
+      istek: async (yol) => {
+        if (yol === '/api/alice/oturum') throw canliYok();
+        if (yol === '/api/alice/yerel-durum') return { hazir: true, bulut: true, ad: 'Deneme' };
+        return {};
+      },
+    });
+    tikla($('alice-konus'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect($('alice-konus').getAttribute('aria-pressed')).toBe('true');
+    win.tetikle('pagehide');
+    expect(izler[0]?.stop).toHaveBeenCalledOnce();
+    expect($('alice-konus').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it.each(['dinliyor', 'konusuyor', 'dusunuyor'])('%s durumunda kapatma sesi, soketi ve mikrofonu bırakır', async (durum) => {
+    zaman();
+    const istek = vi.fn(async (_yol: string, _govde?: unknown, _ayar?: { signal?: AbortSignal }) => token());
+    const { $, denetim, izler, kartGoster } = canliAliceKur({ istek });
+    tikla($('alice-konus'));
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = SahteWebSocket.son!;
+    const mesaj = (govde: unknown) => ws.tetikle('message', { data: JSON.stringify(govde) });
+    mesaj({ setupComplete: {} });
+    if (durum === 'konusuyor') mesaj({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: 'AAAAAA==' } }] } } });
+    if (durum === 'dusunuyor') mesaj({ serverContent: { modelTurn: { parts: [{ thought: true, text: 'Taslak' }] } } });
+    await vi.advanceTimersByTimeAsync(40);
+    expect($('alice-ust-durum').getAttribute('data-durum')).toBe(durum);
+    if (durum === 'dinliyor') $('alice-ust-konus').tetikle('click');
+    if (durum === 'konusuyor') tikla($('alice-konus'));
+    if (durum === 'dusunuyor') expect(denetim.kapat()).toBe(true);
+    expect(ws.readyState).toBe(3);
+    expect(izler[0]?.stop).toHaveBeenCalledOnce();
+    expect(istek.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
+    expect($('alice-konus').getAttribute('aria-pressed')).toBe('false');
+    expect($('alice-ust-konus').textContent).toBe('Konuş');
+    if (durum === 'konusuyor') expect(SahteAudioContext.son?.kaynaklar[0]?.stop).toHaveBeenCalledOnce();
+    mesaj({ serverContent: { outputTranscription: { text: 'Geç yanıt' }, turnComplete: true } });
+    expect(kartGoster).not.toHaveBeenCalledWith(expect.objectContaining({ metin: 'Geç yanıt' }));
   });
 });

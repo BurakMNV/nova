@@ -83,6 +83,21 @@ function kur() {
 }
 
 describe('Nova sohbet kartı', () => {
+  it('dar ekranda gelen işler ve Nova yanıtları kart yığınını kendiliğinden açmaz', () => {
+    Object.assign(globalThis, { matchMedia: () => ({ matches: true }) });
+    const { b } = kur();
+    expect(liste.hidden).toBe(true);
+    b.guncelle([{ id: 'is1', durum: 'calisiyor', ajan: 'gpt', gorev: 'Güncelle' }], []);
+    expect(liste.hidden).toBe(true);
+    b.goster({ baslik: 'Nova', metin: 'Bir yanıt', sohbet: { proje: '/p/a' } });
+    expect(liste.hidden).toBe(true);
+    ac.click();
+    expect(ac.getAttribute('aria-expanded')).toBe('true');
+    expect(liste.hidden).toBe(false);
+    b.goster({ baslik: 'Nova', metin: 'İkinci yanıt', sohbet: { proje: '/p/a' } });
+    expect(liste.hidden).toBe(false);
+  });
+
   it('her yanıt ayrı kart açmaz; sohbet başına tek kart, projeye göre yan yana', () => {
     const { b, acilan } = kur();
     const s1 = { proje: '/p/kuafor', isId: 'i1', baslik: 'Randevu' };

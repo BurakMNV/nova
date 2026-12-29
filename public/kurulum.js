@@ -135,7 +135,7 @@ async function sihirbaz() {
   pencere?.remove();
   const baslik = el('h2', { id: 'kurulum-baslik', tabindex: '-1' }, t('Nova kurulumu', 'Set up Nova'));
   const liste = el('div', { class: 'kurulum-liste' });
-  const dlg = el('dialog', { id: 'kurulum', class: 'kurulum', 'aria-labelledby': 'kurulum-baslik', 'aria-modal': 'true' },
+  const dlg = el('dialog', { id: 'kurulum', class: 'kurulum', 'aria-labelledby': 'kurulum-baslik', 'aria-modal': 'true', closedby: 'any' },
     baslik,
     el('p', { class: 'kurulum-alt' }, t('Bir bağlı ajanla iş başlatabilirsin. Sesli asistan, istediğin şirketin API anahtarıyla konuşur.',
       'One connected agent is enough to start jobs. The voice assistant works with an API key from any company.')),
@@ -273,7 +273,7 @@ async function asistanAyari() {
     el('p', { class: 'kurulum-aciklama' }, t('Ek kurallar çekirdek kuralları (araçlar, dürüst devir, onay, gizli bilgi) değiştiremez. Değişiklik bir sonraki konuşmada geçerli.',
       'Extra rules cannot override the core rules (tools, honest hand-off, approval, secrets). Applies from the next conversation.')),
     durum);
-  const dlg = el('dialog', { id: 'asistan-ayar', class: 'kurulum', 'aria-labelledby': 'asistan-baslik', 'aria-modal': 'true' },
+  const dlg = el('dialog', { id: 'asistan-ayar', class: 'kurulum', 'aria-labelledby': 'asistan-baslik', 'aria-modal': 'true', closedby: 'any' },
     baslik, form, istem,
     el('div', { class: 'kurulum-alt-dugmeler' },
       el('button', { type: 'button', class: 'kurulum-ikincil', onclick: async () => {
@@ -331,7 +331,7 @@ async function telefonAyari() {
   ));
 
   if (demo) {
-    const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true' },
+    const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true', closedby: 'any' },
       baslik, aciklama,
       el('section', { class: 'kurulum-satir' },
         el('p', {}, t('Demo modunda telefon bağlantısı kapalı.', 'Phone connection is off in demo mode.'))),
@@ -710,7 +710,7 @@ async function telefonAyari() {
   });
 
   const liste = el('div', { class: 'kurulum-liste' }, hataKutu, adim1, adim2, adim3, erisimBolum, cihazBolum, gunlukBolum);
-  const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true' },
+  const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true', closedby: 'any' },
     baslik, aciklama, liste, durum,
     el('div', { class: 'kurulum-alt-dugmeler' },
       el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => dlg.close() }, t('Kapat', 'Close'))));

@@ -1268,7 +1268,7 @@ html:not([data-hareket=az]) #deneme[open]{animation:merkez-gir .32s cubic-bezier
 .inci #hafiza form :is(input,button){margin:0}
 
 /* Boş kart yığını ve gönderme animasyonu için ortak yerleşim. */
-.inci #balonlar:not(:has(.balon)){display:none}
+.inci #balonlar:not(:has(.balon,[data-gizli]:not([hidden]))){display:none}
 .kobalt-gonder-dalga{position:fixed;z-index:60;pointer-events:none;width:14px;height:14px;border-radius:50%;background:radial-gradient(circle,#fff9f0 0%,#ffbe82 46%,rgba(255,156,112,0) 76%);box-shadow:0 0 24px 7px rgba(255,186,128,.68);transform:translate(-50%,-50%)}
 
 /* OpenUltron pilot güvenliği: UI otomasyonu çalışırken ince mavi ekran çerçevesi ve durum etiketi */

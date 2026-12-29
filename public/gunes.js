@@ -15,6 +15,7 @@ if (leftToggle && focus) leftToggle.after(focus);
 $('komut').before($('sayaclar'));
 $('sag').prepend($('uyari-seridi'), $('uyari-liste'), $('uyari-geri'));
 const orb = $('alice-konus');
+document.querySelectorAll('dialog:not(#sol-ayrinti)').forEach((dialog) => dialog.setAttribute('closedby', 'any'));
 function focusMode(on) {
   app.toggleAttribute('data-odak', on);
   focus.setAttribute('aria-pressed',String(on));

@@ -644,7 +644,7 @@ html[data-hareket=az].kobalt .uygulama #cekirdek .alice-kure::after {
 }
 
 /* Sağ Bildirim / Kart Yığını (#balonlar): Boşken gizli, kart varken referanstaki buzlu cam + sağ alt amber kenar */
-.inci.kobalt #balonlar:not(:has(.balon)) {
+.inci.kobalt #balonlar:not(:has(.balon, [data-gizli]:not([hidden]))) {
   display: none !important;
 }
 
