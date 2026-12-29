@@ -409,6 +409,36 @@ describe('Nova canlı oturum bağlamı', () => {
     return { ...tarayici, giden, gelen, mikrofon, ws };
   }
 
+  it.each([['hızlı', 80], ['yavaş', 900]])('konuşurken küreye %s basmak kapatır; yeniden basınca açılır', async (_ad, ms) => {
+    const { $, ws } = await canliKur({});
+    const kure = $('alice-konus');
+    const bas = async (sure: number) => {
+      kure.tetikle('pointerdown', { isPrimary: true, button: 0, pointerId: 1 });
+      await vi.advanceTimersByTimeAsync(sure);
+      kure.tetikle('pointerup', { type: 'pointerup', pointerId: 1 });
+    };
+    expect(kure.nitelikler.get('aria-pressed')).toBe('true');
+    await bas(ms);
+    expect(kure.nitelikler.get('aria-pressed')).toBe('false');
+    expect(ws.readyState).toBeGreaterThanOrEqual(2);
+    await bas(80);
+    expect(kure.nitelikler.get('aria-pressed')).toBe('true');
+  });
+
+  it('basılı tutup konuşturduktan sonra tek kısa basış konuşmayı kapatır', async () => {
+    const { $ } = await canliKur({});
+    const kure = $('alice-konus');
+    kure.tetikle('click', { detail: 0 });
+    kure.tetikle('pointerdown', { isPrimary: true, button: 0, pointerId: 1 });
+    await vi.advanceTimersByTimeAsync(900);
+    kure.tetikle('pointerup', { type: 'pointerup', pointerId: 1 });
+    expect(kure.nitelikler.get('aria-pressed')).toBe('true');
+    kure.tetikle('pointerdown', { isPrimary: true, button: 0, pointerId: 2 });
+    await vi.advanceTimersByTimeAsync(80);
+    kure.tetikle('pointerup', { type: 'pointerup', pointerId: 2 });
+    expect(kure.nitelikler.get('aria-pressed')).toBe('false');
+  });
+
   it('tamamlanan ses yanıtını bir kez karta taşır, kesilen yanıtı göstermez', async () => {
     const kartGoster = vi.fn(() => true);
     const { gelen, mikrofon } = await canliKur({kartGoster});

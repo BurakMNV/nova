@@ -973,3 +973,34 @@ describe('Bulgu 12 — zipGirdileri sahte uncompressedSize=0 başlıklarında ge
     expect(acilan.get('b.xml')?.length).toBe(400);
   });
 });
+
+describe('Sıralı konuşma (canlı olmayan anahtar) küreyle kapanır', () => {
+  it('küreye basınca biter; bağlanırken vazgeçilince geç gelen yanıt konuşmayı yeniden açmaz', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    let bekletme: Promise<void> | undefined;
+    const { $, denetim } = canliAliceKur({
+      istek: async (yol) => {
+        if (yol === '/api/alice/yerel-durum') { await bekletme; return { hazir: true, bulut: true, ad: 'Deneme' }; }
+        if (yol === '/api/alice/oturum') throw Object.assign(new Error('canlı ses yok'), { status: 503, code: 'anahtar_yok' });
+        return {};
+      },
+    });
+    const konus = $('alice-konus');
+    konus.tetikle('click', { detail: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(konus.nitelikler.get('aria-pressed')).toBe('true');
+    konus.tetikle('click', { detail: 0 });
+    expect(konus.nitelikler.get('aria-pressed')).toBe('false');
+    expect(denetim.kapat()).toBe(false);
+
+    let birak!: () => void;
+    bekletme = new Promise((coz) => { birak = coz; });
+    konus.tetikle('click', { detail: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    denetim.kapat();
+    birak();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(konus.nitelikler.get('aria-pressed')).toBe('false');
+    expect(denetim.kapat()).toBe(false);
+  });
+});

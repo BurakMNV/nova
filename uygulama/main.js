@@ -40,7 +40,7 @@ const YOKLAMA_SURE_MS = 60_000;
 const DUMAN_ZAMAN_ASIMI_MS = 20_000;
 const GUNCELLEME_ARALIK_MS = 6 * 60 * 60_000;
 
-const IZINLI_IZINLER = new Set(['media', 'clipboard-sanitized-write']);
+const IZINLI_IZINLER = new Set(['media', 'clipboard-sanitized-write', 'notifications']);
 const YUKLENIYOR_YOL = path.join(__dirname, 'yukleniyor.html');
 const YUKLENIYOR_URL = pathToFileURL(YUKLENIYOR_YOL).href;
 const IKON_YOL = path.join(__dirname, '..', 'assets', 'nova.ico');

@@ -186,14 +186,14 @@ function sahteIsciKur() {
   return { isci, cikar };
 }
 
-it('dikte işçisi ilk ısıtma isteğiyle başlar ve 10 dakika boşta kalınca çıkar', async () => {
+it('dikte işçisi ilk ısıtma isteğiyle başlar ve bir dakika boşta kalınca çıkar', async () => {
   const { isci, cikar } = sahteIsciKur();
   isci.stdin.end.mockImplementation(() => queueMicrotask(cikar));
   const dikte = new DikteServisi({ dataDir: '.' });
   expect(spawn).not.toHaveBeenCalled();
   dikte.isit();
   expect(spawn).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(10 * DAKIKA - 1);
+  vi.advanceTimersByTime(DAKIKA - 1);
   expect(isci.stdin.end).not.toHaveBeenCalled();
   vi.advanceTimersByTime(1);
   expect(isci.stdin.end).toHaveBeenCalledTimes(1);

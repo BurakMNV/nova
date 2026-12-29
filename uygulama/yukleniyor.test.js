@@ -12,6 +12,7 @@ describe('Nova kobalt açılış ekranı sözleşmesi', () => {
   const yukleniyorCss = fs.readFileSync(path.join(__dirname, 'yukleniyor.css'), 'utf8');
 
   it('main.js kobalt tema ve #040c1d pencere zemini kullanır', () => {
+    assert.match(mainJs, /IZINLI_IZINLER = new Set\(\[[^\]]*'notifications'/);
     assert.match(mainJs, /tema:\s*'kobalt'/);
     assert.match(mainJs, /backgroundColor:\s*'#040c1d'/);
   });

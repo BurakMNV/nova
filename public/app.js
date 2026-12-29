@@ -1510,6 +1510,7 @@ function onayKartlariniYaz() {
 function bildirimDugmesiniYaz() {
   bildirim.setAttribute('aria-pressed', String(bildirimAcik));
   metin(bildirim, bildirimAcik ? 'Bildirim: açık' : 'Bildirim: kapalı');
+  bildirim.title = bildirimAcik ? 'İş bitince ve soru gelince Windows bildirimi gösterir' : '';
 }
 
 bildirim.disabled = !Bildirim;
@@ -1544,6 +1545,7 @@ projeYeniAd.addEventListener('keydown', (olay) => {
 });
 
 bildirim.addEventListener('click', async () => {
+  const kapatti = bildirimAcik;
   if (bildirimAcik) {
     bildirimAcik = false;
   } else {
@@ -1556,8 +1558,13 @@ bildirim.addEventListener('click', async () => {
       bildirim.disabled = false;
     }
   }
+  const reddedildi = !bildirimAcik && !kapatti;
   yaz('bildirim', bildirimAcik ? 'acik' : 'kapali');
   bildirimDugmesiniYaz();
+  if (reddedildi) {
+    metin(bildirim, 'Bildirim izni verilmedi');
+    bildirim.title = 'Windows ya da tarayıcı bildirime izin vermiyor. İzin verip yeniden bas.';
+  } else if (bildirimAcik) bildirimGonder('deneme', 'Nova', 'Bildirimler açık. İş bitince buradan haber veririm.');
 });
 
 function bildirimGonder(id, baslik, body) {

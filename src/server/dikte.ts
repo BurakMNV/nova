@@ -7,7 +7,8 @@ import { ROOT } from './config.ts';
 
 const VARSAYILAN_ISCI = path.join(ROOT, 'scripts', 'dikte-isci.cjs');
 const VARSAYILAN_ZAMAN_ASIMI_MS = 120_000;
-const VARSAYILAN_BOSTA_KAPAT_MS = 10 * 60_000;
+// Motor yarım saniyede açılır, ~750 MB bellek ayırır: bir dakika ses gelmezse kapanır.
+const VARSAYILAN_BOSTA_KAPAT_MS = 60_000;
 const ISCI_KAPANMA_SURESI_MS = 2_000;
 const ISCI_KAPANMA_AZAMI_MS = 5_000;
 

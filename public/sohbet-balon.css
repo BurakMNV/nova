@@ -1,0 +1,73 @@
+/* Sohbet balonları: sağda mavi cam (kullanıcı), solda buzlu cam (cevap).
+   Satırlar content-visibility ile boyanır, dışarı taşan kuyruk kesilir; yönü köşe biçimi gösterir. */
+.inci.kobalt .uygulama #sohbet {
+  background: linear-gradient(180deg, rgba(5, 13, 31, .5), rgba(5, 13, 31, .34) 45%, rgba(5, 13, 31, .56));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#sohbet #sohbet-olaylar { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+
+.inci.kobalt .uygulama #sohbet #sohbet-olaylar .sohbet-olay:is([data-tur="metin"], [data-tur="operator"], [data-tur="hata"]) {
+  --cam: 34, 58, 104;
+  position: relative;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(84%, 780px);
+  padding: 13px 18px 12px;
+  border: 1px solid rgba(214, 233, 255, .2);
+  border-radius: 24px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .035) 34px, rgba(255, 255, 255, 0) 74px),
+    rgba(var(--cam), .6);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .34),
+    inset 0 -1px 0 rgba(255, 255, 255, .07),
+    0 10px 28px -12px rgba(0, 6, 24, .7);
+  contain-intrinsic-size: auto 420px auto 96px;
+}
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="metin"] { justify-self: start; border-bottom-left-radius: 8px; }
+.inci.kobalt .uygulama #sohbet #sohbet-olaylar .sohbet-olay[data-tur="operator"] {
+  justify-self: end;
+  max-width: min(72%, 640px);
+  padding: 11px 17px;
+  border-color: rgba(170, 212, 255, .42);
+  border-bottom-right-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .04) 30px, rgba(255, 255, 255, 0) 60px),
+    linear-gradient(160deg, rgba(34, 112, 236, .78), rgba(20, 78, 196, .8));
+  color: #fff;
+}
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="hata"] { --cam: 104, 32, 48; justify-self: start; border-color: rgba(255, 176, 184, .34); color: #ffdfe2; }
+
+/* Konuşma sırası değişince nefes payı; aynı taraftaki balonlar yakın durur. */
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="operator"]:not(:first-child),
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="operator"] + .sohbet-olay { margin-top: 12px; }
+
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="metin"] > * { min-width: 0; }
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="metin"] > .sohbet-kunye { display: flex; }
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="metin"] .sohbet-kunye time { padding-left: 18px; }
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="metin"] :is(.sohbet-kunye time, .sohbet-tur-alt button) { color: #b9cce8; }
+#sohbet #sohbet-olaylar .sohbet-olay[data-tur="metin"] .sohbet-tur-alt { margin-top: 0; }
+#sohbet #sohbet-olaylar .sohbet-olay :is(pre, .sohbet-tablo) { border-color: rgba(200, 224, 255, .16); border-radius: 14px; background: rgba(3, 10, 26, .55); }
+
+/* Adımlar konuşma değildir: balon olmaz, ince satır kalır. */
+.inci.kobalt .uygulama #sohbet #sohbet-olaylar .sohbet-olay:is([data-tur="arac"], [data-tur="dusunce"], [data-tur="sonuc"]) { max-width: min(84%, 780px); padding-inline: 12px; }
+
+#sohbet .sohbet-dusunuyor:not([hidden]) {
+  width: fit-content;
+  padding: 11px 17px;
+  border: 1px solid rgba(214, 233, 255, .2);
+  border-radius: 22px 22px 22px 8px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .02) 70%), rgba(34, 58, 104, .6);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .34);
+  color: var(--text);
+}
+
+@media (max-width: 760px) {
+  .inci.kobalt .uygulama #sohbet #sohbet-olaylar .sohbet-olay:is([data-tur="metin"], [data-tur="hata"]) { max-width: 94%; padding-inline: 15px; }
+  .inci.kobalt .uygulama #sohbet #sohbet-olaylar .sohbet-olay[data-tur="operator"] { max-width: 86%; }
+}
