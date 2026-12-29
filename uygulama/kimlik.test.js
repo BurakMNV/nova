@@ -3,6 +3,7 @@
 // Etiket testleri Türkçe metni bekler; makinenin dilinden bağımsız olsun.
 process.env.NOVA_DIL = 'tr';
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -28,8 +29,8 @@ const {
 } = require('./kimlik.js');
 const { sunucuYoneticisiOlustur } = require('./sunucu.js');
 
-function geciciKlasor(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchestra-kimlik-test-'));
+function geciciKlasor(t, kok = os.tmpdir()) {
+  const dir = fs.mkdtempSync(path.join(kok, 'orchestra-kimlik-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -329,23 +330,90 @@ describe('Electron kısayol kopyası', () => {
 
 describe('görev çubuğu bilgisi', () => {
   const kimlik = { ad: 'Nova', appUserModelId: NOVA_AUMID };
-  const ortak = { uygulamaDizini: 'C:\\N V\\resources\\app', ikonYolu: 'C:\\N V\\resources\\assets\\nova.ico', kimlik };
+  const ortak = { uygulamaDizini: 'C:\\N V\\resources\\app', kimlik };
+  it('paketli ve paketsiz sürümlerde simge yolu ve indeksi döndürmez', () => {
+    for (const paketli of [true, false]) {
+      const bilgi = gorevCubuguBilgisi({ ...ortak, paketli, execPath: 'C:\\N V\\Nova.exe' });
+      assert.equal(Object.hasOwn(bilgi, 'appIconPath'), false, 'appIconPath dönmemeli');
+      assert.equal(Object.hasOwn(bilgi, 'appIconIndex'), false, 'appIconIndex dönmemeli');
+    }
+  });
   it('kurulu sürümde yalnız kendi exe dosyasını açar', () => {
     assert.deepEqual(gorevCubuguBilgisi({ ...ortak, paketli: true, execPath: 'C:\\N V\\Nova.exe' }), {
-      appId: NOVA_AUMID, appIconPath: ortak.ikonYolu, appIconIndex: 0,
+      appId: NOVA_AUMID,
       relaunchCommand: '"C:\\N V\\Nova.exe"', relaunchDisplayName: 'Nova',
     });
   });
   it('kaynaktan çalışırken uygulama klasörünü de verir', () => {
-    assert.equal(gorevCubuguBilgisi({ ...ortak, execPath: 'C:\\e\\electron.exe' }).relaunchCommand,
-      '"C:\\e\\electron.exe" "C:\\N V\\resources\\app"');
+    assert.deepEqual(gorevCubuguBilgisi({ ...ortak, execPath: 'C:\\e\\electron.exe' }), {
+      appId: NOVA_AUMID,
+      relaunchCommand: '"C:\\e\\electron.exe" "C:\\N V\\resources\\app"', relaunchDisplayName: 'Nova',
+    });
   });
-  it('simge pakete girer ve main.js onu paketteki yerinden okur', () => {
+  it('paketli Electron, BrowserWindow için nova.ico dosyasını boş olmayan bir simge olarak yükler', {
+    skip: process.platform !== 'win32',
+  }, (t) => {
     const { build } = require('./package.json');
     assert.equal(build.appId, NOVA_AUMID);
     assert.equal(build.asar, false);
-    assert.ok(build.extraResources.some(({ to }) => to === 'assets'));
-    assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'nova.ico')));
-    assert.match(fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8'), /IKON_YOL = path\.join\(__dirname, '\.\.', 'assets', 'nova\.ico'\)/);
+    assert.ok(build.extraResources.some(({ from, to }) => from === '../dist/paket/assets' && to === 'assets'));
+
+    const electronYolu = [
+      path.join(__dirname, 'node_modules', 'electron', 'dist', 'electron.exe'),
+      path.join(__dirname, '..', 'dist', 'kurulum', 'win-unpacked', 'Nova.exe'),
+    ].find((yol) => fs.existsSync(yol));
+    assert.ok(electronYolu, 'Electron kurulmalı veya win-unpacked paketi hazır olmalı');
+
+    // Nova.exe, dağıtılan uygulama gibi resources/app dizininden açılır.
+    const kok = geciciKlasor(t, __dirname);
+    const electronDizini = path.dirname(electronYolu);
+    for (const dosya of fs.readdirSync(electronDizini, { withFileTypes: true })) {
+      if (!dosya.isFile()) continue;
+      const ad = dosya.name === path.basename(electronYolu) ? 'Nova.exe' : dosya.name;
+      fs.linkSync(path.join(electronDizini, dosya.name), path.join(kok, ad));
+    }
+    fs.cpSync(path.join(electronDizini, 'locales'), path.join(kok, 'locales'), { recursive: true });
+    const uygulamaDizini = path.join(kok, 'resources', 'app');
+    const ikonYolu = path.join(kok, 'resources', 'assets', 'nova.ico');
+    fs.mkdirSync(uygulamaDizini, { recursive: true });
+    fs.mkdirSync(path.dirname(ikonYolu), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '..', 'assets', 'nova.ico'), ikonYolu);
+    fs.writeFileSync(path.join(uygulamaDizini, 'package.json'), JSON.stringify({ name: 'nova-simge-testi', main: 'denetim.cjs' }));
+    fs.writeFileSync(path.join(uygulamaDizini, 'denetim.cjs'), `
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      const { createRequire } = require('node:module');
+      const { compileFunction } = require('node:vm');
+      const electron = require('electron');
+      const { app, nativeImage } = electron;
+      process.on('unhandledRejection', (err) => { console.error(err); app.exit(1); });
+      const denetlenenElectron = Object.create(electron, {
+        BrowserWindow: { value: class extends electron.BrowserWindow {
+          constructor(secenekler) {
+            assert.equal(app.isPackaged, true);
+            const beklenen = nativeImage.createFromPath(${JSON.stringify(ikonYolu)});
+            assert.equal(beklenen.isEmpty(), false, 'Paketli nova.ico boş');
+            assert.equal(secenekler.icon.isEmpty(), false, 'Pencere simgesi boş');
+            assert.deepEqual(secenekler.icon.toPNG(), beklenen.toPNG());
+            super(secenekler);
+            process.stdout.write('Nova simgesi yüklendi\\n', () => app.exit(0));
+          }
+        } },
+      });
+      const mainYolu = ${JSON.stringify(path.join(__dirname, 'main.js'))};
+      const novaRequire = createRequire(mainYolu);
+      const novaMain = compileFunction(fs.readFileSync(mainYolu, 'utf8'), ['require', '__dirname'], { filename: mainYolu });
+      novaMain((ad) => ad === 'electron' ? denetlenenElectron : novaRequire(ad), __dirname);
+    `);
+    const sonuc = spawnSync(path.join(kok, 'Nova.exe'), ['--duman'], {
+      cwd: kok,
+      env: { ...process.env, NOVA_APPDATA: kok, APPDATA: kok, LOCALAPPDATA: kok, TEMP: kok, TMP: kok },
+      encoding: 'utf8',
+      timeout: 20_000,
+      windowsHide: true,
+    });
+    assert.ifError(sonuc.error);
+    assert.equal(sonuc.status, 0, sonuc.stderr || sonuc.stdout);
+    assert.match(sonuc.stdout, /Nova simgesi yüklendi/);
   });
 });

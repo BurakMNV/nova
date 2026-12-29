@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { pencereyiTepsiyeGonder } = require('./tepsi.js');
-const { app, BrowserWindow, dialog, Menu, Notification, Tray, session, shell, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, Menu, Notification, Tray, session, shell, screen, ipcMain, nativeImage } = require('electron');
 const {
   ilkWindowsTercihiniKur,
   tercihOku,
@@ -65,7 +65,6 @@ if (app.isPackaged) {
   fs.mkdirSync(process.env.NOVA_VERI, { recursive: true });
 }
 const panelAdresi = () => PANEL_URL;
-const pencereIkonu = () => NOVA_IKON_YOL;
 const DUMAN_MODU = process.argv.includes('--duman');
 const BEKLE_MODU = process.argv.includes('--uyandirma-bekle');
 const kardesAcikMi = () => kardesSurecCanliMi(kimlik.kardesPidDosyasi, {
@@ -559,7 +558,7 @@ function pencereOlustur() {
     paintWhenInitiallyHidden: !tepside,
     backgroundColor: '#040c1d',
     autoHideMenuBar: true,
-    icon: pencereIkonu(),
+    icon: nativeImage.createFromPath(NOVA_IKON_YOL),
     webPreferences: {
       preload: path.join(__dirname, 'ekran.js'),
       contextIsolation: true,
@@ -569,10 +568,10 @@ function pencereOlustur() {
     },
   });
 
-  // Görev çubuğu simgesini kısayol aramasına bırakma: pencere kendi simgesini ve yeniden açma komutunu taşır.
+  // Windows 11, setAppDetails simgesi için önbellekteki boş simgeyi pencere simgesinin önüne koyabiliyor.
   if (process.platform === 'win32') {
     pencere.setAppDetails(gorevCubuguBilgisi({
-      paketli: app.isPackaged, execPath: process.execPath, uygulamaDizini: __dirname, ikonYolu: NOVA_IKON_YOL, kimlik,
+      paketli: app.isPackaged, execPath: process.execPath, uygulamaDizini: __dirname, kimlik,
     }));
   }
   anaPencere = pencere;

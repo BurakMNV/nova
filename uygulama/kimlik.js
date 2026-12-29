@@ -194,14 +194,12 @@ function electronKisayolunuKaldir({ programlar, electronYolu, appUserModelId, sh
 }
 
 /**
- * Görev çubuğuna sabitlenen pencerenin simgesi, adı ve yeniden açma komutu.
+ * Görev çubuğuna sabitlenen pencerenin kimliği, adı ve yeniden açma komutu.
  * Kurulu sürümde exe kendini açar; kaynaktan çalışırken electron.exe'ye uygulama klasörü verilir.
  */
-function gorevCubuguBilgisi({ paketli = false, execPath, uygulamaDizini, ikonYolu, kimlik }) {
+function gorevCubuguBilgisi({ paketli = false, execPath, uygulamaDizini, kimlik }) {
   return {
     appId: kimlik.appUserModelId,
-    appIconPath: ikonYolu,
-    appIconIndex: 0,
     relaunchCommand: paketli ? `"${execPath}"` : `"${execPath}" "${uygulamaDizini}"`,
     relaunchDisplayName: kimlik.ad,
   };
