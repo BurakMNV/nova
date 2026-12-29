@@ -30,6 +30,8 @@ work goes to the right agent while you watch it run.**
 - **One team from what you have.** Jobs go to Claude Code, the Codex CLI (GPT) or the Antigravity
   CLI (Gemini) — only the ones you have connected. Sessions, jobs and results update live, and any
   job can be stopped.
+- **No folder needed.** Start a job without choosing a project and let Nova find files by name on all your fixed disks. System
+  and hidden folders and files that look like secrets are left out.
 - **Limits at a glance.** 5-hour and weekly usage for each connected subscription.
 - **Computer abilities.** Everyday actions (open an app or file, volume, brightness, media, windows,
   screenshots, clipboard, timers, power) and in-app clicking and typing, with approval for anything
@@ -50,7 +52,8 @@ before an older version replaces a newer one.
   from this repository, then choose **More info → Run anyway**. `SHA256SUMS.txt` on the release page has the checksum.
 - The first launch downloads the Claude connection (Anthropic's Agent SDK, about 175 MB) from npm. It has its own license,
   so it is not part of the installer.
-- Your settings and data live in `%APPDATA%\Nova` and survive updates and uninstalls.
+- Your settings and data live in `%APPDATA%\Nova` and survive updates and uninstalls. Keep your own files out of the folder
+  Nova is installed in: updates and uninstalls replace or delete that whole folder.
 - Nova asks GitHub for a newer release when it opens and every six hours, and shows **Update available**. One click downloads it,
   checks its SHA-256 and reopens Nova. Nothing is installed until you click. (From 1.1.1 or older, run the new installer once.)
 - Voice needs no Python and no graphics card. The first launch downloads the engine ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT)
@@ -156,7 +159,7 @@ Copy `config.example.json` to `config.json` and change what you need. `~` means 
 | `port` | `4545` | Port of the panel (`1024`–`65535`). |
 | `claudeHome` | `~/.claude` | Claude Code folder (session logs, skills, commands). |
 | `projeKokleri` | `[]` | Folders scanned one level deep for the project list. |
-| `allowedRoots` | `[]` | Extra folders the assistant may browse and read (your home folder is always allowed). |
+| `allowedRoots` | `[]` | Extra folders the assistant may browse and read, for example on a removable drive. Fixed disks are already included, except system and hidden folders and files that look like secrets. |
 | `budgetScript` | `""` | Optional script that prints GPT/Gemini quota JSON. Off when empty. |
 | `codexWrapperScript` | `""` | Optional wrapper for GPT jobs. Empty means plain `codex exec`. |
 | `geminiWrapperScript` | `""` | Optional wrapper for Gemini jobs. Empty uses a detected CLI. |

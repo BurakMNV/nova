@@ -30,6 +30,8 @@ istediğini söylersin, iş doğru ajana gider, sen de çalışmasını izlersin
 - **Elindekilerden tek ekip.** İşler Claude Code'a, Codex CLI'a (GPT) ya da Antigravity CLI'a
   (Gemini) gider; yalnız bağladıklarına. Oturumlar, işler ve sonuçlar canlı güncellenir, her iş
   durdurulabilir.
+- **Klasör seçmek şart değil.** Proje seçmeden iş başlat; Nova dosyaları bütün sabit disklerinde adıyla bulur. Sistem klasörleri,
+  gizli klasörler ve gizli bilgi içerebilecek dosyalar dışarıda kalır.
 - **Limitler tek bakışta.** Bağlı her aboneliğin 5 saatlik ve haftalık kullanımı.
 - **Bilgisayar yetenekleri.** Günlük işler (uygulama ya da dosya açma, ses, parlaklık, medya,
   pencereler, ekran görüntüsü, pano, zamanlayıcı, güç) ve uygulama içinde tıklama ve yazma; riskli
@@ -50,7 +52,8 @@ eskisi kurulacaksa önce uyarır.
   indirdiğinden emin ol, sonra **Ek bilgi → Yine de çalıştır** de. Doğrulama özeti sürüm sayfasındaki `SHA256SUMS.txt` dosyasında.
 - İlk açılışta Claude bağlantısı (Anthropic Agent SDK, yaklaşık 175 MB) npm'den iner. Kendi lisansı olduğu için
   kurulum dosyasında yer almaz.
-- Ayarların ve verilerin `%APPDATA%\Nova` klasöründe durur; güncellemede ve kaldırmada silinmez.
+- Ayarların ve verilerin `%APPDATA%\Nova` klasöründe durur; güncellemede ve kaldırmada silinmez. Nova'nın kurulu olduğu
+  klasöre kendi dosyanı koyma: güncelleme ve kaldırma o klasörün tamamını siler.
 - Nova açılınca ve altı saatte bir GitHub'da yeni sürüm arar, varsa **Güncelleme var** der. Tek tıkla indirir, SHA-256 özetini
   doğrular ve yeniden açılır. Sen tıklamadan bir şey kurulmaz. (1.1.1 ve öncesinden bir kez yeni kurulum dosyasını çalıştır.)
 - Ses için Python da ekran kartı da gerekmez. İlk açılışta motor ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), MIT) ve "Hey Nova"
@@ -155,7 +158,7 @@ tailscale serve --bg 4755
 | `port` | `4545` | Panelin portu (`1024`–`65535`). |
 | `claudeHome` | `~/.claude` | Claude Code klasörü (oturum kayıtları, skill'ler, komutlar). |
 | `projeKokleri` | `[]` | Proje listesi için bir seviye taranan klasörler. |
-| `allowedRoots` | `[]` | Asistanın göz atıp okuyabileceği ek klasörler (ev klasörün her zaman izinli). |
+| `allowedRoots` | `[]` | Asistanın göz atıp okuyabileceği ek klasörler, örneğin çıkarılabilir bir disk. Sabit diskler zaten dahildir; sistem klasörleri, gizli klasörler ve gizli bilgi içerebilecek dosyalar hariç. |
 | `budgetScript` | `""` | GPT/Gemini kota JSON'u basan isteğe bağlı betik. Boşsa kapalı. |
 | `codexWrapperScript` | `""` | GPT işleri için isteğe bağlı sarıcı. Boşsa doğrudan `codex exec`. |
 | `geminiWrapperScript` | `""` | Gemini işleri için isteğe bağlı sarıcı. Boşsa algılanan CLI çalışır. |
