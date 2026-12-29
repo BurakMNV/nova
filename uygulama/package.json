@@ -2,7 +2,7 @@
   "name": "nova-app",
   "version": "1.2.1",
   "private": true,
-  "description": "Nova desktop shell (Electron)",
+  "description": "Nova — Personal AI Assistant",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -15,7 +15,7 @@
   "build": {
     "appId": "Nova.Panel",
     "productName": "Nova",
-    "copyright": "AGPL-3.0 · github.com/BurakMNV/nova",
+    "copyright": "AGPL-3.0 · BurakMNV · github.com/BurakMNV/nova",
     "asar": false,
     "npmRebuild": false,
     "directories": {
@@ -75,12 +75,21 @@
       "target": "nsis"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
+      "unicode": true,
       "artifactName": "Nova-Setup-${version}.${ext}",
       "createDesktopShortcut": false,
       "createStartMenuShortcut": false,
       "deleteAppDataOnUninstall": false,
+      "displayLanguageSelector": false,
+      "installerLanguages": [
+        "en_US",
+        "tr_TR"
+      ],
+      "runAfterFinish": true,
       "include": "kurulum/ek.nsh"
     }
   }

@@ -11,6 +11,12 @@ const paket = path.join(kok, 'dist', 'paket');
 const onbellek = path.join(kok, 'dist', 'onbellek');
 const calistir = (komut, cwd) => execFileSync(komut, { cwd, stdio: 'inherit', shell: true });
 
+for (const bmp of ['welcome.bmp', 'page.bmp', 'header.bmp']) {
+  if (!existsSync(path.join(kok, 'uygulama', 'kurulum', bmp))) {
+    throw new Error(`Eksik kurulum görseli: uygulama/kurulum/${bmp} (önce 'node scripts/kurulum-gorsel.mjs' çalıştırın).`);
+  }
+}
+
 rmSync(paket, { recursive: true, force: true });
 mkdirSync(paket, { recursive: true });
 mkdirSync(onbellek, { recursive: true });
@@ -50,4 +56,11 @@ mkdirSync(node);
 const ic = zipAdi.replace('.zip', '');
 execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', zip, '-C', node, '--strip-components=1', `${ic}/node.exe`, `${ic}/LICENSE`]);
 
-calistir('npx --yes electron-builder@26.18.0 --win nsis --x64 --publish never', path.join(kok, 'uygulama'));
+const uygulamaDir = path.join(kok, 'uygulama');
+let electronBayrak = '';
+if (!existsSync(path.join(uygulamaDir, 'node_modules', 'electron', 'package.json'))) {
+  const kilit = JSON.parse(readFileSync(path.join(uygulamaDir, 'package-lock.json'), 'utf8'));
+  const electronSurum = kilit?.packages?.['node_modules/electron']?.version;
+  if (electronSurum) electronBayrak = ` -c.electronVersion=${electronSurum}`;
+}
+calistir(`npx --yes electron-builder@26.18.0 --win nsis --x64 --publish never${electronBayrak}`, uygulamaDir);
