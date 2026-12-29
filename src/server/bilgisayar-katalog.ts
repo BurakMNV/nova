@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { ROOT, VERI_KOKU } from './config.ts';
 // @ts-expect-error Tarayıcı modülündeki saf maskeleme yardımcıları.
 import { bulutMetniMaskele, gizliDesenleriTemizle, hassasVeriTemizle } from '../../public/alice.js';
-import { ALICE_KLASOR_KOKLERI, agYoluMu, aliceDosyaYoluCoz, aliceKlasorYoluCoz, baglantiMi, gizliDosyaMi, gizliKlasor, sistemYolu } from './klasor.ts';
+import { ALICE_KLASOR_KOKLERI, agYoluMu, aliceDosyaYoluCoz, aliceKlasorYoluCoz, baglantiMi, gizliDosyaMi, gizliKlasor, sistemYolu, uzunKok } from './klasor.ts';
 import {
   BilgisayarUi,
   BilgisayarUiHatasi,
@@ -592,7 +592,7 @@ export async function yerelDosyaAra(secenek: AramaKokleri & {
       gorulen.add(yol.toLowerCase());
       if (!arananYerler.includes(etiket)) arananYerler.push(etiket);
       const gercek = await realpath(yol).catch(() => undefined);
-      if (!gercek || gercek.toLowerCase() !== path.resolve(yol).toLowerCase()) continue;
+      if (!gercek || uzunKok(gercek).toLowerCase() !== uzunKok(yol).toLowerCase()) continue;
       if (uygun(path.basename(yol), true) || uygun(etiket, true)) await ekle(yol, true);
       seviye.push(yol);
     }

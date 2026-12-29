@@ -20,7 +20,8 @@ class SpeakerFilterTest(unittest.TestCase):
             speaker.embed.return_value = np.ones(256)
             samples = np.zeros(16000, dtype=np.float32)
             with patch("alice_ses_izi.REQUIRED", marker):
-                self.assertTrue(wake_allowed(samples, 30, speaker))
+                # Ayar kapalıyken sunucu (sesIziUygunMu) buraya hiç gelmez; dosya yoksa doğrulama kapalı kalır.
+                self.assertFalse(wake_allowed(samples, 30, speaker))
                 with patch.object(Path, "stat", side_effect=PermissionError):
                     self.assertFalse(wake_allowed(samples, 30, speaker))
                 speaker.embed.assert_not_called()

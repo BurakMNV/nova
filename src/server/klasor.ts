@@ -73,9 +73,24 @@ function kokKlasoruMu(yol: string): boolean {
   return path.parse(yol).root === yol;
 }
 
+// Uzun kullanıcı adında Windows geçici ve ev klasörünü kısa adla verir (C:\Users\UZUNAD~1). Yalnız bu kök kısmı açılır:
+// geri kalanındaki kısa ad gizli dosya adını saklayabileceği için reddedilmeye devam eder.
+const KISA_KOKLER = process.platform !== 'win32' ? [] : [tmpdir(), homedir(), VERI_KOKU]
+  .map((kok) => path.resolve(kok)).filter((kok) => /~\d/.test(kok))
+  .flatMap((kok) => { try { return [[kok, realpathSync.native(kok)] as const]; } catch { return []; } });
+
+export function uzunKok(yol: string): string {
+  const tam = path.resolve(yol);
+  for (const [kisa, uzun] of KISA_KOKLER) {
+    if (tam.toLowerCase() === kisa.toLowerCase()) return uzun;
+    if (tam.toLowerCase().startsWith(kisa.toLowerCase() + path.sep)) return uzun + tam.slice(kisa.length);
+  }
+  return tam;
+}
+
 function yolEsitMi(a: string, b: string): boolean {
-  const na = path.resolve(a);
-  const nb = path.resolve(b);
+  const na = uzunKok(a);
+  const nb = uzunKok(b);
   return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
 }
 
@@ -181,7 +196,7 @@ export function gizliKlasor(yol: string): boolean {
 /** Nova'nın kendi verisi (kasadaki ekler) ve geçici klasör AppData altındadır; yalnız bu iki kökün içi serbesttir. */
 export function novaAlaniMi(yol: string): boolean {
   return [path.join(VERI_KOKU, 'data'), tmpdir()].some((kok) => {
-    const goreli = path.relative(path.resolve(kok), path.resolve(yol));
+    const goreli = path.relative(uzunKok(kok), uzunKok(yol));
     return goreli !== '..' && !goreli.startsWith('..' + path.sep) && !path.isAbsolute(goreli) && !gizliKlasor(goreli);
   });
 }
