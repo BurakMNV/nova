@@ -299,7 +299,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     // Yazma alanı yığının altına giriyorsa sınır odur; yanından geçiyorsa ekranın altına kadar inilir.
     const sutun = kutu.getBoundingClientRect();
     const altta = dok?.width && dok.right > sutun.left && dok.left < sutun.right;
-    const alan = (altta ? Math.min(dok.top, innerHeight) : innerHeight) - yer.top - 22; // 10 yığının üst boşluğu, 12 altta kalan pay
+    const alan = (altta ? Math.min(dok.top, innerHeight) : innerHeight) - yer.top - 32;
     const boylar = kartlar.map((e) => e.offsetHeight);
     if (bas >= kartlar.length) bas = 0;
     const sayfa = sayfayaSig(boylar, alan, bas);
@@ -310,6 +310,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     const kalan = kartlar.length - sayfa.son;
     const yazi = kalan ? `+${kalan} kart daha` : 'Başa dön';
     if (fazla.textContent !== yazi) fazla.textContent = yazi;
+    fazla.dataset.istif = String(Math.min(2, kalan));
     fazla.hidden = kartlar.length === sayfa.son - bas;
   }
   const tasimPlanla = () => {
@@ -387,11 +388,11 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     ac.setAttribute('aria-expanded',String(s.acik));
     ac.setAttribute('aria-label',s.acik?'Sohbeti küçült':'Sohbetin tamamını aç');
     if (!s.acik && s.mesajlar.length<2 && !s.mesajlar.some(m=>uzunMu(m.metin))) ac.hidden=true;
-    const kapat=dugme('×',()=>{
+    const kapat=dugme('×',()=>kartKaldir(el,()=>{
       k.gizli=true;
       ciz();
       gizliAc?.focus({preventScroll:true});
-    },'balon-kapat');
+    }),'balon-kapat');
     kapat.setAttribute('aria-label','Sohbet kartını gizle');
     ust.append(ac,kapat);
     for (const m of s.acik ? s.mesajlar : s.mesajlar.slice(-1)) {
@@ -459,17 +460,18 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     if (k.tip==='sohbet') return sohbetKarti(k);
     const el=eleman('article','balon');
     el.dataset.tip=k.tip;
+    if (k.ajan) el.dataset.ajan=k.ajan;
     if (k.teslim) el.dataset.teslim=k.teslim;
     const ust=eleman('header','');
     if (k.teslim==='tamam') ust.append(onaySimgesi());
     ust.append(eleman('span','',yazi(k.baslik)));
     if (k.adet > 1) ust.append(eleman('small','balon-sayi',String(k.adet)));
-    const kapat=dugme('×',()=>{
+    const kapat=dugme('×',()=>kartKaldir(el,()=>{
       k.gizli=true;
       if (k.id==='grafik') kayitlar.delete('grafik');
       ciz();
       ac.focus({preventScroll:true});
-    },'balon-kapat');
+    }),'balon-kapat');
     kapat.setAttribute('aria-label','Kartı gizle');
     ust.append(kapat);
     const metin=eleman('p','',yazi(k.metin));
@@ -628,7 +630,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
       const durum=aktif?'Çalışıyor':hata?'Kontrol gerekli':yanit?'Yanıt geldi':is.durum==='tamam'?'Tamamlandı':'Bekliyor';
       const yeniTeslim = !ilk && eski && eski !== 'tamam' && is.durum === 'tamam';
       if (yeniTeslim) globalThis.window?.dispatchEvent?.(new Event('orkestra:teslim'));
-      ekle(id,{tip:aktif?'is':hata?'hata':'yanit',teslim:is.durum==='tamam'?'tamam':undefined,baslik:ajan+' · '+durum, metin:metin.slice(0,4000),isId:is.id,
+      ekle(id,{ajan:is.ajan,tip:aktif?'is':hata?'hata':'yanit',teslim:is.durum==='tamam'?'tamam':undefined,baslik:ajan+' · '+durum, metin:metin.slice(0,4000),isId:is.id,
         rapor,imza:JSON.stringify([durum,metin.slice(0,4000),rapor]),kalici:aktif,grup:is.proje || undefined,etiket:'Göreve git',eylem:()=>isAc(is.id)});
     }
     for (const b of bekleyen) {
@@ -695,4 +697,30 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     return true;
   }
   return {guncelle,goster,analizAc,ilerleme};
+}
+
+// Çıkıştan sonra yalnız gerçekten yer değiştiren satırları eski konumlarından kaydır.
+export function kartKaldir(el, kaldir) {
+  if (!el.getAnimations || document.documentElement.dataset.hareket === 'az') return kaldir();
+  if (el.dataset.ayriliyor) return;
+  el.dataset.ayriliyor = 'true';
+  const cikis = el.getAnimations().find(a => a.animationName === 'nova-ayril');
+  function bitir() {
+    const satirlar = [...(el.parentElement?.children || [])].filter(s => s !== el && !s.hidden);
+    const konum = satirlar.map(s => s.offsetTop);
+    delete el.dataset.ayriliyor;
+    kaldir();
+    satirlar.forEach((s, i) => {
+      const fark = konum[i] - s.offsetTop;
+      if (!fark || !s.isConnected || s.hidden) return;
+      s.style.setProperty('--eski-yer', fark + 'px');
+      s.dataset.kaydir = 'true';
+      const kayma = s.getAnimations().find(a => a.animationName === 'nova-kay');
+      const temizle = () => { delete s.dataset.kaydir; s.style.removeProperty('--eski-yer'); };
+      if (kayma) kayma.finished.then(temizle, temizle);
+      else temizle();
+    });
+  }
+  if (cikis) cikis.finished.then(bitir, bitir);
+  else bitir();
 }

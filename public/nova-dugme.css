@@ -1,0 +1,118 @@
+/* Nova mat cam: bütün düğme ve alanların tek tarifi, en son yüklenir. Kurallar docs/TASARIM-CAM.md.
+   Gövde buzlu ve düz; ışık yalnız ince kenarda gezer. Kenar pseudo-öğe istemez: iç gölge halka, iki kısa parıltı zeminde.
+   :not(#_) üçlüsü bileşen dosyalarındaki kimlikli kuralları geçmek içindir. */
+@property --parilti { syntax: "<percentage>"; inherits: false; initial-value: 26%; }
+
+html.inci.kobalt[data-tema]:not(#_):not(#_):not(#_) {
+  --c-isik:
+    radial-gradient(ellipse 32% 1.6px at var(--parilti) 0, rgba(255, 255, 255, .74), transparent),
+    radial-gradient(ellipse 26% 1.6px at calc(100% - var(--parilti)) 100%, rgba(255, 255, 255, .44), transparent);
+  --c-halka: inset 0 0 0 1px rgba(255, 255, 255, .15), inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 9px 14px -11px rgba(255, 255, 255, .3);
+  --c-dip: 0 1px 2px rgba(0, 0, 0, .2), 0 8px 18px -9px rgba(2, 6, 24, .55);
+
+  /* 1. Düğmeler (:where: aşağıdaki renkli hâller bunu yenebilsin) */
+  & :where(
+    .arac, #odak-dugme, .kapat, #sohbet-kapat, #sol-ayrinti-kapat, #merkez-kapat, #hafiza-kapat, #deneme-kapat, .kurulum-kapat,
+    .balon-git, .balon-kapat, .balon-fazla, #uyari-seridi button:not(#uyari-adet), #uyari-liste button, #uyari-geri-al,
+    .is-hizli-durdur, .detay :is(.kontroller, .mesaj, .soru-kutusu) button, .soru-baglanti, .onay-karti .onay-kontrol button, #onay-kartlari button:not(summary),
+    #teslim-filtre-temizle, .pano-dugme, .pano-filtre,
+    #sohbet-ust button, #sohbet-soru button:not(.soru-secenek), .sohbet-karar button, .sohbet-yeni, .sohbet-kod-kopyala,
+    #gorsel-ekle, #komut-mikrofon, #komut-gonder, #komut-yeni-is, #proje, #proje-yeni, #proje-yeni-ac, #kutu-cipler button,
+    #tam-ekran, #alice-ust-konus, #alice-uyandirma, #limit-yenile, #kapalilari-goster, #alice-tekrar,
+    #gunluk-form button, #plan-form > button, #hafiza form button, #deneme-adimlar button, .kurulum-ikincil, .kurulum-birincil
+  ) {
+    --govde: var(--d-cam);
+    background-color: transparent;
+    background-image: var(--c-isik), var(--govde);
+    background-repeat: no-repeat;
+    background-size: auto;
+    background-position: 0 0;
+    border: 0;
+    box-shadow: var(--c-halka), var(--c-dip);
+    color: var(--y-1);
+    font-weight: 600;
+    text-shadow: none;
+    &:hover:not(:disabled, [aria-disabled=true]) { --govde: var(--d-cam-ust); --parilti: 64%; }
+    &:is(:disabled, [aria-disabled=true]) { --govde: linear-gradient(rgba(255, 255, 255, .06)); color: var(--y-3); box-shadow: var(--c-halka); }
+    &:is([aria-pressed=true], [aria-expanded=true]) { --govde: var(--d-cam-ust); }
+  }
+
+  /* Doğrudan sahnenin üstünde duranlar: gerçek buz ve yazıyı taşıyan koyu taban */
+  & .uygulama > .ust .arac, & #odak-dugme, & .balon-fazla, & .sohbet-yeni, & #alice-tekrar {
+    background-color: var(--d-taban);
+    backdrop-filter: var(--d-blur);
+  }
+
+  /* 2. Birincil: bir görünümde en çok bir mavi */
+  & :is(
+    .onay-ver, .soru-baglanti, .mesaj button[type=submit], .soru > button[type=submit], .sohbet-karar button:first-child,
+    .pano-karar .pano-dugme.karar, #komut:is(:has(#komut-metin:not(:placeholder-shown)), :has(#kutu-gorseller:not([hidden])), :has(#alice-ekler:not([hidden]))) #komut-gonder, #proje-yeni-ac, #plan-form > button:last-of-type,
+    #hafiza-not-form button[type=submit], .kurulum-birincil, #alice-ust-konus[aria-pressed=true]
+  ):not(:disabled, [aria-disabled=true]) {
+    --govde: var(--d-mavi);
+    color: #fff;
+    &:hover { --govde: linear-gradient(180deg, rgba(86, 164, 255, .9), rgba(36, 124, 246, .86)); }
+  }
+  & .pano-karar ~ .pano-karar .pano-dugme.karar:not(:disabled) { --govde: var(--d-cam); &:hover { --govde: var(--d-cam-ust); } }
+
+  /* 3. Yıkıcı onay ve kayıt */
+  & :is([data-onay=true], #komut-mikrofon[aria-pressed=true], .mikrofon[aria-pressed=true]) { --govde: var(--d-kirmizi) !important; color: #fff !important; }
+  & #alice-uyandirma[aria-pressed=true] { --govde: linear-gradient(180deg, rgba(72, 214, 112, .34), rgba(40, 170, 80, .3)); color: #c9f7d6; }
+
+  /* 4. Alanlar: içe oturmuş cam */
+  & :is(input:is([type=text], [type=search], [type=time], [type=date], [type=datetime-local], [type=password], [type=number], [type=url], :not([type])),
+    select, .detay textarea, dialog textarea, .apple-sec-tetik) {
+    background-color: rgba(255, 255, 255, .065);
+    border: 0;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 -10px 16px -14px rgba(255, 255, 255, .22);
+    &:hover { background-color: rgba(255, 255, 255, .09); }
+    &:focus-visible { background-color: rgba(255, 255, 255, .1); outline: 2px solid var(--r-mavi); outline-offset: 1px; }
+  }
+
+  /* 5. Onay kutusu ve anahtar */
+  & input[type=checkbox] {
+    min-width: 0; min-height: 0; width: 22px; height: 22px; aspect-ratio: 1; padding: 0; flex: none; justify-self: start;
+    border: 0; border-radius: 7px;
+    background-color: rgba(255, 255, 255, .08);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .32), inset 0 1px 0 rgba(255, 255, 255, .24);
+    &:checked { background-color: rgba(28, 118, 240, .92); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3), inset 0 1px 0 rgba(255, 255, 255, .4); }
+  }
+  & [role=switch] { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), inset 0 1px 0 rgba(255, 255, 255, .2); }
+
+  /* 6. Seçili hap ve menü satırı aynı camdan */
+  & :is(#filtreler button[aria-pressed=true], .pano-filtre[aria-pressed=true], .kurulum-secim button[aria-pressed=true]) {
+    background-color: transparent;
+    background-image: var(--c-isik), var(--d-cam-ust);
+    background-repeat: no-repeat;
+    box-shadow: var(--c-halka), var(--c-dip);
+    color: var(--y-1);
+  }
+  & .pano-filtre:not([aria-pressed=true]) { --govde: linear-gradient(rgba(255, 255, 255, .07)); box-shadow: var(--c-halka); color: var(--y-2); }
+
+  /* 7. Kürenin altındaki hedef satırı: eskiden yazının arkasında kahverengi şerit vardı */
+  & #cekirdek .merkez .alice-hedef:not([hidden]) {
+    width: fit-content;
+    max-width: min(90cqw, 420px);
+    margin: 10px auto 0;
+    padding: 7px 16px;
+    border-radius: var(--k-hap);
+    background: var(--d-cam) var(--d-taban);
+    backdrop-filter: var(--d-blur);
+    box-shadow: var(--c-halka), var(--c-dip);
+    font: var(--t-alt);
+    letter-spacing: 0;
+    color: var(--y-1);
+  }
+  & #cekirdek #merkez-alt { background: none; border: 0; box-shadow: none; }
+
+  /* 8. Küçük hizalar */
+  & :is(h1, h2)[tabindex="-1"]:focus-visible { outline: none; }
+  & #komut button#proje-yeni { place-content: center; align-content: center; min-height: 0; &::before { margin: auto; } }
+  & #sohbet :is(#sohbet-soru, .sohbet-olay:is([data-tur=plan], [data-tur=izin], [data-tur=soru])) { width: 100%; max-width: 780px; }
+  & #sol-ayrinti #oturumlar-liste { border-radius: var(--k-kart); overflow: hidden; }
+}
+
+html.inci.kobalt[data-tema]:not([data-hareket=az]):not(#_):not(#_):not(#_) :is(button, [role=button]):not(#alice-konus, .profil) {
+  transition: --parilti 460ms var(--h-yumusak), background-color var(--h-hizli) ease, color var(--h-hizli) ease, box-shadow var(--h-hizli) ease,
+    opacity var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay), translate var(--h-uzun) var(--h-yay);
+}

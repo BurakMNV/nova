@@ -1,0 +1,70 @@
+/* Nova yüzey dili (29 Ara 2026). Son yüklenen katmanın temeli: yalnız belirteçler ve ortak davranış.
+   Kurallar docs/TASARIM-CAM.md'de. Bileşenler: nova-isler, nova-sohbet, nova-pencere, nova-pano. */
+html.inci.kobalt[data-tema] {
+  /* Malzeme: arkadaki sahneyi emen nötr koyu cam. Kart cam değildir, camın üstündeki dolgudur. */
+  --m-cam: rgba(20, 23, 33, .72);
+  --m-cam-kalin: rgba(22, 25, 35, .86);
+  --m-blur: blur(40px) saturate(180%);
+  --m-dolgu: rgba(255, 255, 255, .07);
+  --m-dolgu-2: rgba(255, 255, 255, .11);
+  --m-dolgu-3: rgba(255, 255, 255, .16);
+  --m-cizgi: rgba(255, 255, 255, .1);
+  --m-kenar: inset 0 0 0 .5px rgba(255, 255, 255, .16), inset 0 1px 0 rgba(255, 255, 255, .1);
+  --m-golge: 0 24px 64px -16px rgba(0, 0, 0, .6), 0 4px 16px rgba(0, 0, 0, .24);
+  --m-golge-kucuk: 0 8px 24px -8px rgba(0, 0, 0, .5);
+
+  /* Mat cam: gövde buzlu ve düz, ışık yalnız ince kenarda gezer.
+     Kenar, 1px maskeli ::before halkasıdır: --d-kenar. Sol üstte ve sağ altta birer kısa parıltı. */
+  --d-cam: linear-gradient(180deg, rgba(255, 255, 255, .17), rgba(255, 255, 255, .11));
+  --d-cam-ust: linear-gradient(180deg, rgba(255, 255, 255, .25), rgba(255, 255, 255, .17));
+  --d-cam-ic: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .1));
+  --d-mavi: linear-gradient(180deg, rgba(58, 146, 255, .82), rgba(22, 108, 232, .78));
+  --d-kirmizi: linear-gradient(180deg, rgba(240, 88, 82, .82), rgba(204, 48, 46, .78));
+  --d-kenar:
+    radial-gradient(58px 14px at 26% 0, rgba(255, 255, 255, .95), rgba(255, 255, 255, 0)),
+    radial-gradient(46px 12px at 76% 100%, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0)),
+    linear-gradient(150deg, rgba(255, 255, 255, .46), rgba(255, 255, 255, .14) 38%, rgba(255, 255, 255, .1) 62%, rgba(255, 255, 255, .32));
+  --d-golge: inset 0 8px 14px -10px rgba(255, 255, 255, .22), 0 1px 2px rgba(0, 0, 0, .2), 0 8px 20px -8px rgba(2, 6, 24, .5);
+  --d-blur: blur(22px) saturate(150%);
+  --d-taban: rgba(12, 18, 34, .34); /* sahnenin üstündeki düğmede background-color: parlak ışıkta yazı okunur */
+
+  /* Yazı katmanları */
+  --y-1: rgba(255, 255, 255, .95);
+  --y-2: rgba(235, 240, 255, .72);
+  --y-3: rgba(235, 240, 255, .58);
+  --t-baslik: 700 22px/1.2 var(--yazi);
+  --t-bolum: 600 17px/1.3 var(--yazi);
+  --t-ana: 600 15px/1.4 var(--yazi);
+  --t-govde: 450 15px/1.55 var(--yazi);
+  --t-alt: 500 13px/1.4 var(--yazi);
+
+  /* Renk yalnız anlam taşır */
+  --r-mavi: #0a84ff;
+  --r-mavi-yazi: #6cb6ff;
+  --r-yesil: #30d158;
+  --r-amber: #ffb340;
+  --r-kirmizi: #ff6961;
+  --r-claude: #ff9f6b;
+  --r-gpt: #5fd6a4;
+  --r-gemini: #b79cff;
+
+  /* Köşe: dıştaki = içteki + aradaki boşluk */
+  --k-pencere: 28px;
+  --k-kart: 18px;
+  --k-kontrol: 12px;
+  --k-hap: 999px;
+
+  /* Hareket: yay eğrileri. Giriş yaylanır, çıkış kısa ve sakindir. */
+  --h-yay: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.1, 1.078 30.1%, 1.049 32.5%, .994 37.3%, .981 40.2%, .974 43.4%, .975 46.8%, .997 57.8%, 1.004 65.8%, 1);
+  --h-yumusak: cubic-bezier(.32, .72, 0, 1);
+  --h-cikis: cubic-bezier(.4, 0, 1, 1);
+  --h-hizli: 180ms;
+  --h-orta: 320ms;
+  --h-uzun: 480ms;
+}
+
+/* Basınca hafifçe küçülür, bırakınca yayla geri gelir. */
+html.inci.kobalt[data-tema]:not([data-hareket=az]) .nova-bas {
+  transition: scale var(--h-uzun) var(--h-yay), background-color var(--h-hizli) ease, opacity var(--h-hizli) ease;
+}
+html.inci.kobalt[data-tema]:not([data-hareket=az]) .nova-bas:active { scale: .96; transition-duration: 90ms; }

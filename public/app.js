@@ -1,5 +1,5 @@
 import { denemeKur } from './deneme.js';
-import { baloncukKur, gorevAnalizi, sessizHariciOturum } from './baloncuk.js';
+import { baloncukKur, gorevAnalizi, sessizHariciOturum, kartKaldir } from './baloncuk.js';
 import { merkezKur } from './merkez.js';
 import { hafizaKur } from './hafiza.js';
 import { modelSor, sonrakiAdim } from './rehber.js';
@@ -15,6 +15,23 @@ import { aliceKur, gizliDesenleriTemizle, wavYap } from './alice.js';
 import { hamCiktiMi, hamCiktiOzeti } from './hamcikti.js';
 
 const $ = (id) => document.getElementById(id);
+const isKisayollari = document.createElement('div');
+isKisayollari.className = 'is-kisayollar';
+$('grafik-ac').before(isKisayollari);
+for (const [id, cizgi] of [
+  ['grafik-ac', 'M4 4v14a2 2 0 0 0 2 2h14M9 15v-4m5 4V5m5 10V8'],
+  ['merkez-ac', 'M8 4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Zm0 8 3 3 5-6'],
+  ['hafiza-ac', 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
+]) {
+  const simge = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  simge.setAttribute('viewBox', '0 0 24 24');
+  simge.setAttribute('aria-hidden', 'true');
+  const yol = document.createElementNS(simge.namespaceURI, 'path');
+  yol.setAttribute('d', cizgi);
+  simge.append(yol);
+  $(id).prepend(simge);
+  isKisayollari.append($(id));
+}
 const solAyrinti = solBolumleriKur($('sol'), {
   sohbet: {
     mumkun: () => Boolean(sohbetSecimi),
@@ -980,13 +997,14 @@ function satirOlustur(is) {
   const satir = {
     el, veri: is, dugme: sec('is-dugme'), detay: sec('detay'), ajan: sec('is-ajan'),
     gorev: sec('is-gorev'), proje: sec('is-proje'), sure: sec('is-sure'), durum: sec('is-durum'),
-    saat: sec('is-saat'), dosyaAdet: sec('is-dosya-adet'), meta: sec('is-meta'), veriAkisi: sec('veri-akisi'),
+    saat: sec('is-saat'), dosyaAdet: sec('is-dosya-adet'), meta: sec('is-meta'),
     soru: sec('soru-kutusu'), akis: sec('akis'), gunluk: sec('gunluk'), oturumNotu: sec('oturum-notu'),
     ozet: sec('ozet'), hata: sec('is-hata'), dosyalar: sec('dosyalar'), mesaj: sec('mesaj'),
     kontroller: sec('kontroller'), hizliDurdur, claudeda, hizliHata,
     durdurOnay: false, durdurZamanlayici: undefined,
   };
-  satir.detay.before(hizliDurdur, claudeda, hizliHata);
+  satir.detay.before(hizliDurdur, hizliHata);
+  satir.dugme.append(claudeda);
   el.dataset.id = is.id;
   satir.detay.id = 'detay-' + ++detayNo;
   satir.dugme.setAttribute('aria-controls', satir.detay.id);
@@ -1001,7 +1019,7 @@ function satirOlustur(is) {
     if (!satir.durdurOnay) {
       satir.durdurOnay = true;
       hizliDurdur.dataset.onay = 'true';
-      hizliDurdur.textContent = 'Emin misin? (3 sn)';
+      hizliDurdur.textContent = 'Durdur?';
       hizliDurdur.setAttribute('aria-label', 'Durdurmayı onayla: ' + satir.veri.gorev);
       hizliDurdur.title = 'Durdurmak için tekrar tıkla';
       hataGoster(hizliHata);
@@ -1101,7 +1119,7 @@ function satirZamani(satir) {
   const teslim = !gorunurAktif(is);
   const sureMetni = gecen(is.basladi, teslim ? Date.parse(bitis(is)) : sureAni);
   metin(satir.sure, sureMetni);
-  const metaParcalari = [satir.tekGrup && is.proje ? klasor(is.proje) : '', modelAdi(is.model, is.ajan), eforAdi(is.efor), sureMetni].filter(Boolean);
+  const metaParcalari = [modelAdi(is.model, is.ajan), eforAdi(is.efor), is.proje && klasor(is.proje)].filter(Boolean);
   metin(satir.meta, metaParcalari.join(' · '), true);
 }
 
@@ -1116,7 +1134,7 @@ function satirYamala(satir, is) {
   satir.el.dataset.tur = is.tur;
   satir.el.dataset.durum = gorunenDurum;
   satir.el.dataset.teslim = String(teslim);
-  metin(satir.ajan, isAjanlari[is.ajan].toUpperCase());
+  metin(satir.ajan, isAjanlari[is.ajan]);
   metin(satir.gorev, is.gorev, true);
   satir.dugme.title = is.gorev;
   metin(satir.proje, klasor(is.proje));
@@ -1130,7 +1148,6 @@ function satirYamala(satir, is) {
   gorunur(satir.sure, true);
   gorunur(satir.dosyaAdet, teslim && dosyaSayisi > 0);
   gorunur(satir.meta, !teslim);
-  if (satir.veriAkisi) gorunur(satir.veriAkisi, !teslim && gorunenDurum === 'calisiyor');
 
   const durdurulabilir = !teslim && is.durum === 'calisiyor' && (baskan || is.tur === 'serit');
   const claudeda = !teslim && oturum;
@@ -1364,17 +1381,17 @@ function uyariSeridiniYaz() {
   if (liste.length <= 1) uyariListeAcik = false;
   const listeEl = $('uyari-liste');
   if (uyariListeAcik && liste.length > 1) {
-    listeEl.replaceChildren(...liste.slice(1).map((oge) => {
+    listeyiYamala(listeEl, liste.slice(1), (oge) => [oge.id, oge.metin], (oge) => {
       const li = dugum('li');
       const yazi = dugum('span', '', oge.metin);
       const gizle = dugum('button', 'ust-dugme', 'Gizle');
       gizle.type = 'button';
       gizle.setAttribute('aria-label', 'Bu uyarıyı gizle (2 sa)');
       gizle.title = 'Bu uyarıyı gizle (2 sa)';
-      gizle.addEventListener('click', () => uyariGizleId(oge.id));
+      gizle.addEventListener('click', () => kartKaldir(li, () => uyariGizleId(oge.id)));
       li.append(yazi, gizle);
       return li;
-    }));
+    });
   }
   gorunur(listeEl, uyariListeAcik && liste.length > 1);
   if (!uyari) return;
@@ -1392,8 +1409,11 @@ function uyariSeridiniYaz() {
 
 $('uyari-gizle').addEventListener('click', () => {
   if (!gosterilenUyari) return;
-  uyariGizleId(gosterilenUyari.id);
-  if (!gosterilenUyari) $('uyari-geri-al')?.focus({ preventScroll: true });
+  const { id } = gosterilenUyari;
+  kartKaldir($('uyari-seridi'), () => {
+    uyariGizleId(id);
+    if (!gosterilenUyari) $('uyari-geri-al')?.focus({ preventScroll: true });
+  });
 });
 $('uyari-geri-al').addEventListener('click', () => {
   if (!sonGizlenenUyari) return;
@@ -1441,7 +1461,7 @@ function onayKartiOlustur(onay) {
     return dugme;
   });
   kontrol.append(...dugmeler, bilgi);
-  kart.append(dugum('p', 'onay-etiket', `${ASISTAN_ADI.toLocaleUpperCase('tr-TR')} ONAY İSTİYOR`), baslik,
+  kart.append(dugum('p', 'onay-etiket', `${ASISTAN_ADI} onay istiyor`), baslik,
     dugum('p', 'onay-ozet', onay.ozet), hedef, talimat, kontrol);
   kart.onay = { veri: onay, hedef, bilgi, dugmeler };
   return kart;
@@ -1681,7 +1701,6 @@ function durumYamala(yeni) {
       satirlar.set(is.id, satir);
       yeniSatirlar.push(satir);
     }
-    satir.tekGrup = false;
     satirYamala(satir, is);
     if (simdiAktif) {
       gorunur(satir.el, true);
@@ -1718,14 +1737,6 @@ function durumYamala(yeni) {
     grup.projeAd.title = veri.proje || '';
     gorunur(grup.projeAd, Boolean(projeAdi));
     metin(grup.adet, toplam + ' iş');
-    if (tekIs) {
-      const tekEl = veri.anaOgeler[0] || veri.seritOgeler[0];
-      const tekSatir = tekEl && satirlar.get(tekEl.dataset.id);
-      if (tekSatir) {
-        tekSatir.tekGrup = true;
-        satirZamani(tekSatir);
-      }
-    }
     gorunur(grup.anaListe, veri.anaOgeler.length > 0);
     gorunur(grup.seritListe, veri.seritOgeler.length > 0);
     sirala(grup.anaListe, veri.anaOgeler);

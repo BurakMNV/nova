@@ -23,24 +23,69 @@ function focusMode(on) {
   focus.setAttribute('aria-label', focus.title);
 }
 focus.addEventListener('click',()=>focusMode(!app.hasAttribute('data-odak')));
-const easing='cubic-bezier(.2,.85,.24,1)';
-// Nova'da menülerin açılıp kapanması CSS'te (kobalt.css, @starting-style); burada yalnız Alice'inki sürer.
-const cssMenu=document.documentElement.classList.contains('kobalt');
+const easing='cubic-bezier(.32,.72,0,1)';
+const springEasing='linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.1, 1.078 30.1%, 1.049 32.5%, .994 37.3%, .981 40.2%, .974 43.4%, .975 46.8%, .997 57.8%, 1.004 65.8%, 1)';
+// Nova'da menülerin ve pencerelerin açılıp kapanması CSS'te (nova-pencere.css, @starting-style + allow-discrete).
+const cssMenu=true;
 const pending=new WeakMap();
+
+// Pencere veya diyalogun transform-origin noktasını onu açan düğmeye hizalar.
+function kaynakOriginAyarla(hedef, tetik) {
+  if (!hedef || !tetik?.getBoundingClientRect) return;
+  const tr = tetik.getBoundingClientRect();
+  const hr = hedef.getBoundingClientRect();
+  if (!tr.width || !hr.width || !hr.height) return;
+  const sx = tr.left + tr.width / 2 - hr.left;
+  const sy = tr.top + tr.height / 2 - hr.top;
+  const x = Math.round(Math.max(-hr.width * 0.35, Math.min(hr.width * 1.35, sx)));
+  const y = Math.round(Math.max(-hr.height * 0.35, Math.min(hr.height * 1.35, sy)));
+  hedef.style.transformOrigin = `${x}px ${y}px`;
+}
+
+// İçerik satırlarını 24 ms arayla, en çok 8 satır olarak yayla arkadan getirir.
+function satirlariGecikmeliAc(kapsayici, secici) {
+  if (!kapsayici || motion.matches || document.documentElement.dataset.hareket === 'az') return;
+  const ogeler = [...kapsayici.querySelectorAll(secici)].filter((el) => !el.hidden && el.offsetParent !== null).slice(0, 8);
+  ogeler.forEach((oge, i) => {
+    oge.animate?.(
+      [{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }],
+      { delay: 24 * i, duration: 340, fill: 'backwards', easing },
+    );
+  });
+}
+
+globalThis.__novaAcilis = { origin: kaynakOriginAyarla, basamak: satirlariGecikmeliAc };
+
 function panelVisible(panel,show){
+  const cssPano = panel.id === 'ayarlar' || panel.id === 'sol';
+  if (cssPano) {
+    const tetik = document.querySelector(`.ust [data-pano="${panel.id}"]`);
+    const degisti = panel.hidden === show;
+    panel.inert = !show;
+    panel.hidden = !show;
+    if (show && degisti) {
+      kaynakOriginAyarla(panel, tetik);
+      panel.dispatchEvent(new Event('alice:yerlesim'));
+      satirlariGecikmeliAc(
+        panel,
+        panel.id === 'ayarlar' ? '.ayar-kutu, #alice-ust' : '.sol-bolum',
+      );
+    }
+    return;
+  }
   if (!pending.has(panel) && panel.hidden===!show)return;
   pending.get(panel)?.cancel();
   pending.delete(panel);
   panel.inert=!show;
   if(motion.matches || !panel.animate){panel.hidden=!show;return;}
   panel.hidden=false;
-  const side=panel.id==='sol'?-1:1;
-  const settings=panel.id==='ayarlar';
-  const from={opacity:0,transform:settings?'translateY(-14px) scale(.92)':'translateX('+side*38+'px) scale(.955)'};
-  const mid={opacity:1,transform:'scale(1.006)',offset:.74};
+  const tetik = document.querySelector(`.ust [data-pano="${panel.id}"]`);
+  kaynakOriginAyarla(panel, tetik);
+  const from={opacity:0,transform:'translateY(-8px) scale(.94)'};
+  const closeTo={opacity:0,transform:'translateY(-4px) scale(.97)'};
   const to={opacity:1,transform:'translate(0) scale(1)'};
-  const animation=panel.animate(show?[from,mid,to]:[to,from],{
-    duration:show?460:200,easing:show?easing:'cubic-bezier(.45,0,.7,1)'
+  const animation=panel.animate(show?[from,to]:[to,closeTo],{
+    duration:show?480:180,easing:show?springEasing:'cubic-bezier(.4,0,1,1)'
   });
   pending.set(panel,animation);
   animation.onfinish=()=>{
@@ -49,8 +94,8 @@ function panelVisible(panel,show){
     panel.hidden=!show;
     if(show)panel.dispatchEvent(new Event('alice:yerlesim'));
   };
-  if(show) [...panel.children].filter(child=>!child.hidden&&!child.matches('.kapat,.yer-tut')).slice(0,10).forEach((child,i)=>{
-    child.animate([{opacity:0,translate:'0 12px',scale:.98},{opacity:1,translate:'0 0',scale:1}],{delay:45+38*i,duration:360,fill:'backwards',easing});
+  if(show) [...panel.children].filter(child=>!child.hidden&&!child.matches('.kapat,.yer-tut,.pano-ust')).slice(0,8).forEach((child,i)=>{
+    child.animate([{opacity:0,translate:'0 8px'},{opacity:1,translate:'0 0'}],{delay:24*i,duration:340,fill:'backwards',easing});
   });
 }
 function openPanel(id, restore = false) {
@@ -83,7 +128,14 @@ for (const button of toggles) {
   const baslik=document.createElement('strong');
   baslik.className='pano-baslik';
   baslik.textContent=(button.getAttribute('aria-label')||'').split(' · ')[0];
-  $(id).prepend(close,baslik);
+  if (id === 'ayarlar' || id === 'sol') {
+    const ust = document.createElement('header');
+    ust.className = 'pano-ust';
+    ust.append(baslik, close);
+    $(id).prepend(ust);
+  } else {
+    $(id).prepend(close,baslik);
+  }
   button.onclick=()=>{
     openPanel(app.dataset.acik === id ? '' : id);
     if (app.dataset.acik) close.focus({preventScroll:true});
@@ -335,6 +387,114 @@ const dilSecimi = $('dil');
 if (dilSecimi && window.novaDil) dilSecimi.value = window.novaDil.kod;
 enhanceAppleSelect(dilSecimi);
 const appleSpeed = enhanceAppleSelect(speed);
+
+// Ayarlar ve Sol paneli iOS/macOS gruplu listeler hâline getirir (mevcut düğümleri koruyarak).
+function ayarlariGrupla() {
+  const ayarlar = $('ayarlar');
+  if (!ayarlar || ayarlar.dataset.gruplu) return;
+  ayarlar.dataset.gruplu = '1';
+
+  const satirYap = (sol, sag, ekSinif = '') => {
+    const s = document.createElement('div');
+    s.className = 'ayar-satir' + (ekSinif ? ' ' + ekSinif : '');
+    if (sol) s.append(sol);
+    if (sag) s.append(sag);
+    return s;
+  };
+  const etiketKume = (etiket, not) => {
+    const k = document.createElement('div');
+    k.className = 'ayar-etiket';
+    if (etiket) k.append(etiket);
+    if (not) k.append(not);
+    return k;
+  };
+  const secimKume = (selectEl) => {
+    const k = document.createElement('div');
+    k.className = 'ayar-kontrol';
+    const sarmal = selectEl?.nextElementSibling?.classList.contains('apple-sec') ? selectEl.nextElementSibling : null;
+    if (selectEl) k.append(selectEl);
+    if (sarmal) k.append(sarmal);
+    return k;
+  };
+
+  const ekran = ayarlar.querySelector('section.ekran:not(#uyandirma-ayarlar)');
+  if (ekran) {
+    const baslik = $('ekran-baslik');
+    const g1 = document.createElement('div');
+    g1.className = 'ayar-kutu';
+    g1.append(
+      satirYap($('boyut-etiket'), secimKume(size)),
+      satirYap(full, output, 'ayar-satir-ekran'),
+      satirYap(etiketKume(ekran.querySelector('label[for="dagit"]'), $('dagit-not')), secimKume($('dagit'))),
+      satirYap(etiketKume($('ucretli-api-etiket'), $('ucretli-api-not')), $('ucretli-api')),
+    );
+    const g2 = document.createElement('div');
+    g2.className = 'ayar-kutu';
+    const sifirla = $('yer-sifirla');
+    if (sifirla) sifirla.style.removeProperty('grid-column');
+    g2.append(
+      satirYap(ekran.querySelector('label[for="alice-animasyon"]'), secimKume($('alice-animasyon'))),
+      satirYap(etiketKume($('oyun-modu-etiket'), $('oyun-modu-not')), $('oyun-modu')),
+      satirYap(ekran.querySelector('label[for="donus"]'), secimKume(speed)),
+      satirYap(sifirla, null, 'ayar-satir-eylem'),
+    );
+    ekran.replaceChildren(baslik, g1, g2);
+  }
+
+  const aliceUst = $('alice-ust');
+  if (aliceUst) {
+    const durum = $('alice-ust-durum');
+    const konus = $('alice-ust-konus');
+    const durdur = $('alice-kapat');
+    aliceUst.replaceChildren(
+      satirYap(durum, konus, 'ayar-satir-ses'),
+      satirYap(durdur, null, 'ayar-satir-eylem ayar-satir-tehlike'),
+    );
+  }
+
+  const uyandirma = $('uyandirma-ayarlar');
+  if (uyandirma) {
+    const baslik = $('uyandirma-baslik');
+    const etiket = uyandirma.querySelector('label[for="alice-uyandirma"]');
+    const dugme = $('alice-uyandirma');
+    const masaustu = $('uyandirma-masaustu');
+    const g = document.createElement('div');
+    g.className = 'ayar-kutu';
+    g.append(satirYap(etiket, dugme));
+    if (masaustu) g.append(masaustu);
+    uyandirma.replaceChildren(baslik, g);
+  }
+
+  const linkler = document.createElement('div');
+  linkler.className = 'ayar-kutu ayar-linkler';
+  const saatKutu = ayarlar.querySelector('.saat-kutusu');
+  for (const id of ['kurulum-ac', 'asistan-ac', 'telefon-ac', 'skydive-ac', 'deneme-ac', 'bildirim']) {
+    const el = $(id);
+    if (el) linkler.append(el);
+  }
+  const cikis = document.createElement('div');
+  cikis.className = 'ayar-kutu ayar-cikis';
+  const kapat = $('panel-kapat');
+  if (kapat) cikis.append(kapat);
+  if (saatKutu) saatKutu.before(linkler, cikis);
+  else ayarlar.append(linkler, cikis);
+}
+
+function soluGrupla() {
+  const sol = $('sol');
+  if (!sol || sol.dataset.gruplu) return;
+  sol.dataset.gruplu = '1';
+  const grup = document.createElement('div');
+  grup.className = 'sol-grup';
+  for (const secici of ['.oturumlar', '.ajanlar', '.limitler']) {
+    const bolum = sol.querySelector(secici);
+    if (bolum) grup.append(bolum);
+  }
+  sol.append(grup);
+}
+
+ayarlariGrupla();
+soluGrupla();
 speed.value=restore('donus',speed,'1');
 appleSpeed?.sync();
 speed.onchange=()=>{ save('donus',speed.value); appleSpeed?.sync(); };

@@ -246,7 +246,7 @@ function renderOnce() {
   for (const gecis of sayiGecisleri.values()) sayiyiYaz(gecis.el, gecis.hedef);
 }
 
-const AJAN_RENKLERI = { claude: '#e0895f', gpt: '#46c99c', gemini: '#8f9dff' };
+const AJAN_RENKLERI = { claude: '#ff9f6b', gpt: '#5fd6a4', gemini: '#b79cff' };
 const HAT_ACILARI = { claude: -152, gpt: 180, gemini: 152 };
 const HAT_GECIKME = { claude: '0s', gpt: '-0.66s', gemini: '-1.33s' };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -362,6 +362,10 @@ function vurguyuSil(el) {
 function hareketiGuncelle() {
   kok.toggleAttribute('data-canli-gizli', document.hidden);
   hatCizimIste();
+  if (!arayuzHareketEtkin()) {
+    panoAnimasyonlariniDurdur(true);
+    sekmeGostergeKonumla(false);
+  }
   if (etkin()) return;
   for (const [anahtar, gecis] of sayiGecisleri) sayiyiBitir(anahtar, gecis);
   for (const [animasyon, bitir] of animasyonlar) {
@@ -371,10 +375,266 @@ function hareketiGuncelle() {
   for (const el of document.querySelectorAll(vurgular)) vurguyuSil(el);
 }
 
+/* ==========================================================================
+   Nova pano hareket koreografisi: kayan sekme hapı, yönlü pano geçişi,
+   sıralı kart gelişi (en çok 8), grafik çubuk büyümesi (tek sefer) ve zil yayı
+   ========================================================================== */
+
+const SEKME_SIRASI = ['orkestra', 'ajanlar', 'projeler', 'analiz', 'sohbet'];
+const panoAnimasyonlari = new Set();
+let sekmeGosterge = null;
+let oncekiHapKonum = null;
+let hapAnimasyon = null;
+let oncekiSekme = null;
+let analizGrafikOynatildi = false;
+
+// orkestraSahneDuraklat yalnız arka WebGL sahnesini duraklatır; pano hareketleri yalnız html[data-hareket=az] ile kapanır.
+function arayuzHareketEtkin() {
+  return kok.dataset.hareket !== 'az' && !document.hidden;
+}
+
+function yayEgrisi() {
+  const deger = getComputedStyle(kok).getPropertyValue('--h-yay').trim();
+  return deger || 'cubic-bezier(.22, 1, .36, 1)';
+}
+
+function panoOynat(el, kareler, secenekler) {
+  if (!el?.animate) return null;
+  const animasyon = el.animate(kareler, secenekler);
+  panoAnimasyonlari.add(animasyon);
+  const temizle = () => panoAnimasyonlari.delete(animasyon);
+  animasyon.finished.then(temizle, temizle);
+  return animasyon;
+}
+
+function panoAnimasyonlariniDurdur(hapDahil = false) {
+  if (hapDahil && hapAnimasyon) {
+    hapAnimasyon.cancel();
+    hapAnimasyon = null;
+  }
+  for (const animasyon of panoAnimasyonlari) animasyon.cancel();
+  panoAnimasyonlari.clear();
+}
+
+function aktifSekmeAdi() {
+  const secili = document.querySelector('#orta-sekmeler [role="tab"][aria-selected="true"]');
+  return secili?.dataset.orkestraSekme || 'orkestra';
+}
+
+function sekmeGostergeKonumla(canlandir = false) {
+  const kapsayici = document.getElementById('orta-sekmeler');
+  if (!kapsayici || !sekmeGosterge) return;
+  const aktif = kapsayici.querySelector('[role="tab"][aria-selected="true"]');
+  if (!aktif) return;
+  const x = aktif.offsetLeft;
+  const w = aktif.offsetWidth;
+  if (!w) return;
+
+  if (hapAnimasyon) {
+    hapAnimasyon.cancel();
+    hapAnimasyon = null;
+  }
+
+  const onceki = oncekiHapKonum;
+  oncekiHapKonum = { x, w };
+  sekmeGosterge.style.width = `${w}px`;
+  sekmeGosterge.style.transform = `translateX(${x}px)`;
+
+  if (!canlandir || !arayuzHareketEtkin() || !onceki || (onceki.x === x && onceki.w === w) || !sekmeGosterge.animate) return;
+
+  const dx = x - onceki.x;
+  const oran0 = onceki.w / w;
+  const esnemePx = Math.min(28, Math.abs(dx) * 0.24);
+  const esnekW = Math.max(onceki.w, w) + esnemePx;
+  const esnekOran = esnekW / w;
+  const basMerkez = onceki.x + onceki.w / 2;
+  const sonMerkez = x + w / 2;
+  const ortaMerkez = basMerkez + (sonMerkez - basMerkez) * 0.54;
+  const ortaX = ortaMerkez - esnekW / 2;
+  const yon = Math.sign(dx);
+
+  hapAnimasyon = sekmeGosterge.animate(
+    [
+      { transform: `translateX(${onceki.x}px) scaleX(${oran0.toFixed(4)}) scaleY(1)`, offset: 0 },
+      { transform: `translateX(${ortaX.toFixed(2)}px) scaleX(${esnekOran.toFixed(4)}) scaleY(0.91)`, offset: 0.30 },
+      { transform: `translateX(${(x + yon * 2.5).toFixed(2)}px) scaleX(1.02) scaleY(1.015)`, offset: 0.66 },
+      { transform: `translateX(${x}px) scaleX(1) scaleY(1)`, offset: 1 },
+    ],
+    { duration: 460, easing: 'cubic-bezier(.22, 1, .36, 1)' },
+  );
+  const aktifAnim = hapAnimasyon;
+  aktifAnim.finished.then(() => { if (hapAnimasyon === aktifAnim) hapAnimasyon = null; }, () => { if (hapAnimasyon === aktifAnim) hapAnimasyon = null; });
+}
+
+function analizGrafigiHazirla(canlandir = false) {
+  const pano = document.getElementById('orkestra-pano-analiz');
+  if (!pano || pano.hidden) return;
+  const svg = pano.querySelector('.pano-grafik svg');
+  if (!svg) return;
+  const cubuklar = [...svg.querySelectorAll('rect')];
+  for (const r of cubuklar) {
+    r.setAttribute('rx', '6');
+    r.setAttribute('ry', '6');
+  }
+  if (!canlandir || analizGrafikOynatildi || !arayuzHareketEtkin() || !cubuklar.length) return;
+  analizGrafikOynatildi = true;
+  const tabanCizgi = svg.querySelector('line:not([stroke-dasharray])');
+  const tabanY = Number(tabanCizgi?.getAttribute('y1')) || 158;
+  const sutunlar = [...new Set(cubuklar.map((r) => r.getAttribute('x')))];
+  for (const r of cubuklar) {
+    const sira = Math.max(0, sutunlar.indexOf(r.getAttribute('x')));
+    r.style.transformBox = 'view-box';
+    r.style.transformOrigin = `0px ${tabanY}px`;
+    panoOynat(
+      r,
+      [
+        { transform: 'scaleY(0)', opacity: 0.4 },
+        { transform: 'scaleY(1)', opacity: 1 },
+      ],
+      {
+        duration: 520,
+        delay: sira * 32,
+        easing: 'cubic-bezier(.22, 1, .36, 1)',
+        fill: 'backwards',
+      },
+    );
+  }
+}
+
+function sekmeGecisiOynat() {
+  const hedef = aktifSekmeAdi();
+  const onceki = oncekiSekme;
+  oncekiSekme = hedef;
+  sekmeGostergeKonumla(onceki !== null && onceki !== hedef);
+
+  if (hedef !== 'analiz') analizGrafikOynatildi = false;
+  if (!onceki || onceki === hedef) {
+    if (hedef === 'analiz') analizGrafigiHazirla(true);
+    return;
+  }
+
+  panoAnimasyonlariniDurdur();
+  if (!arayuzHareketEtkin()) {
+    if (hedef === 'analiz') analizGrafigiHazirla(false);
+    return;
+  }
+
+  const eskiIndeks = SEKME_SIRASI.indexOf(onceki);
+  const yeniIndeks = SEKME_SIRASI.indexOf(hedef);
+  const yon = yeniIndeks >= eskiIndeks ? 1 : -1;
+  const yay = yayEgrisi();
+
+  if (hedef === 'ajanlar' || hedef === 'projeler' || hedef === 'analiz') {
+    const pano = document.getElementById('orkestra-pano-' + hedef);
+    if (pano && !pano.hidden) {
+      panoOynat(
+        pano,
+        [
+          { opacity: 0, transform: `translateX(${yon * 24}px) scale(0.985)`, offset: 0 },
+          { opacity: 1, offset: 0.42 },
+          { opacity: 1, transform: 'translateX(0) scale(1)', offset: 1 },
+        ],
+        { duration: 480, easing: yay, fill: 'backwards' },
+      );
+
+      const ogeler = [...pano.querySelectorAll('.pano-ajan, .pano-karar, .pano-satir, .pano-proje, .pano-metrik, .pano-grafik, .pano-limit')].slice(0, 8);
+      ogeler.forEach((oge, i) => {
+        panoOynat(
+          oge,
+          [
+            { opacity: 0, transform: 'translateY(10px) scale(0.985)', offset: 0 },
+            { opacity: 1, offset: 0.5 },
+            { opacity: 1, transform: 'none', offset: 1 },
+          ],
+          { duration: 420, delay: 20 + i * 24, easing: yay, fill: 'backwards' },
+        );
+      });
+
+      if (hedef === 'analiz') analizGrafigiHazirla(true);
+    }
+  } else if (hedef === 'orkestra') {
+    const cekirdekPanel = document.getElementById('cekirdek-panel');
+    if (cekirdekPanel && !cekirdekPanel.hidden) {
+      // gunes.js'in aynı anda başlattığı dikey kaydırmayı susturup küreyi öne çıkar.
+      cekirdekPanel.getAnimations().forEach((a) => a.cancel());
+      panoOynat(
+        cekirdekPanel,
+        [
+          { opacity: 0, transform: 'scale(0.955)' },
+          { opacity: 1, transform: 'scale(1)' },
+        ],
+        { duration: 480, easing: yay, fill: 'backwards' },
+      );
+    }
+  }
+}
+
+function sekmeKapsuluKur() {
+  const kapsayici = document.getElementById('orta-sekmeler');
+  if (!kapsayici) return;
+  sekmeGosterge = kapsayici.querySelector('.sekme-gosterge');
+  if (!sekmeGosterge) {
+    sekmeGosterge = document.createElement('span');
+    sekmeGosterge.className = 'sekme-gosterge';
+    sekmeGosterge.setAttribute('aria-hidden', 'true');
+    kapsayici.prepend(sekmeGosterge);
+  }
+  kok.classList.add('nova-sekme-hazir');
+  oncekiSekme = aktifSekmeAdi();
+  let sonGenislik = kapsayici.clientWidth;
+  requestAnimationFrame(() => {
+    sonGenislik = kapsayici.clientWidth;
+    sekmeGostergeKonumla(false);
+  });
+  document.fonts?.ready?.then(() => {
+    sonGenislik = kapsayici.clientWidth;
+    sekmeGostergeKonumla(false);
+  });
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      const yeniGenislik = kapsayici.clientWidth;
+      if (Math.abs(yeniGenislik - sonGenislik) <= 4) return;
+      sonGenislik = yeniGenislik;
+      sekmeGostergeKonumla(false);
+    }).observe(kapsayici);
+  }
+}
+
+function zilRozetiniIzle() {
+  const rozet = document.getElementById('bekleyen-adet');
+  if (!rozet || typeof MutationObserver !== 'function') return;
+  let sonMetin = rozet.hidden ? '' : rozet.textContent;
+  new MutationObserver(() => {
+    const yeniMetin = rozet.hidden ? '' : rozet.textContent;
+    if (yeniMetin && yeniMetin !== sonMetin && arayuzHareketEtkin() && rozet.animate) {
+      rozet.animate(
+        [
+          { scale: 0.45, opacity: 0.3 },
+          { scale: 1, opacity: 1 },
+        ],
+        { duration: 420, easing: yayEgrisi() },
+      );
+    }
+    sonMetin = yeniMetin;
+  }).observe(rozet, { attributes: true, attributeFilter: ['hidden'], childList: true, characterData: true, subtree: true });
+}
+
+function analizPanosunuIzle() {
+  const analizPano = document.getElementById('orkestra-pano-analiz');
+  if (!analizPano || typeof MutationObserver !== 'function') return;
+  new MutationObserver(() => analizGrafigiHazirla(false)).observe(analizPano, { childList: true });
+}
+
 window.addEventListener('orkestra:render-once', renderOnce);
 window.addEventListener('orkestra:render-sonra', renderSonra);
-window.addEventListener('orkestra:sekme', hatCizimIste);
-window.addEventListener('resize', hatCizimIste, { passive: true });
+window.addEventListener('orkestra:sekme', () => {
+  hatCizimIste();
+  sekmeGecisiOynat();
+});
+window.addEventListener('resize', () => {
+  hatCizimIste();
+  sekmeGostergeKonumla(false);
+}, { passive: true });
 document.fonts?.ready?.then(hatCizimIste);
 document.querySelector('.sol')?.addEventListener('scroll', hatCizimIste, { passive: true });
 hareket.addEventListener('change', hareketiGuncelle);
@@ -387,4 +647,7 @@ document.addEventListener('animationend', ({ animationName, target }) => {
   if ((animationName === 'canli-durum-supur' && satir?.dataset.canliDurum === 'normal')
       || (animationName === 'canli-durum-halka' && satir?.dataset.canliDurum === 'sorun')) vurguyuSil(satir);
 });
+sekmeKapsuluKur();
+zilRozetiniIzle();
+analizPanosunuIzle();
 hareketiGuncelle();

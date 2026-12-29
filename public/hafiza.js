@@ -68,6 +68,8 @@ export function hafizaKur({ istek, demo }) {
   $('hafiza-ac').onclick = () => {
     bilgi(demo ? 'Demo · Notlar yalnız bu sekmede tutulur.' : '');
     dialog.showModal();
+    globalThis.__novaAcilis?.origin?.(dialog, $('hafiza-ac'));
+    globalThis.__novaAcilis?.basamak?.(dialog, '.merkez-ic > section');
     $('hafiza-kapat').focus();
     oku();
   };

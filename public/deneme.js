@@ -43,6 +43,8 @@ export function denemeKur($,demo) {
   guncelle(false);
   $('deneme-ac').onclick=()=>{
     pencere.showModal();
+    globalThis.__novaAcilis?.origin?.(pencere, $('deneme-ac'));
+    globalThis.__novaAcilis?.basamak?.(pencere, '#deneme-adimlar > label');
     const sirada=liste.querySelector('input:not(:checked)');
     if(sirada)sirada.closest('label').scrollIntoView({block:'center'});
   };

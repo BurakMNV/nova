@@ -1,0 +1,2863 @@
+/* Nova pencere: Ayarlar, Sol panel, Ayrıntı diyalogu, Görev merkezi, Hafıza merkezi,
+   Test rehberi, Kurulum/Asistan/Telefon/Ekran kontrolü ve Apple açılır menüleri.
+   Bağlayıcı tasarım kuralları: docs/TASARIM-CAM.md · Temel belirteçler: public/nova-temel.css */
+
+/* Ek yerel belirteçler (nova-temel.css üzerinde eksik olan perde, anahtar ve anlam dolguları) */
+html.inci.kobalt[data-tema] {
+  --m-perde: rgba(4, 7, 15, .52);
+  --m-perde-blur: blur(12px);
+  --m-ust-zemin: #161923;
+  --m-anahtar-kapali: rgba(120, 120, 128, .38);
+  --m-topuz: #ffffff;
+  --m-topuz-golge: 0 3px 8px rgba(0, 0, 0, .26), 0 1px 1px rgba(0, 0, 0, .18);
+  --r-mavi-dolgu: rgba(10, 132, 255, .18);
+  --r-yesil-dolgu: rgba(48, 209, 88, .18);
+  --r-amber-dolgu: rgba(255, 179, 64, .18);
+  --r-kirmizi-dolgu: rgba(255, 105, 97, .18);
+  --r-yazi-uzeri: #ffffff;
+}
+
+/* ==========================================================================
+   1. ORTAK ARKA PERDE (#perde) VE ESKİ KATMAN TEMİZLİĞİ
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .uygulama #perde {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: block;
+  background: var(--m-perde);
+  backdrop-filter: var(--m-perde-blur);
+  -webkit-backdrop-filter: var(--m-perde-blur);
+  opacity: 1;
+  transition: opacity var(--h-orta) var(--h-yumusak), display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] .uygulama #perde[hidden] {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--h-hizli) var(--h-cikis), display var(--h-hizli) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] .uygulama #perde:not([hidden]) {
+    opacity: 0;
+  }
+}
+
+/* Eski kobalt/inci/gunes dekoratif sözde-öğelerini ve tutma çizgilerini temizle */
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol)::before,
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol)::after,
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) .kapat::before,
+html.inci.kobalt[data-tema] .apple-sec-menu::before,
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) > .yer-tut,
+html.inci.kobalt[data-tema] :is(#sol-ayrinti, #merkez, #hafiza, #deneme) header > .yer-tut {
+  display: none;
+  content: none;
+}
+
+/* Eski gunes.css yukarı zıplamasını kaldır */
+html.inci.kobalt[data-tema] :is(.ajan-kart, .limit, .oturumlar-liste button):hover {
+  translate: none;
+}
+
+/* Ortak klavye odağı: 2px mavi halka, 2px boşluk */
+html.inci.kobalt[data-tema] :is(#ayarlar, #sol, #sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum, .apple-sec-menu) :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   2. YUVARLAK 32px KAPAT DÜĞMESİ (44px DOKUNMA ALANI) VE YAPISKAN BAŞLIK
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] body .uygulama :is(#ayarlar, #sol) > .pano-ust {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: calc(100% + 36px);
+  max-width: none;
+  margin: 0 -18px;
+  padding: 18px 18px 14px;
+  border-radius: var(--k-pencere) var(--k-pencere) 0 0;
+  background: var(--m-ust-zemin);
+  border-bottom: .5px solid var(--m-cizgi);
+  flex: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) .pano-baslik {
+  position: static;
+  margin: 0;
+  max-width: none;
+  font: var(--t-baslik);
+  color: var(--y-1);
+  letter-spacing: -.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) .kapat,
+html.inci.kobalt[data-tema] :is(#sol-ayrinti-kapat, #merkez-kapat, #hafiza-kapat, #deneme-kapat, .kurulum-kapat) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-2);
+  box-shadow: none;
+  font: 500 18px/1 var(--yazi);
+  cursor: pointer;
+  transition: scale var(--h-uzun) var(--h-yay), background-color var(--h-hizli) ease, color var(--h-hizli) ease;
+}
+
+/* 44px dokunma hedefi */
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) .kapat::after,
+html.inci.kobalt[data-tema] :is(#sol-ayrinti-kapat, #merkez-kapat, #hafiza-kapat, #deneme-kapat, .kurulum-kapat)::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: var(--k-hap);
+}
+
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) .kapat:hover,
+html.inci.kobalt[data-tema] :is(#sol-ayrinti-kapat, #merkez-kapat, #hafiza-kapat, #deneme-kapat, .kurulum-kapat):hover {
+  background: var(--m-dolgu-3);
+  color: var(--y-1);
+  box-shadow: none;
+  border-color: transparent;
+}
+
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) .kapat:active,
+html.inci.kobalt[data-tema] :is(#sol-ayrinti-kapat, #merkez-kapat, #hafiza-kapat, #deneme-kapat, .kurulum-kapat):active {
+  scale: .92;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] .uygulama :is(#ayarlar, #sol) .kapat svg,
+html.inci.kobalt[data-tema] :is(#sol-ayrinti-kapat, .kurulum-kapat) svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  fill: none;
+}
+
+/* ==========================================================================
+   3. AYARLAR (#ayarlar) — iOS 26 AYARLAR & macOS DENETİM MERKEZİ
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar {
+  position: fixed;
+  top: 74px;
+  right: 20px;
+  bottom: auto;
+  left: auto;
+  z-index: 14;
+  width: min(392px, calc(100vw - 24px));
+  max-height: calc(100dvh - 94px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 0 18px 18px;
+  border: 0;
+  border-radius: var(--k-pencere);
+  background: var(--m-cam-kalin);
+  backdrop-filter: var(--m-blur);
+  -webkit-backdrop-filter: var(--m-blur);
+  box-shadow: var(--m-kenar), var(--m-golge);
+  color: var(--y-1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: top right;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: none !important;
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    transform var(--h-uzun) var(--h-yay),
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar[hidden] {
+  display: none;
+  opacity: 0;
+  transform: translateY(-6px) scale(.97);
+  pointer-events: none;
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    transform var(--h-hizli) var(--h-cikis),
+    display var(--h-hizli) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] body .uygulama #ayarlar:not([hidden]) {
+    opacity: 0;
+    transform: translateY(-8px) scale(.94);
+  }
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  width: 100%;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran > h2 {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 2px 14px 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+  text-align: left;
+  align-self: stretch;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Gruplu iOS kart yüzeyi: yalnız --m-dolgu, kenar yok, gölge yok, blur yok */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-kutu,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-cikis:has(> [hidden]:only-child) {
+  display: none;
+}
+
+/* Satırlar: en az 48px, içeriden başlayan ince ayraçlar */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 14px;
+  min-height: 48px;
+  padding: 10px 16px;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir + .ayar-satir::before,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-linkler > button + button::before,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #uyandirma-masaustu:not([hidden])::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-etiket {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir > label,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-etiket > label {
+  margin: 0;
+  font: var(--t-ana);
+  font-weight: 500;
+  color: var(--y-1);
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .dagit-not {
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-3);
+  line-height: 1.4;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .dagit-not:empty {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-kontrol {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+}
+
+/* Tam ekran + çözünürlük satırı */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #tam-ekran {
+  height: auto;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+  box-shadow: none;
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  transition: scale var(--h-uzun) var(--h-yay), background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #tam-ekran:hover {
+  background: var(--m-dolgu-3);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #tam-ekran[aria-pressed="true"] {
+  background: var(--r-mavi);
+  color: var(--r-yazi-uzeri);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #tam-ekran:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #ekran-bilgi {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--y-3);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Tam satır eylem düğmeleri (Yerleşimi sıfırla, Dinlemeyi durdur, Çıkış) */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir-eylem {
+  padding: 0;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir-eylem > button,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust .ayar-satir-eylem > #alice-kapat,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-cikis > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--r-mavi-yazi);
+  font: var(--t-ana);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir-eylem > button:hover {
+  background: var(--m-dolgu-2);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir-tehlike > button,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust .ayar-satir-tehlike > #alice-kapat,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-cikis > button {
+  color: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-satir-tehlike > button:hover,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-cikis > button:hover {
+  background: var(--r-kirmizi-dolgu);
+}
+
+/* Nova sesli durum + Konuş + Dinlemeyi durdur tek temiz grup */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-durum {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  gap: 10px;
+  font: var(--t-ana);
+  color: var(--y-1);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-durum::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--y-3);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-durum[data-durum="dinliyor"]::before {
+  background: var(--r-mavi);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-durum[data-durum="konusuyor"]::before {
+  background: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-durum[data-durum="hata"]::before {
+  background: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-konus {
+  flex: none;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+  box-shadow: none;
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  transition: scale var(--h-uzun) var(--h-yay), background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-konus:hover {
+  background: var(--m-dolgu-3);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-konus[aria-pressed="true"] {
+  background: var(--r-mavi);
+  color: var(--r-yazi-uzeri);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-ust-konus:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+/* Hey Nova uyandırma satırı */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-uyandirma {
+  flex: none;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-2);
+  box-shadow: none;
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  transition: scale var(--h-uzun) var(--h-yay), background-color var(--h-hizli) ease, color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-uyandirma:hover {
+  background: var(--m-dolgu-3);
+  color: var(--y-1);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-uyandirma[aria-pressed="true"] {
+  background: var(--r-yesil-dolgu);
+  color: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-uyandirma:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #uyandirma-masaustu {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 14px;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #uyandirma-masaustu[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #uyandirma-masaustu label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font: var(--t-govde);
+  color: var(--y-1);
+  cursor: pointer;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #uyandirma-masaustu small,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-arka-bilgi {
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-bekle {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+  box-shadow: none;
+  font: var(--t-alt);
+  font-weight: 600;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #alice-bekle:hover {
+  background: var(--m-dolgu-3);
+}
+
+/* Ayarlar gezinme grubu (Kurulum, Asistan, Telefon, Ekran kontrolü, Test rehberi, Bildirim) */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-linkler > button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--y-1);
+  font: var(--t-ana);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-linkler > button:hover {
+  background: var(--m-dolgu-2);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-linkler > button:active {
+  background: var(--m-dolgu-3);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ayar-linkler > button[aria-haspopup="dialog"]::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-right: 1.75px solid var(--y-3);
+  border-bottom: 1.75px solid var(--y-3);
+  transform: rotate(-45deg);
+  margin-right: 2px;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar #bildirim[aria-pressed="true"] {
+  color: var(--r-yesil);
+  background: transparent;
+  border: 0;
+}
+
+/* ==========================================================================
+   4. GERÇEK iOS ANAHTARI (role="switch": 51x31, yeşil, yaylı topuz)
+      (kobalt.css 2-ID özgüllüğünü yenmek için #ucretli-api/#oyun-modu açıkça ekli)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu, [role="switch"]),
+html.inci.kobalt[data-tema] body .uygulama #ayarlar [role="switch"],
+html.inci.kobalt[data-tema] .kurulum button[role="switch"] {
+  position: relative;
+  flex: none;
+  display: inline-block;
+  width: 51px;
+  height: 31px;
+  min-width: 51px;
+  min-height: 31px;
+  max-width: 51px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-anahtar-kapali);
+  box-shadow: none;
+  color: transparent;
+  font-size: 1px;
+  line-height: 0;
+  text-indent: -9999px;
+  overflow: visible;
+  cursor: pointer;
+  transition: background-color var(--h-orta) var(--h-yumusak);
+}
+
+/* 44px görünmez dokunma alanı */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu, [role="switch"])::before,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar [role="switch"]::before,
+html.inci.kobalt[data-tema] .kurulum button[role="switch"]::before {
+  content: "";
+  position: absolute;
+  inset: -7px -4px;
+  border-radius: var(--k-hap);
+}
+
+/* Yayla kayan beyaz topuz */
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu, [role="switch"])::after,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar [role="switch"]::after,
+html.inci.kobalt[data-tema] .kurulum button[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: var(--k-hap);
+  background: var(--m-topuz);
+  box-shadow: var(--m-topuz-golge);
+  transform: translateX(0);
+  transition: transform var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu, [role="switch"])[aria-checked="true"],
+html.inci.kobalt[data-tema] body .uygulama #ayarlar [role="switch"][aria-checked="true"],
+html.inci.kobalt[data-tema] .kurulum button[role="switch"][aria-checked="true"] {
+  background: var(--r-yesil);
+  border: 0;
+  box-shadow: none;
+  color: transparent;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu, [role="switch"])[aria-checked="true"]::after,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar [role="switch"][aria-checked="true"]::after,
+html.inci.kobalt[data-tema] .kurulum button[role="switch"][aria-checked="true"]::after {
+  background: var(--m-topuz);
+  transform: translateX(20px);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu, [role="switch"]):hover,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar [role="switch"]:hover,
+html.inci.kobalt[data-tema] .kurulum button[role="switch"]:hover {
+  border: 0;
+  box-shadow: none;
+  filter: brightness(1.06);
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .ekran :is(#ucretli-api, #oyun-modu, [role="switch"]):active::after,
+html.inci.kobalt[data-tema] body .uygulama #ayarlar [role="switch"]:active::after,
+html.inci.kobalt[data-tema] .kurulum button[role="switch"]:active::after {
+  scale: 1.06 .95;
+  transition-duration: 90ms;
+}
+
+/* ==========================================================================
+   5. APPLE AÇILIR SEÇİM MENÜLERİ (.apple-sec*)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .apple-sec {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .apple-sec-tetik {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 10px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: transparent;
+  box-shadow: none;
+  color: var(--y-2);
+  font: var(--t-govde);
+  text-align: right;
+  cursor: pointer;
+  transition: scale var(--h-uzun) var(--h-yay), background-color var(--h-hizli) ease, color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .apple-sec-tetik:is(:hover, [aria-expanded="true"]) {
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+  border: 0;
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] body .uygulama #ayarlar .apple-sec-tetik:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] .apple-sec-yazi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+html.inci.kobalt[data-tema] .apple-sec-ok {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  stroke: var(--y-3);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+html.inci.kobalt[data-tema] .apple-sec-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-cam-kalin) !important;
+  backdrop-filter: var(--m-blur);
+  -webkit-backdrop-filter: var(--m-blur);
+  box-shadow: var(--m-kenar), var(--m-golge);
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    transform var(--h-uzun) var(--h-yay),
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] .apple-sec-menu[hidden] {
+  display: none;
+  opacity: 0;
+  transform: scale(.96) translateY(-4px);
+  pointer-events: none;
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    transform var(--h-hizli) var(--h-cikis),
+    display var(--h-hizli) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] .apple-sec-menu:not([hidden]) {
+    opacity: 0;
+    transform: scale(.92) translateY(-6px);
+  }
+}
+
+html.inci.kobalt[data-tema] .apple-sec-oge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: transparent;
+  box-shadow: none;
+  color: var(--y-1);
+  font: var(--t-govde);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] .apple-sec-oge:is(:hover, :focus-visible) {
+  background: var(--m-dolgu-2) !important;
+  box-shadow: none;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .apple-sec-oge[aria-selected="true"] {
+  background: var(--m-dolgu);
+  color: var(--y-1);
+  font-weight: 600;
+}
+
+html.inci.kobalt[data-tema] .apple-sec-oge:active {
+  scale: .97;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] .apple-sec-tik {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  stroke: var(--r-mavi-yazi);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  opacity: 0;
+}
+
+html.inci.kobalt[data-tema] .apple-sec-oge[aria-selected="true"] .apple-sec-tik {
+  opacity: 1;
+}
+
+/* ==========================================================================
+   6. SOL PANEL (#sol) — GRUPLU SATIRLAR, ÇİZGİ İKONLAR, ÖZET VE OK
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .uygulama #sol {
+  position: fixed;
+  top: 74px;
+  left: 20px;
+  right: auto;
+  bottom: auto;
+  z-index: 14;
+  width: min(352px, calc(100vw - 24px));
+  max-height: calc(100dvh - 94px);
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 18px 18px;
+  border: 0;
+  border-radius: var(--k-pencere);
+  background: var(--m-cam-kalin);
+  backdrop-filter: var(--m-blur);
+  -webkit-backdrop-filter: var(--m-blur);
+  box-shadow: var(--m-kenar), var(--m-golge);
+  color: var(--y-1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  transform-origin: top left;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: none !important;
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    transform var(--h-uzun) var(--h-yay),
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol[hidden] {
+  display: none;
+  opacity: 0;
+  transform: translateY(-6px) scale(.97);
+  pointer-events: none;
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    transform var(--h-hizli) var(--h-cikis),
+    display var(--h-hizli) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] .uygulama #sol:not([hidden]) {
+    opacity: 0;
+    transform: translateY(-8px) scale(.94);
+  }
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-grup {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum {
+  position: relative;
+  display: block;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum + .sol-bolum::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 62px;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-dugme {
+  width: 100%;
+  min-height: 64px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--y-1);
+  text-align: left;
+  font: var(--t-ana);
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-dugme:is(:hover, [aria-expanded="true"]) {
+  background: var(--m-dolgu-2);
+  border: 0;
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-dugme:active {
+  background: var(--m-dolgu-3);
+  scale: .98;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-ikon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-ikon[data-bolum="oturumlar"] {
+  background: var(--r-mavi-dolgu);
+  color: var(--r-mavi-yazi);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-ikon[data-bolum="ajanlar"] {
+  background: var(--r-yesil-dolgu);
+  color: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-ikon[data-bolum="limitler"] {
+  background: var(--r-amber-dolgu);
+  color: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-ikon svg {
+  width: 18px;
+  height: 18px;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-baslik-kume {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-baslik-kume > span:first-child {
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-ozet {
+  font: var(--t-alt);
+  color: var(--y-2);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sol .sol-bolum-ok {
+  width: 16px;
+  height: 16px;
+  color: var(--y-3);
+  justify-self: end;
+}
+
+/* ==========================================================================
+   7. ORTAK SAYFA/SHEET DİYALOG ÇERÇEVESİ
+      (#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum) {
+  padding: 0;
+  border: 0;
+  border-radius: var(--k-pencere);
+  background: var(--m-cam-kalin);
+  backdrop-filter: var(--m-blur);
+  -webkit-backdrop-filter: var(--m-blur);
+  box-shadow: var(--m-kenar), var(--m-golge);
+  color: var(--y-1);
+  font: var(--t-govde);
+  opacity: 0;
+  transform: translateY(12px) scale(.97);
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    transform var(--h-hizli) var(--h-cikis),
+    overlay var(--h-hizli) allow-discrete,
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum)[open] {
+  opacity: 1;
+  transform: translate(0) scale(1);
+  animation: none !important;
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    transform var(--h-uzun) var(--h-yay),
+    overlay var(--h-uzun) allow-discrete,
+    display var(--h-uzun) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] dialog:is(#merkez, #hafiza, #deneme, .kurulum)[open] {
+    opacity: 0;
+    transform: translateY(16px) scale(.94);
+  }
+  html.inci.kobalt[data-tema] dialog#sol-ayrinti[open] {
+    opacity: 0;
+    transform: translateX(-22px) scale(.94);
+  }
+}
+
+html.inci.kobalt[data-tema] dialog#sol-ayrinti:not([open]) {
+  transform: translateX(-14px) scale(.97);
+}
+
+html.inci.kobalt[data-tema] dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum)::backdrop {
+  background: var(--m-perde);
+  backdrop-filter: var(--m-perde-blur);
+  -webkit-backdrop-filter: var(--m-perde-blur);
+  opacity: 0;
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    overlay var(--h-hizli) allow-discrete,
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum)[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    overlay var(--h-orta) allow-discrete,
+    display var(--h-orta) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum)[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* Diyalog yapışkan başlık çubukları */
+html.inci.kobalt[data-tema] dialog:is(#merkez, #hafiza, #deneme) > header,
+html.inci.kobalt[data-tema] .kurulum > .kurulum-ust-cubuk {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 24px 14px;
+  border-bottom: .5px solid var(--m-cizgi);
+  background: var(--m-ust-zemin);
+}
+
+html.inci.kobalt[data-tema] dialog:is(#merkez, #hafiza, #deneme) > header h2,
+html.inci.kobalt[data-tema] .kurulum > .kurulum-ust-cubuk h2 {
+  margin: 0;
+  font: var(--t-baslik);
+  color: var(--y-1);
+  letter-spacing: -.015em;
+  text-align: left;
+  outline: none;
+}
+
+/* ==========================================================================
+   8. SOL AYRINTI DİYALOGU (#sol-ayrinti): OTURUMLAR, LİMİTLER, AJANLAR
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] #sol-ayrinti {
+  width: min(620px, calc(100vw - 24px));
+  max-width: 620px;
+  max-height: calc(100dvh - 36px);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-ust {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px;
+  border-bottom: .5px solid var(--m-cizgi);
+  background: var(--m-ust-zemin);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-geri {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: transparent;
+  box-shadow: none;
+  color: var(--r-mavi-yazi);
+  font: var(--t-ana);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-geri:hover {
+  background: var(--m-dolgu-2);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-geri:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-ust h2 {
+  justify-self: center;
+  margin: 0;
+  font: var(--t-bolum);
+  color: var(--y-1);
+  letter-spacing: -.01em;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #sol-ayrinti-kapat {
+  justify-self: end;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-alt {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-ici {
+  padding: 18px 20px 22px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---- 8a. Oturumlar: yuvarlak büyüteçli arama + temiz liste + sağda zaman ---- */
+
+html.inci.kobalt[data-tema] #sol-ayrinti #oturumlar-ara {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px 0 42px;
+  margin: 0 0 14px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu) no-repeat 15px 50% / 16px 16px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='rgba(235,240,255,0.58)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+  color: var(--y-1);
+  font: var(--t-govde);
+  box-shadow: none;
+  transition: background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #oturumlar-ara::placeholder {
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #oturumlar-ara:hover,
+html.inci.kobalt[data-tema] #sol-ayrinti #oturumlar-ara:focus-visible {
+  background-color: var(--m-dolgu-2);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #oturumlar-bilgi {
+  margin: 12px 4px;
+  font: var(--t-govde);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #oturumlar-bilgi:empty {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste > li {
+  position: relative;
+  margin: 0;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 34px;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste button {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 3px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px 12px 34px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--y-1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste button::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 20px;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  border-radius: 50%;
+  background: var(--y-3);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste button[data-durum="calisiyor"]::before {
+  background: var(--r-yesil);
+  animation: nova-nefes 2.4s ease-in-out infinite;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste button[data-durum="bekliyor"]::before {
+  background: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste button[data-durum="kapali"]::before {
+  background: var(--m-dolgu-3);
+}
+
+@keyframes nova-nefes {
+  0%, 100% { opacity: 1; scale: 1; }
+  50% { opacity: .45; scale: .85; }
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste button:is(:hover, [aria-current="true"]) {
+  background: var(--m-dolgu-2);
+  border: 0;
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturumlar-liste button:active {
+  background: var(--m-dolgu-3);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-satir-baslik {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-durum {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  font: var(--t-alt);
+  font-weight: 600;
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-durum[data-durum="calisiyor"] {
+  background: var(--r-yesil-dolgu);
+  color: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-durum[data-durum="bekliyor"] {
+  background: var(--r-amber-dolgu);
+  color: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-satir-baslik > .kes {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: var(--t-ana);
+  color: var(--y-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .alice-etiket {
+  flex: none;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--r-mavi-dolgu);
+  color: var(--r-mavi-yazi);
+  font: var(--t-alt);
+  font-weight: 600;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-meta {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  min-width: 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-meta > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-sure {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font: var(--t-alt);
+  color: var(--y-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-alt-kontroller {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-alt-kontroller button {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  box-shadow: none;
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-alt-kontroller button:hover {
+  background: var(--m-dolgu-3);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .oturum-alt-kontroller button:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+/* ---- 8b. Limitler: büyük tabular yüzde, ince yuvarlak çubuk, sıfırlanma --y-3 ---- */
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-panel-araclar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #limit-son {
+  font: var(--t-alt);
+  color: var(--y-3);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #limit-yenile {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  box-shadow: none;
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #limit-yenile:hover {
+  background: var(--m-dolgu-3);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #limit-yenile:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #havuz-ozet {
+  margin: 0 0 14px;
+  font: var(--t-alt);
+  color: var(--y-2);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-listesi {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit {
+  position: relative;
+  display: block;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit + .limit::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+}
+
+/* Eski küçük dairesel kadranı kaldır: çubuk görünümü net ve okunaklıdır */
+html.inci.kobalt[data-tema] #sol-ayrinti .limit > svg {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-yazi {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-ust {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-ust h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font: var(--t-bolum);
+  color: var(--y-1);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-ust h3::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--r-claude);
+  flex: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit[data-ajan="gpt"] .limit-ust h3::before { background: var(--r-gpt); }
+html.inci.kobalt[data-tema] #sol-ayrinti .limit[data-ajan="gemini"] .limit-ust h3::before { background: var(--r-gemini); }
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-mod {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-2);
+  font: var(--t-alt);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-mod::first-letter {
+  text-transform: uppercase;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-mod[data-mod="BOL"] {
+  background: var(--r-yesil-dolgu);
+  color: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-mod[data-mod="SIKI"] {
+  background: var(--r-amber-dolgu);
+  color: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-mod[data-mod="DUR"] {
+  background: var(--r-kirmizi-dolgu);
+  color: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-pencere-ayrinti {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-pencere-ayrinti > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-pencere-ayrinti dt {
+  font: var(--t-ana);
+  font-weight: 500;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .nova-limit-yuzde {
+  font: var(--t-baslik);
+  font-weight: 600;
+  color: var(--y-1);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  text-align: right;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .nova-limit-yuzde[data-seviye="uyari"] { color: var(--r-amber); }
+html.inci.kobalt[data-tema] #sol-ayrinti .nova-limit-yuzde[data-seviye="hata"] { color: var(--r-kirmizi); }
+
+html.inci.kobalt[data-tema] #sol-ayrinti .nova-limit-cubuk {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .nova-limit-dolgu {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--k-hap);
+  background: var(--r-mavi);
+  transform-origin: left center;
+  transform: scaleX(var(--oran, 0));
+  transition: transform var(--h-uzun) var(--h-yumusak), background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .nova-limit-dolgu[data-seviye="uyari"] { background: var(--r-amber); }
+html.inci.kobalt[data-tema] #sol-ayrinti .nova-limit-dolgu[data-seviye="hata"] { background: var(--r-kirmizi); }
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-pencere-ayrinti dd {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  text-align: left;
+  font: var(--t-alt);
+  color: var(--y-3);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-pencere-ayrinti dd span {
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-pencere-ayrinti dd time {
+  color: var(--y-3);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-kaynak-ani,
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-bilgi,
+html.inci.kobalt[data-tema] #sol-ayrinti #serit-tavani {
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-3);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #serit-tavani:not([hidden]) {
+  margin-top: 12px;
+  padding: 0 4px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .limit-not {
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--r-amber);
+}
+
+/* ---- 8c. Ajanlar (#sol-ajan-pano) ---- */
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-listesi {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-kart {
+  position: relative;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-kart + .ajan-kart::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-ust {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-ad {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: var(--t-bolum);
+  color: var(--y-1);
+  letter-spacing: 0;
+  text-shadow: none;
+  text-transform: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-ad::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--r-claude);
+  flex: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-kart[data-ajan="gpt"] .ajan-ad::before { background: var(--r-gpt); }
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-kart[data-ajan="gemini"] .ajan-ad::before { background: var(--r-gemini); }
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-rol {
+  font: var(--t-alt);
+  color: var(--y-3);
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-rol::first-letter { text-transform: uppercase; }
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-mod {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-2);
+  font: var(--t-alt);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-mod::first-letter { text-transform: uppercase; }
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-mod[data-mod="BOL"] { background: var(--r-yesil-dolgu); color: var(--r-yesil); }
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-mod[data-mod="SIKI"] { background: var(--r-amber-dolgu); color: var(--r-amber); }
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-mod[data-mod="DUR"] { background: var(--r-kirmizi-dolgu); color: var(--r-kirmizi); }
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-sayi {
+  margin-left: auto;
+  font: var(--t-alt);
+  color: var(--y-2);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-sayi b {
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-satirlar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-satirlar > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-satirlar dt {
+  font: var(--t-alt);
+  color: var(--y-3);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-satirlar dd {
+  font: var(--t-govde);
+  color: var(--y-1);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-model {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: var(--t-ana);
+  font-weight: 500;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-kart .agirlik {
+  height: 6px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  overflow: hidden;
+  flex: 1 1 80px;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti .ajan-kart .agirlik i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--r-mavi);
+  transform-origin: left center;
+  transform: scaleX(var(--oran, 0));
+  animation: none;
+}
+
+html.inci.kobalt[data-tema] #sol-ayrinti #plan-bolusum:not([hidden]) {
+  margin: 12px 4px 0;
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+/* ==========================================================================
+   9. ORTAK FORM DENETİMLERİ (GİRDİ 44px, ONAY KUTUSU, BİRİNCİL & İKİNCİL DÜĞME)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] :is(#merkez, #hafiza, #deneme, .kurulum) :is(input:not([type="checkbox"]), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: var(--m-dolgu);
+  color: var(--y-1);
+  font: var(--t-govde);
+  box-shadow: none;
+  color-scheme: dark;
+  transition: background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] :is(#merkez, #hafiza, #deneme, .kurulum) textarea {
+  min-height: 92px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+html.inci.kobalt[data-tema] :is(#merkez, #hafiza, #deneme, .kurulum) :is(input:not([type="checkbox"]), select, textarea)::placeholder {
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] :is(#merkez, #hafiza, #deneme, .kurulum) :is(input:not([type="checkbox"]), select, textarea):hover {
+  background: var(--m-dolgu-2);
+}
+
+html.inci.kobalt[data-tema] :is(#merkez, #hafiza, #deneme, .kurulum) :is(input:not([type="checkbox"]), select, textarea):focus-visible {
+  background: var(--m-dolgu-2);
+  outline: 2px solid var(--r-mavi);
+  outline-offset: 2px;
+}
+
+/* Onay kutuları: yuvarlak Apple mavi tik */
+html.inci.kobalt[data-tema] :is(dialog, #ayarlar) input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  margin: 1px 0 0;
+  border: 1.5px solid var(--y-3);
+  border-radius: 6px;
+  background: var(--m-dolgu) center / 0 no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5 6.6 11.6 12.8 4.8'/%3E%3C/svg%3E");
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, border-color var(--h-hizli) ease, background-size var(--h-orta) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] :is(dialog, #ayarlar) input[type="checkbox"]:checked {
+  border-color: var(--r-mavi);
+  background-color: var(--r-mavi);
+  background-size: 13px;
+}
+
+/* Pencerelerdeki native base-select açılır menüsü de aynı cam diliyle açılır */
+@supports (appearance: base-select) {
+  html.inci.kobalt[data-tema] dialog select::picker(select) {
+    padding: 6px;
+    border: 0;
+    border-radius: var(--k-kart);
+    background: var(--m-cam-kalin);
+    backdrop-filter: var(--m-blur);
+    -webkit-backdrop-filter: var(--m-blur);
+    box-shadow: var(--m-kenar), var(--m-golge);
+    color: var(--y-1);
+    transition:
+      opacity var(--h-orta) var(--h-yumusak),
+      transform var(--h-uzun) var(--h-yay),
+      overlay var(--h-hizli) allow-discrete,
+      display var(--h-hizli) allow-discrete;
+  }
+  html.inci.kobalt[data-tema] dialog select option {
+    min-height: 38px;
+    padding: 8px 12px;
+    border-radius: var(--k-kontrol);
+    color: var(--y-1);
+    font: var(--t-govde);
+  }
+  html.inci.kobalt[data-tema] dialog select option:is(:hover, :focus-visible) {
+    background: var(--m-dolgu-2);
+  }
+  html.inci.kobalt[data-tema] dialog select option::checkmark {
+    color: var(--r-mavi-yazi);
+  }
+}
+
+/* ==========================================================================
+   10. GÖREV MERKEZİ (#merkez)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] #merkez {
+  width: min(860px, calc(100vw - 24px));
+  max-height: calc(100dvh - 36px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html.inci.kobalt[data-tema] #merkez #merkez-mod {
+  margin: 0;
+  padding: 14px 24px 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #merkez #merkez-mod:empty {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] #merkez .merkez-ic {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  gap: 24px;
+  padding: 14px 24px 22px;
+}
+
+html.inci.kobalt[data-tema] #merkez .merkez-ic > section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] #merkez h3 {
+  margin: 8px 2px 0;
+  font: var(--t-bolum);
+  color: var(--y-1);
+  letter-spacing: -.01em;
+}
+
+html.inci.kobalt[data-tema] #merkez .merkez-ic > section > h3:first-child {
+  margin-top: 0;
+}
+
+html.inci.kobalt[data-tema] #merkez .merkez-ic > section > p {
+  margin: -4px 2px 2px;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+/* Formlar doğrudan cam üstünde --m-dolgu girdilerle durur (dördüncü katman yok);
+   yalnız listeler (#merkez-plan, #merkez-akis) tek --m-dolgu kartıdır. */
+html.inci.kobalt[data-tema] #merkez #merkez-plan,
+html.inci.kobalt[data-tema] #merkez #merkez-akis {
+  padding: 16px;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+}
+
+html.inci.kobalt[data-tema] #merkez #gunluk-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: end;
+  padding: 0 0 12px;
+  border-bottom: .5px solid var(--m-cizgi);
+  background: none;
+}
+
+html.inci.kobalt[data-tema] #merkez #gunluk-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #merkez #gunluk-form > button {
+  min-height: 44px;
+}
+
+html.inci.kobalt[data-tema] #merkez .merkez-ic > section > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  background: none;
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-form textarea {
+  min-height: 76px;
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-form label:not(:has([type="checkbox"])) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-form label:has([name="onay"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 2px 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+  cursor: pointer;
+}
+
+/* Gün seçicileri: yuvarlak iOS düğmeleri (Pzt Sal Çar Per Cum Cmt Paz) */
+html.inci.kobalt[data-tema] #merkez #plan-gunler [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 !important;
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-gunler label {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  margin: 0 !important;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-2);
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--h-hizli) ease, color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-gunler label:hover {
+  background: var(--m-dolgu-3);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-gunler label:active {
+  scale: .94;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-gunler label input[type="checkbox"] {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-gunler label:has(input:checked) {
+  background: var(--r-mavi);
+  color: var(--r-yazi-uzeri);
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-gunler label:has(input:focus-visible) {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: 2px;
+}
+
+/* Görev merkezi düğmeleri: tek mavi birincil (#plan-form gönder), öbürleri gri hap */
+html.inci.kobalt[data-tema] #merkez button:not(#merkez-kapat) {
+  min-height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  box-shadow: none;
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay), opacity var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] #merkez button:not(#merkez-kapat):hover {
+  background: var(--m-dolgu-3);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] #merkez button:not(#merkez-kapat):active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-form > button:last-of-type {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 24px;
+  background: var(--r-mavi);
+  color: var(--r-yazi-uzeri);
+  font: var(--t-ana);
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-form > button:last-of-type:hover:not(:disabled) {
+  background: var(--r-mavi);
+  filter: brightness(1.08);
+}
+
+html.inci.kobalt[data-tema] #merkez #plan-form > button:last-of-type:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+
+html.inci.kobalt[data-tema] #merkez button.nova-tehlike {
+  background: transparent;
+  color: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] #merkez button.nova-tehlike:hover {
+  background: var(--r-kirmizi-dolgu);
+}
+
+html.inci.kobalt[data-tema] #merkez #merkez-mesaj {
+  display: block;
+  min-height: 1.2em;
+  font: var(--t-alt);
+  color: var(--r-mavi-yazi);
+}
+
+html.inci.kobalt[data-tema] #merkez :is(#merkez-plan, #merkez-akis) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 16px;
+  color: var(--y-3);
+  font: var(--t-govde);
+}
+
+html.inci.kobalt[data-tema] #merkez :is(#merkez-plan, #merkez-akis):not(:has(article)) {
+  padding: 16px;
+}
+
+html.inci.kobalt[data-tema] #merkez :is(#merkez-plan, #merkez-akis) article {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #merkez :is(#merkez-plan, #merkez-akis) article + article::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] #merkez :is(#merkez-plan, #merkez-akis) article strong {
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #merkez :is(#merkez-plan, #merkez-akis) article p {
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   11. HAFIZA MERKEZİ (#hafiza)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] #hafiza {
+  width: min(860px, calc(100vw - 24px));
+  max-height: calc(100dvh - 36px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html.inci.kobalt[data-tema] #hafiza #hafiza-mesaj {
+  margin: 0;
+  padding: 14px 24px 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+  min-height: 0;
+}
+
+html.inci.kobalt[data-tema] #hafiza #hafiza-mesaj:empty {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] #hafiza .merkez-ic {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  padding: 18px 24px 26px;
+}
+
+html.inci.kobalt[data-tema] #hafiza .merkez-ic > section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] #hafiza h3 {
+  margin: 6px 4px 0;
+  font: var(--t-bolum);
+  color: var(--y-1);
+  letter-spacing: -.01em;
+}
+
+html.inci.kobalt[data-tema] #hafiza .merkez-ic > section > h3:first-child {
+  margin-top: 0;
+}
+
+html.inci.kobalt[data-tema] #hafiza form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  margin: 0;
+}
+
+html.inci.kobalt[data-tema] #hafiza form label {
+  grid-column: 1 / -1;
+  margin: 0 0 -2px 4px;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #hafiza #hafiza-ara {
+  padding-left: 40px;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu) no-repeat 14px 50% / 16px 16px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='rgba(235,240,255,0.58)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+}
+
+html.inci.kobalt[data-tema] #hafiza #hafiza-ara:is(:hover, :focus-visible) {
+  background-color: var(--m-dolgu-2);
+}
+
+/* Tek mavi birincil düğme: Yeni not Ekle */
+html.inci.kobalt[data-tema] #hafiza #hafiza-not-form button[type="submit"] {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--r-mavi);
+  color: var(--r-yazi-uzeri);
+  box-shadow: none;
+  font: var(--t-ana);
+  cursor: pointer;
+  transition: filter var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #hafiza #hafiza-not-form button[type="submit"]:hover {
+  background: var(--r-mavi);
+  filter: brightness(1.08);
+}
+
+html.inci.kobalt[data-tema] #hafiza #hafiza-ara-form button[type="submit"] {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+  box-shadow: none;
+  font: var(--t-ana);
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #hafiza #hafiza-ara-form button[type="submit"]:hover {
+  background: var(--m-dolgu-3);
+}
+
+html.inci.kobalt[data-tema] #hafiza form button:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+/* Gruplu listeler: tek --m-dolgu kartı, satırlar arasında ince ayraç */
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste:empty {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste > .soluk {
+  margin: 0;
+  padding: 14px 16px;
+  font: var(--t-govde);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--y-1);
+  font: var(--t-govde);
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste > li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste small {
+  font: var(--t-alt);
+  color: var(--y-3);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: transparent;
+  box-shadow: none;
+  color: var(--r-kirmizi);
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste button:hover {
+  background: var(--r-kirmizi-dolgu);
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste button[data-emin="1"] {
+  background: var(--r-kirmizi-dolgu);
+  color: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] #hafiza .hafiza-liste button:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+/* ==========================================================================
+   12. TEST REHBERİ (#deneme)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] #deneme {
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100dvh - 36px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-bilgi {
+  margin: 0;
+  padding: 14px 24px 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 14px 24px 24px;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 0;
+  margin: 0;
+  color: var(--y-2);
+  font: var(--t-alt);
+  line-height: 1.45;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label:hover {
+  background: var(--m-dolgu-2);
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label + label::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50px;
+  right: 0;
+  height: .5px;
+  background: var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label input[type="checkbox"] {
+  border-radius: var(--k-hap);
+  margin-top: 2px;
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label input[type="checkbox"]:checked {
+  border-color: var(--r-yesil);
+  background-color: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label strong {
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #deneme #deneme-adimlar > label:has(input:checked) strong {
+  color: var(--y-2);
+}
+
+/* ==========================================================================
+   13. KURULUM SİHİRBAZI, ASİSTAN, TELEFON, EKRAN KONTROLÜ (.kurulum)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .kurulum {
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100dvh - 36px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html.inci.kobalt[data-tema] .kurulum > *:not(.kurulum-ust-cubuk):not(.kurulum-alt-dugmeler) {
+  margin-inline: 24px;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-alt {
+  margin-top: 14px;
+  margin-bottom: 14px;
+  font: var(--t-govde);
+  color: var(--y-2);
+}
+
+/* Sihirbaz adım çubuğu (segmented control) */
+html.inci.kobalt[data-tema] .kurulum .kurulum-adimlar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 16px;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-adimlar > button {
+  min-height: 36px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: transparent;
+  color: var(--y-2);
+  font: var(--t-alt);
+  font-weight: 600;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--h-hizli) ease, color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-adimlar > button[aria-selected="true"] {
+  background: var(--m-dolgu-3);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-satir {
+  padding: 16px;
+  border: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] .kurulum .skydive-anahtar-satir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+html.inci.kobalt[data-tema] .kurulum .skydive-anahtar-bilgi {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-ust strong {
+  font: var(--t-bolum);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-aciklama,
+html.inci.kobalt[data-tema] .kurulum .kurulum-satir p {
+  font: var(--t-alt);
+  color: var(--y-2);
+  line-height: 1.5;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-rozet {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-2);
+  font: var(--t-alt);
+  font-weight: 600;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-rozet.bagli { background: var(--r-yesil-dolgu); color: var(--r-yesil); }
+html.inci.kobalt[data-tema] .kurulum .kurulum-rozet.giris { background: var(--r-amber-dolgu); color: var(--r-amber); }
+html.inci.kobalt[data-tema] .kurulum .kurulum-rozet.yok { background: var(--r-kirmizi-dolgu); color: var(--r-kirmizi); }
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-secim button,
+html.inci.kobalt[data-tema] .kurulum .kurulum-ikincil {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-weight: 600;
+  transition: background-color var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-secim button:hover,
+html.inci.kobalt[data-tema] .kurulum .kurulum-ikincil:hover {
+  background: var(--m-dolgu-3);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-secim button[aria-pressed="true"] {
+  background: var(--r-mavi-dolgu);
+  color: var(--r-mavi-yazi);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-birincil {
+  min-height: 40px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--r-mavi);
+  color: var(--r-yazi-uzeri) !important;
+  font: var(--t-ana);
+  transition: filter var(--h-hizli) ease, scale var(--h-uzun) var(--h-yay);
+}
+
+/* Kart içi ikincil kaydet düğmeleri tek mavi birincil kuralını bozmasın */
+html.inci.kobalt[data-tema] .kurulum .kurulum-satir .kurulum-birincil {
+  background: var(--r-mavi-dolgu);
+  color: var(--r-mavi-yazi) !important;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-satir .kurulum-birincil:hover:not(:disabled) {
+  background: var(--m-dolgu-3);
+  filter: none;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-birincil:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+html.inci.kobalt[data-tema] .kurulum button:active,
+html.inci.kobalt[data-tema] .kurulum a.kurulum-ikincil:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-komut code {
+  border-radius: var(--k-kontrol);
+  background: var(--m-dolgu-2);
+  color: var(--y-1);
+  padding: 11px 14px;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-alan label,
+html.inci.kobalt[data-tema] .kurulum .kurulum-anahtar label {
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-sonuc {
+  font: var(--t-alt);
+  color: var(--r-mavi-yazi);
+}
+
+html.inci.kobalt[data-tema] .kurulum .kurulum-alt-dugmeler {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 14px 24px 18px;
+  border-top: .5px solid var(--m-cizgi);
+  background: var(--m-ust-zemin);
+  box-shadow: none;
+}
+
+html.inci.kobalt[data-tema] .kurulum .telefon-hata {
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: var(--r-kirmizi-dolgu);
+  color: var(--r-kirmizi);
+  font: var(--t-alt);
+  padding: 12px 14px;
+}
+
+html.inci.kobalt[data-tema] .kurulum .telefon-cihaz,
+html.inci.kobalt[data-tema] .kurulum .telefon-gunluk-satir {
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: var(--m-dolgu-2);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .kurulum .telefon-gunluk-zaman {
+  color: var(--y-3);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] .kurulum .telefon-gunluk-sonuc {
+  color: var(--y-1);
+}
+
+/* ==========================================================================
+   14. DUYARLI YERLEŞİM (1024x640, 390x844 VE DOKUNMATİK HEDEFLER)
+   ========================================================================== */
+
+@media (max-width: 760px) {
+  html.inci.kobalt[data-tema] body .uygulama #ayarlar {
+    top: 108px;
+    right: 12px;
+    width: min(392px, calc(100vw - 24px));
+    max-height: calc(100dvh - 120px);
+  }
+  html.inci.kobalt[data-tema] .uygulama #sol {
+    top: 108px;
+    left: 12px;
+    width: min(352px, calc(100vw - 24px));
+    max-height: calc(100dvh - 120px);
+  }
+  html.inci.kobalt[data-tema] :is(#merkez, #hafiza) .merkez-ic {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+
+@media (max-width: 540px) {
+  html.inci.kobalt[data-tema] body .uygulama #ayarlar,
+  html.inci.kobalt[data-tema] .uygulama #sol {
+    left: 8px;
+    right: 8px;
+    width: calc(100vw - 16px);
+    top: 104px;
+    max-height: calc(100dvh - 114px);
+    padding: 0 16px 16px;
+  }
+  html.inci.kobalt[data-tema] body .uygulama :is(#ayarlar, #sol) > .pano-ust {
+    width: calc(100% + 32px);
+    max-width: none;
+    margin: 0 -16px;
+    padding: 16px 16px 12px;
+  }
+  html.inci.kobalt[data-tema] #merkez #gunluk-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html.inci.kobalt[data-tema] dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum) {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 20px);
+    border-radius: var(--k-pencere);
+  }
+  html.inci.kobalt[data-tema] dialog:is(#merkez, #hafiza, #deneme) > header,
+  html.inci.kobalt[data-tema] .kurulum > .kurulum-ust-cubuk,
+  html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-ust {
+    padding: 14px 16px;
+  }
+  html.inci.kobalt[data-tema] #sol-ayrinti .sol-ayrinti-ici,
+  html.inci.kobalt[data-tema] :is(#merkez, #hafiza) .merkez-ic {
+    padding: 14px 16px 20px;
+  }
+  html.inci.kobalt[data-tema] #deneme #deneme-adimlar {
+    margin: 12px 16px 18px;
+  }
+  html.inci.kobalt[data-tema] .kurulum > *:not(.kurulum-ust-cubuk):not(.kurulum-alt-dugmeler) {
+    margin-inline: 16px;
+  }
+  html.inci.kobalt[data-tema] .kurulum .kurulum-alt-dugmeler {
+    padding: 12px 16px 16px;
+  }
+  html.inci.kobalt[data-tema] :is(#merkez, #hafiza, #deneme, .kurulum, #sol-ayrinti) :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  html.inci.kobalt[data-tema] #merkez #plan-gunler label {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  html.inci.kobalt[data-tema] #sol-ayrinti .ajan-satirlar > div {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  html.inci.kobalt[data-tema] :is(#ayarlar, #sol, #sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum) button:not(.kapat):not(#sol-ayrinti-kapat):not(#merkez-kapat):not(#hafiza-kapat):not(#deneme-kapat):not(.kurulum-kapat):not([role="switch"]),
+  html.inci.kobalt[data-tema] .apple-sec-oge {
+    min-height: 44px;
+  }
+  html.inci.kobalt[data-tema] #merkez #plan-gunler label {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ==========================================================================
+   15. HAREKET KAPALI (html[data-hareket=az]) — SIFIR HAREKET
+   ========================================================================== */
+
+html.inci.kobalt[data-tema][data-hareket="az"] :is(
+  #perde,
+  #ayarlar,
+  #sol,
+  .apple-sec-menu,
+  dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum),
+  dialog:is(#sol-ayrinti, #merkez, #hafiza, #deneme, .kurulum)::backdrop,
+  #ayarlar *,
+  #sol *,
+  #sol-ayrinti *,
+  #merkez *,
+  #hafiza *,
+  #deneme *,
+  .kurulum *
+) {
+  transition: none !important;
+  animation: none !important;
+}

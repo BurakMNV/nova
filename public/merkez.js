@@ -145,7 +145,9 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
       arac.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:8px';
       for(const [etiket,fn] of dugmeler){
         const btn=document.createElement('button');
-        btn.type='button';btn.textContent=etiket;btn.onclick=fn;arac.append(btn);
+        btn.type='button';btn.textContent=etiket;
+        if(etiket==='Sil')btn.className='nova-tehlike';
+        btn.onclick=fn;arac.append(btn);
       }
       el.append(arac);
     }
@@ -250,6 +252,8 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
     if(mevcutGunluk)$('gunluk-form').elements.saat.value=mevcutGunluk.saat;
     mesaj.textContent='';
     dialog.showModal();
+    globalThis.__novaAcilis?.origin?.(dialog, $('merkez-ac'));
+    globalThis.__novaAcilis?.basamak?.(dialog, '.merkez-ic > section, .merkez-ic article');
     if(veri)yaz();
     guncelle();
   };

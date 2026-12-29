@@ -130,34 +130,88 @@ function sesAnahtarFormu(yenile) {
   return form;
 }
 
+function kapatDugmesi(kapat) {
+  const dugme = el('button', { type: 'button', class: 'kurulum-kapat', 'aria-label': t('Kapat', 'Close'), onclick: kapat });
+  const svg = document.createElementNS?.('http://www.w3.org/2000/svg', 'svg');
+  if (svg) {
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    const cizgi = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    cizgi.setAttribute('d', 'M4.5 4.5l7 7m0-7-7 7');
+    svg.append(cizgi);
+    dugme.append(svg);
+  } else {
+    dugme.textContent = '×';
+  }
+  return dugme;
+}
+
 let pencere;
 async function sihirbaz() {
   pencere?.remove();
-  const baslik = el('h2', { id: 'kurulum-baslik', tabindex: '-1' }, t('Nova kurulumu', 'Set up Nova'));
+  const baslik = el('h2', { id: 'kurulum-baslik', tabindex: '-1' }, t(`${AD}'yı bağlayalım`, `Let's connect ${AD}`));
+  const adimAdlari = [t('Ajanlar', 'Agents'), t('Sesli asistan', 'Voice'), t('Projeler', 'Projects')];
+  let aktifAdim = 0;
+  let sonDurum = {};
   const liste = el('div', { class: 'kurulum-liste' });
+  const adimCubuk = el('div', { class: 'kurulum-adimlar', role: 'tablist', 'aria-label': t('Kurulum adımları', 'Setup steps') });
+  const geriBtn = el('button', { type: 'button', class: 'kurulum-ikincil', hidden: true, onclick: () => adimaGit(aktifAdim - 1) }, t('‹ Geri', '‹ Back'));
+  const ileriBtn = el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => (aktifAdim < 2 ? adimaGit(aktifAdim + 1) : dlg.close()) }, t('İleri', 'Next'));
   const dlg = el('dialog', { id: 'kurulum', class: 'kurulum', 'aria-labelledby': 'kurulum-baslik', 'aria-modal': 'true', closedby: 'any' },
-    baslik,
+    el('header', { class: 'kurulum-ust-cubuk' }, baslik, kapatDugmesi(() => dlg.close())),
     el('p', { class: 'kurulum-alt' }, t('Bir bağlı ajanla iş başlatabilirsin. Sesli asistan, istediğin şirketin API anahtarıyla konuşur.',
       'One connected agent is enough to start jobs. The voice assistant works with an API key from any company.')),
+    adimCubuk,
     liste,
     el('div', { class: 'kurulum-alt-dugmeler' },
       el('a', { class: 'kurulum-ikincil', href: '?demo=1' }, t('Demo ile dene', 'Try the demo')),
       el('button', { type: 'button', class: 'kurulum-ikincil', onclick: () => yenile(true) }, t('Tekrar kontrol et', 'Check again')),
-      el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => dlg.close() }, t('Sonra', 'Later'))));
+      geriBtn,
+      ileriBtn));
   dlg.addEventListener('close', () => { localStorage.setItem('kurulum-goruldu', '1'); dlg.remove(); });
   document.body.append(dlg);
   pencere = dlg;
   dlg.showModal();
+  globalThis.__novaAcilis?.origin?.(dlg, document.getElementById('kurulum-ac'));
   baslik.focus();
+
+  const adimDugmeleri = adimAdlari.map((ad, i) => el('button', {
+    type: 'button', role: 'tab', 'aria-selected': String(i === 0), onclick: () => adimaGit(i),
+  }, `${i + 1}. ${ad}`));
+  adimCubuk.append(...adimDugmeleri);
+
+  function adimCiz(yon = 0) {
+    adimDugmeleri.forEach((b, i) => b.setAttribute('aria-selected', String(i === aktifAdim)));
+    geriBtn.hidden = aktifAdim === 0;
+    ileriBtn.textContent = aktifAdim < 2 ? t('İleri', 'Next') : t('Bitti', 'Done');
+    const icerik = aktifAdim === 0
+      ? SAGLAYICI.map((s) => satir(s, sonDurum[s.id], sonDurum))
+      : aktifAdim === 1
+        ? [sesSatiri(sonDurum.ses, sonDurum.sesBilgi)]
+        : [projeSatiri()];
+    liste.replaceChildren(...icerik);
+    if (yon !== 0 && document.documentElement?.dataset?.hareket !== 'az' && liste.animate) {
+      liste.animate(
+        [{ opacity: 0, transform: `translateX(${yon > 0 ? 28 : -28}px)` }, { opacity: 1, transform: 'none' }],
+        { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)' },
+      );
+    }
+  }
+
+  function adimaGit(yeni) {
+    const hedef = Math.max(0, Math.min(2, yeni));
+    if (hedef === aktifAdim) return;
+    const yon = hedef > aktifAdim ? 1 : -1;
+    aktifAdim = hedef;
+    adimCiz(yon);
+  }
 
   async function yenile(tazele = false) {
     let d = {};
     try { d = demo ? {} : await api('/api/kurulum/durum' + (tazele ? '?tazele=1' : '')); } catch { /* rozetler "Bilinmiyor" */ }
     if (Object.keys(d).length) baglantiUyarisi(d);
-    liste.replaceChildren(
-      ...SAGLAYICI.map((s) => satir(s, d[s.id])),
-      sesSatiri(d.ses, d.sesBilgi),
-      projeSatiri());
+    sonDurum = d;
+    adimCiz(0);
   }
 
   function satir(s, durum) {
@@ -274,7 +328,8 @@ async function asistanAyari() {
       'Extra rules cannot override the core rules (tools, honest hand-off, approval, secrets). Applies from the next conversation.')),
     durum);
   const dlg = el('dialog', { id: 'asistan-ayar', class: 'kurulum', 'aria-labelledby': 'asistan-baslik', 'aria-modal': 'true', closedby: 'any' },
-    baslik, form, istem,
+    el('header', { class: 'kurulum-ust-cubuk' }, baslik, kapatDugmesi(() => dlg.close())),
+    form, istem,
     el('div', { class: 'kurulum-alt-dugmeler' },
       el('button', { type: 'button', class: 'kurulum-ikincil', onclick: async () => {
         try {
@@ -300,6 +355,7 @@ async function asistanAyari() {
   document.body.append(dlg);
   pencere = dlg;
   dlg.showModal();
+  globalThis.__novaAcilis?.origin?.(dlg, document.getElementById('asistan-ac'));
   baslik.focus();
 }
 
@@ -332,7 +388,8 @@ async function telefonAyari() {
 
   if (demo) {
     const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true', closedby: 'any' },
-      baslik, aciklama,
+      el('header', { class: 'kurulum-ust-cubuk' }, baslik, kapatDugmesi(() => dlg.close())),
+      aciklama,
       el('section', { class: 'kurulum-satir' },
         el('p', {}, t('Demo modunda telefon bağlantısı kapalı.', 'Phone connection is off in demo mode.'))),
       el('div', { class: 'kurulum-alt-dugmeler' },
@@ -341,6 +398,7 @@ async function telefonAyari() {
     document.body.append(dlg);
     pencere = dlg;
     dlg.showModal();
+    globalThis.__novaAcilis?.origin?.(dlg, document.getElementById('telefon-ac'));
     baslik.focus();
     return;
   }
@@ -711,7 +769,8 @@ async function telefonAyari() {
 
   const liste = el('div', { class: 'kurulum-liste' }, hataKutu, adim1, adim2, adim3, erisimBolum, cihazBolum, gunlukBolum);
   const dlg = el('dialog', { id: 'telefon-ayar', class: 'kurulum', 'aria-labelledby': 'telefon-baslik', 'aria-modal': 'true', closedby: 'any' },
-    baslik, aciklama, liste, durum,
+    el('header', { class: 'kurulum-ust-cubuk' }, baslik, kapatDugmesi(() => dlg.close())),
+    aciklama, liste, durum,
     el('div', { class: 'kurulum-alt-dugmeler' },
       el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => dlg.close() }, t('Kapat', 'Close'))));
   dlg.addEventListener('close', () => {
@@ -724,6 +783,7 @@ async function telefonAyari() {
   document.body.append(dlg);
   pencere = dlg;
   dlg.showModal();
+  globalThis.__novaAcilis?.origin?.(dlg, document.getElementById('telefon-ac'));
   baslik.focus();
 
   try {

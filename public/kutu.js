@@ -191,19 +191,23 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     sahip.setAttribute('aria-controls', liste.id);
     if (sahip !== giris) sahip.setAttribute('aria-expanded', 'true');
     liste.dataset.tur = tur;
+    delete liste.dataset.yon;
     liste.style.left = '';
     liste.style.bottom = '';
     liste.style.width = '';
     liste.hidden = false;
-    // Model ve Mod menülerini doğrudan tıklanan düğmenin 8 px üstüne ve sol kenarına sabitle.
+    // Model ve Mod menülerini doğrudan tıklanan düğmenin 8 px üstüne ve kenarına sabitle.
     if (sahip !== giris && typeof form.getBoundingClientRect === 'function') {
       const fr = form.getBoundingClientRect();
       const br = sahip.getBoundingClientRect();
       if (fr.width > 0 && br.width > 0) {
         const hedefGenislik = tur === 'model' ? 284 : 320;
         const w = Math.min(hedefGenislik, Math.max(180, fr.width - 16));
-        const sol = Math.max(8, Math.min(br.left - fr.left, fr.width - w - 8));
+        const hamSol = br.left - fr.left;
+        const maxSol = fr.width - w - 8;
+        const sol = Math.max(8, Math.min(hamSol, maxSol));
         const alt = Math.max(8, fr.bottom - br.top + 8);
+        if (hamSol > maxSol) liste.dataset.yon = 'sag';
         liste.style.width = `${Math.round(w)}px`;
         liste.style.left = `${Math.round(sol)}px`;
         if (!form.hasAttribute('data-asagi')) liste.style.bottom = `${Math.round(alt)}px`;

@@ -3,6 +3,9 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
+// @ts-expect-error Tarayıcı modülü.
+import { limitYuzdeYazisi } from '../public/solbolum.js';
+
 const kok = path.resolve(import.meta.dirname, '..');
 const sozlukKaynak = readFileSync(path.join(kok, 'public/dil-en.js'), 'utf8');
 const dilKaynak = readFileSync(path.join(kok, 'public/dil.js'), 'utf8');
@@ -59,5 +62,16 @@ describe('arayüz dili', () => {
     const { novaDil } = yukle('tr');
     expect(novaDil.kod).toBe('tr');
     expect(novaDil.cevir('Vazgeç')).toBe('Vazgeç');
+  });
+
+  it('limit yüzdesi seçili dilde yazılır: çeviri ile gözlemci birbirini sonsuza dek tetiklemez', () => {
+    const { novaDil } = yukle('en');
+    Object.assign(globalThis, { novaDil });
+    try {
+      expect(limitYuzdeYazisi(12)).toBe('12%');
+      expect(novaDil.cevir(limitYuzdeYazisi(12))).toBe(limitYuzdeYazisi(12));
+      expect(limitYuzdeYazisi(null)).toBe('—');
+    } finally { delete (globalThis as { novaDil?: unknown }).novaDil; }
+    expect(limitYuzdeYazisi(12)).toBe('%12');
   });
 });

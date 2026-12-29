@@ -102,10 +102,10 @@ export function oturumlarKur({ liste, bilgi, sayac, ara, istek, sec, klasor, mod
 
     const klasorAdi = dugum('span', 'kes');
     const kaynak = dugum('span');
-    const sure = dugum('time');
+    const sure = dugum('time', 'oturum-sure');
     const model = dugum('span', 'kes');
     const meta = dugum('span', 'oturum-meta');
-    for (const parca of [klasorAdi, kaynak, sure, model]) {
+    for (const parca of [klasorAdi, kaynak, model]) {
       if (meta.childElementCount) {
         const ayrac = dugum('span', '', '·');
         ayrac.setAttribute('aria-hidden', 'true');
@@ -113,7 +113,7 @@ export function oturumlarKur({ liste, bilgi, sayac, ara, istek, sec, klasor, mod
       }
       meta.append(parca);
     }
-    dugme.append(ust, meta);
+    dugme.append(ust, meta, sure);
     el.append(dugme);
     const satir = { el, dugme, durum, baslik, alice, meta, klasorAdi, kaynak, sure, model, anahtar: '' };
     dugme.addEventListener('click', () => sec(satir.oturum));

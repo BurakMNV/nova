@@ -2,6 +2,12 @@
 // {0}, {1}… stand for values filled in at runtime. Add a line here when a Turkish string shows up in English mode
 // (node scripts/dil-eksik.cjs lists the missing ones).
 window.NOVA_EN = {
+"{0} onay istiyor":"{0} needs your approval",
+"‹ Geri":"‹ Back",
+"→ {0}":"→ {0}",
+"Kodu kopyala":"Copy code",
+"Soldaki oturumlardan ya da sağdaki işlerden birini açabilir, veya aşağıdan yeni bir iş başlatabilirsiniz.":"Open a session on the left or a job on the right, or start a new job below.",
+"Yeni bir mesaj yazdığınızda konuşma burada akacak.":"The conversation will appear here when you send a message.",
 "Zor ve uzun işler":"Hard, long tasks",
 "Günlük işler":"Everyday tasks",
 "Hızlı, kısa işler":"Quick, short tasks",

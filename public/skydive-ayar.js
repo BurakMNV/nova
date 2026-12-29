@@ -47,8 +47,23 @@ async function pencereAc() {
   });
 
   const baslik = el('h2', { id: 'skydive-baslik', tabindex: '-1' }, AD);
+  const kapatBtn = el('button', { type: 'button', class: 'kurulum-kapat', 'aria-label': t('Kapat', 'Close'), onclick: () => dlg.close() });
+  const kapatSvg = document.createElementNS?.('http://www.w3.org/2000/svg', 'svg');
+  if (kapatSvg) {
+    kapatSvg.setAttribute('viewBox', '0 0 16 16');
+    kapatSvg.setAttribute('aria-hidden', 'true');
+    const cizgi = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    cizgi.setAttribute('d', 'M4.5 4.5l7 7m0-7-7 7');
+    kapatSvg.append(cizgi);
+    kapatBtn.append(kapatSvg);
+  } else {
+    kapatBtn.textContent = '×';
+  }
   const dlg = el('dialog', { id: 'skydive-ayar', class: 'kurulum', 'aria-labelledby': 'skydive-baslik', 'aria-modal': 'true', closedby: 'any' },
-    baslik, rozet,
+    el('header', { class: 'kurulum-ust-cubuk' }, baslik, kapatBtn),
+    el('div', { class: 'kurulum-satir skydive-anahtar-satir' },
+      el('div', { class: 'skydive-anahtar-bilgi' }, el('strong', {}, AD), rozet),
+      anahtar),
     el('p', { class: 'kurulum-alt' }, t('Nova’ya “şunu aç, şuraya tıkla, bunu yaz” de; ekranına bakıp adım adım yapsın.',
       'Tell Nova “open this, click there, type that” and it does it on your screen, step by step.')),
     el('ul', { class: 'kurulum-aciklama' },
@@ -61,11 +76,11 @@ async function pencereAc() {
     el('p', { class: 'kurulum-aciklama' }, t('Open Skydive’ın (Apache-2.0) motorunu kullanır; ayrıca bir şey kurman gerekmez.', 'Uses the Open Skydive engine (Apache-2.0); there is nothing else to install.')),
     sonuc,
     el('div', { class: 'kurulum-alt-dugmeler' },
-      el('button', { type: 'button', class: 'kurulum-ikincil', onclick: () => dlg.close() }, t('Pencereyi kapat', 'Close')),
-      anahtar));
+      el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => dlg.close() }, t('Pencereyi kapat', 'Close'))));
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();
+  globalThis.__novaAcilis?.origin?.(dlg, document.getElementById('skydive-ac'));
   baslik.focus();
   await yenile();
 }
