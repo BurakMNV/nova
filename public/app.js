@@ -2007,6 +2007,7 @@ $('limit-yenile')?.addEventListener('click', async ({ currentTarget: dugme }) =>
   } finally {
     dugme.disabled = false;
     metin(dugme, 'Yenile');
+    orkestraAktifPanoGuncelle();
   }
 });
 
@@ -3255,7 +3256,7 @@ function orkestraAnaliziYaz() {
     satir.append(kim, orta, seviye);
     limitBolum.append(satir);
   }
-  if (durum?.plan) limitBolum.append(panoBos(`Limitler yetsin diye aynı anda en çok ${durum.plan.gptSerit} GPT, ${durum.plan.geminiSerit} Gemini işi çalışır.`));
+  if (durum?.plan) limitBolum.append(panoBos(`Limitler yetsin diye aynı anda en çok ${durum.plan.gptSerit} GPT, ${durum.plan.geminiSerit ?? durum.plan.neonSerit} Gemini işi çalışır.`));
   ray.append(limitBolum);
 
   const hataBolum = panoBolum('Başarısız işler', basarisiz.length ? `${basarisiz.length} iş · ayrıntı için tıkla` : '');
@@ -3996,11 +3997,12 @@ if (!demo && window.orkestraUyandirma?.tepsiyeAl) {
   tepsi.addEventListener('click', async (olay) => {
     if (!olay.isTrusted || tepsi.disabled) return;
     tepsi.disabled = true;
+    let alindi = false;
     try {
-      if (await window.orkestraUyandirma.tepsiyeAl()) return;
+      alindi = Boolean(await window.orkestraUyandirma.tepsiyeAl());
     } catch { /* Desteklenmeyen veya kullanılamayan tepsi. */ }
-    tepsi.disabled = false;
-    metin(komutHata, 'Sistem tepsisi açılamadı; pencere açık kaldı.');
+    finally { tepsi.disabled = false; }
+    if (!alindi) hataGoster(komutHata, 'Sistem tepsisi açılamadı; pencere açık kaldı.');
   });
 }
 

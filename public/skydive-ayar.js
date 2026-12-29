@@ -3,6 +3,7 @@ import { el, t } from './kurulum.js';
 
 const token = document.querySelector('meta[name="orkestra-token"]')?.content || '';
 const demo = new URLSearchParams(location.search).has('demo');
+let demoAcik = false;
 const AD = t('Ekran kontrolü', 'Screen control');
 
 async function api(yol, govde) {
@@ -22,7 +23,7 @@ async function pencereAc() {
 
   async function yenile() {
     let d = {};
-    try { if (!demo) d = await api('/api/skydive/durum'); } catch (hata) { sonuc.textContent = hata.message; }
+    try { d = demo ? { destekleniyor: true, acik: demoAcik } : await api('/api/skydive/durum'); } catch (hata) { sonuc.textContent = hata.message; }
     acik = d.acik === true;
     const yok = d.destekleniyor === false;
     anahtar.textContent = acik ? t('Kapat', 'Turn off') : t('Aç', 'Turn on');
@@ -36,7 +37,11 @@ async function pencereAc() {
   anahtar.addEventListener('click', async () => {
     anahtar.disabled = true;
     sonuc.textContent = '';
-    try { await api('/api/skydive/ayar', { acik: !acik }); } catch (hata) { sonuc.textContent = hata.message; }
+    if (demo) {
+      demoAcik = !acik;
+    } else {
+      try { await api('/api/skydive/ayar', { acik: !acik }); } catch (hata) { sonuc.textContent = hata.message; }
+    }
     anahtar.disabled = false;
     await yenile();
   });
