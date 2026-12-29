@@ -152,6 +152,25 @@ export function yiginUstundeMi(x, y, yigin) {
 
 const uzunMu = m => m.length>65 || m.includes('\n') || /\S{22}/.test(m);
 
+const KART_ARASI = 10;
+const FAZLA_BOY = 62;
+
+/** Kart boylarından `bas`tan başlayıp alana tam sığanları seçer; hepsi sığmıyorsa alttaki düğmeye yer ayırır. */
+export function sayfayaSig(boylar, alan, bas = 0) {
+  const say = (sinir) => {
+    let son = bas, toplam = 0;
+    while (son < boylar.length) {
+      const yeni = toplam + (son > bas ? KART_ARASI : 0) + boylar[son];
+      if (yeni > sinir) break;
+      toplam = yeni; son++;
+    }
+    return son;
+  };
+  if (bas === 0 && say(alan) === boylar.length) return { son: boylar.length, alan };
+  const dar = alan - FAZLA_BOY;
+  return { son: Math.min(boylar.length, Math.max(bas + 1, say(dar))), alan: dar };
+}
+
 export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
   const darEkran = matchMedia('(max-width: 960px)');
   const liste = kutu.querySelector('section');
@@ -259,12 +278,56 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     });
     return el;
   }
+  // Yığında yalnız tam sığan kartlar durur; kalanı alttaki cam düğme sayfa sayfa getirir. Yarım kart hiç görünmez.
+  let bas = 0;
+  let sayfaSonu = 0;
+  const yigindakiler = () => [...liste.children].filter((e) => e.classList?.contains('balon'));
+  const fazla = dugme('', () => {
+    bas = sayfaSonu >= yigindakiler().length ? 0 : sayfaSonu;
+    tasimGuncelle();
+  }, 'balon-fazla');
+  fazla.hidden = true;
+  liste?.after?.(fazla);
+  function tasimGuncelle() {
+    if (!liste) return;
+    const yer = liste.hidden || typeof getComputedStyle !== 'function' ? undefined : liste.getBoundingClientRect?.();
+    if (!yer?.width) { fazla.hidden = true; return; }
+    const kartlar = yigindakiler();
+    // Yığından serbest katmana geçen kart da sayfa izini taşımaz.
+    for (const e of [...kartlar, ...serbest.children]) { delete e.dataset.sayfaDisi; e.style.removeProperty('max-height'); }
+    const dok = document.querySelector('#komut')?.getBoundingClientRect();
+    // Yazma alanı yığının altına giriyorsa sınır odur; yanından geçiyorsa ekranın altına kadar inilir.
+    const sutun = kutu.getBoundingClientRect();
+    const altta = dok?.width && dok.right > sutun.left && dok.left < sutun.right;
+    const alan = (altta ? Math.min(dok.top, innerHeight) : innerHeight) - yer.top - 22; // 10 yığının üst boşluğu, 12 altta kalan pay
+    const boylar = kartlar.map((e) => e.offsetHeight);
+    if (bas >= kartlar.length) bas = 0;
+    const sayfa = sayfayaSig(boylar, alan, bas);
+    sayfaSonu = sayfa.son;
+    kartlar.forEach((e, i) => { if (i < bas || i >= sayfa.son) e.dataset.sayfaDisi = ''; });
+    // Tek kart bile sığmıyorsa kart kendi içinde kayar, kenarı yine görünür.
+    if (boylar[bas] > sayfa.alan) kartlar[bas].style.maxHeight = Math.max(96, sayfa.alan) + 'px';
+    const kalan = kartlar.length - sayfa.son;
+    const yazi = kalan ? `+${kalan} kart daha` : 'Başa dön';
+    if (fazla.textContent !== yazi) fazla.textContent = yazi;
+    fazla.hidden = kartlar.length === sayfa.son - bas;
+  }
+  const tasimPlanla = () => {
+    if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(tasimGuncelle);
+    else tasimGuncelle();
+  };
+  // Yeni kart en üste gelir; başka sayfa açıksa görünmesi için ilk sayfaya dönülür.
+  const basaDon = () => { bas = 0; tasimPlanla(); };
   globalThis.addEventListener?.('resize', ciz);
   globalThis.addEventListener?.('orkestra:panel-yerlesim', ciz);
   const boyut = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
     if (Object.keys(konumlar).length) ciz();
+    tasimGuncelle();
   }) : null;
-  for (const el of [kutu, document.getElementById?.('komut'), document.getElementById?.('sohbet')]) if (el) boyut?.observe(el);
+  for (const el of [kutu, liste, document.getElementById?.('komut'), document.getElementById?.('sohbet')]) if (el) boyut?.observe(el);
+  // Yazma alanı açılışta kayarak yerine oturur; boyu değişmediği için gözlemci bunu görmez.
+  const komut = document.getElementById?.('komut');
+  for (const olay of ['animationend', 'transitionend']) komut?.addEventListener(olay, (e) => { if (e.target === komut) tasimPlanla(); });
   document.getElementById?.('yer-sifirla')?.addEventListener('click', () => { konumlar = {}; konumKaydet(); ciz(); });
   let isler=[], sira=0, ilk=true;
   const yazi = s => temizle(String(s || ''));
@@ -283,6 +346,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
   function genislet(acik) {
     liste.hidden=!acik;
     ac.setAttribute('aria-expanded', String(acik));
+    tasimPlanla();
   }
   ac.onclick=()=>genislet(liste.hidden);
   function ekle(id, veri) {
@@ -292,7 +356,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     const ayniIsBirlesim = Boolean(once && (id.startsWith('is:') || id.startsWith('is-kart:')));
     const adet = ayniIsBirlesim ? (once.adet || 1) + 1 : (veri.adet || 1);
     kayitlar.set(id, {...veri, adet, no:++sira, id});
-    if (!ilk && !darEkran.matches && (!once || veri.tip !== once.tip) && !kutu.contains(document.activeElement)) genislet(true);
+    if (!ilk && !darEkran.matches && (!once || veri.tip !== once.tip) && !kutu.contains(document.activeElement)) { bas = 0; genislet(true); }
   }
   function grafik(veriler) {
     const grup=eleman('div','balon-grafik');
@@ -518,6 +582,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
         }
       }
     }
+    tasimGuncelle(); // Aynı adımda: yeni kart eklenince taşan yığın hiç çizilmez.
   }
   function analizYaz() {
     const veriler=gorevAnalizi(isler);
@@ -526,7 +591,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
   }
   function analizAc() {
     kayitlar.delete('grafik');
-    analizYaz(); genislet(true); ciz(); liste.scrollTop=0;
+    analizYaz(); genislet(true); ciz(); basaDon();
   }
   if (gizliAc) gizliAc.onclick=()=>{
     for (const k of kayitlar.values()) k.gizli=false;
@@ -610,7 +675,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     if (girdi.sohbet && typeof girdi.sohbet==='object' && !gorselVar && !hedef) {
       const etiket=veri.baslik==='Nova' ? '' : veri.baslik.replace(/^Nova\s*·\s*/,'');
       const k=sohbeteYaz(girdi.sohbet,s=>{s.suren=''; s.mesajlar=sohbeteEkle(s.mesajlar,{etiket,metin:veri.metin});});
-      if (k && !k.gizli) {if (!darEkran.matches) genislet(true); ciz(); liste.scrollTop=0;}
+      if (k && !k.gizli) {if (!darEkran.matches) genislet(true); ciz(); basaDon();}
       else ciz();
       return true;
     }
@@ -626,7 +691,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
       eylem:hedef && (()=>{if(hedef==='gorevler'){analizAc();return false;} hedefAc(hedef);})});
     if (!darEkran.matches) genislet(true);
     ciz();
-    liste.scrollTop=0;
+    basaDon();
     return true;
   }
   return {guncelle,goster,analizAc,ilerleme};

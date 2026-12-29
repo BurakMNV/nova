@@ -173,6 +173,10 @@ describe('Nova oturum bağlamı', () => {
   it('sistem talimatı oturum, limit ve durum özeti maddeleriyle örnek konuşmaları içerir', () => {
     expect(ALICE_SISTEM_TALIMATI).toContain('Konu açık bir oturumun işiyse o `isId`yi ver');
     expect(ALICE_SISTEM_TALIMATI).toContain('Claude limiti SIKI ya da DUR olsa da');
+    // 29 Ara: hafıza sınırı her yazıya uygulanıyor, aynı uyarı her turda yineleniyordu.
+    expect(ALICE_SISTEM_TALIMATI).not.toContain('kişisel veri yazma');
+    expect(ALICE_SISTEM_TALIMATI).toContain('bu sınır yalnız oralar içindir');
+    expect(ALICE_SISTEM_TALIMATI).toMatch(/\n18\. Kişilik:[^\n]*en çok bir kez söyle, yineleme/);
     expect(ALICE_SISTEM_TALIMATI).toContain('\n10. Sana "Durum özeti"');
     expect(ALICE_SISTEM_TALIMATI).toContain('\nÖrnekler:\n- Operatör:');
     // Zaman alan araçtan önce Nova ne yaptığını söyler; sessiz beklemez.

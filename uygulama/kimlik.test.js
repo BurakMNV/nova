@@ -14,6 +14,8 @@ const {
   NOVA_AUMID,
   ORCHESTRA_AUMID,
   kimlikBelirle,
+  electronKisayolunuKaldir,
+  gorevCubuguBilgisi,
   tepsiCikisEtiketi,
   tepsiSablonu,
   tepsiIpucu,
@@ -303,5 +305,47 @@ describe('main.js Orchestra izolasyon sözleşmesi', () => {
     assert.match(mainJs, /const BEKLE_MODU = process\.argv\.includes\('--uyandirma-bekle'\)/);
     assert.equal(mainJs.includes('Arka plan dinleme yalnız Nova uygulamasında kullanılabilir'), false);
     assert.match(mainJs, /loginOgeleriOlustur\(\{[\s\S]{0,120}orchestra: kimlik\.orchestra/);
+  });
+});
+
+describe('Electron kısayol kopyası', () => {
+  const kur = (t, { target = 'C:\\e\\electron.exe', appUserModelId = NOVA_AUMID, nova = true } = {}) => {
+    const programlar = geciciKlasor(t);
+    fs.writeFileSync(path.join(programlar, 'Electron.lnk'), '');
+    if (nova) fs.writeFileSync(path.join(programlar, 'Nova.lnk'), '');
+    const sonuc = electronKisayolunuKaldir({
+      programlar, electronYolu: 'C:\\e\\electron.exe', appUserModelId: NOVA_AUMID,
+      shellMod: { readShortcutLink: () => ({ target, appUserModelId }) },
+    });
+    return { sonuc, duruyor: fs.existsSync(path.join(programlar, 'Electron.lnk')) };
+  };
+  it('Nova kimlikli kopyayı kaldırır', (t) => assert.deepEqual(kur(t), { sonuc: true, duruyor: false }));
+  it('başka uygulamanın Electron kısayoluna dokunmaz', (t) => {
+    assert.deepEqual(kur(t, { target: 'C:\\baska\\electron.exe' }), { sonuc: false, duruyor: true });
+    assert.deepEqual(kur(t, { appUserModelId: 'Baska' }), { sonuc: false, duruyor: true });
+    assert.deepEqual(kur(t, { nova: false }), { sonuc: false, duruyor: true });
+  });
+});
+
+describe('görev çubuğu bilgisi', () => {
+  const kimlik = { ad: 'Nova', appUserModelId: NOVA_AUMID };
+  const ortak = { uygulamaDizini: 'C:\\N V\\resources\\app', ikonYolu: 'C:\\N V\\resources\\assets\\nova.ico', kimlik };
+  it('kurulu sürümde yalnız kendi exe dosyasını açar', () => {
+    assert.deepEqual(gorevCubuguBilgisi({ ...ortak, paketli: true, execPath: 'C:\\N V\\Nova.exe' }), {
+      appId: NOVA_AUMID, appIconPath: ortak.ikonYolu, appIconIndex: 0,
+      relaunchCommand: '"C:\\N V\\Nova.exe"', relaunchDisplayName: 'Nova',
+    });
+  });
+  it('kaynaktan çalışırken uygulama klasörünü de verir', () => {
+    assert.equal(gorevCubuguBilgisi({ ...ortak, execPath: 'C:\\e\\electron.exe' }).relaunchCommand,
+      '"C:\\e\\electron.exe" "C:\\N V\\resources\\app"');
+  });
+  it('simge pakete girer ve main.js onu paketteki yerinden okur', () => {
+    const { build } = require('./package.json');
+    assert.equal(build.appId, NOVA_AUMID);
+    assert.equal(build.asar, false);
+    assert.ok(build.extraResources.some(({ to }) => to === 'assets'));
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'nova.ico')));
+    assert.match(fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8'), /IKON_YOL = path\.join\(__dirname, '\.\.', 'assets', 'nova\.ico'\)/);
   });
 });

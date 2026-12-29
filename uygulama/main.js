@@ -27,6 +27,8 @@ const {
   pidKaydet,
   pidTemizle,
   kardesSurecCanliMi,
+  electronKisayolunuKaldir,
+  gorevCubuguBilgisi,
 } = require('./kimlik.js');
 const { t } = require('./dil.js');
 const { kapsulOlustur } = require('./kapsul.js');
@@ -567,6 +569,12 @@ function pencereOlustur() {
     },
   });
 
+  // Görev çubuğu simgesini kısayol aramasına bırakma: pencere kendi simgesini ve yeniden açma komutunu taşır.
+  if (process.platform === 'win32') {
+    pencere.setAppDetails(gorevCubuguBilgisi({
+      paketli: app.isPackaged, execPath: process.execPath, uygulamaDizini: __dirname, ikonYolu: NOVA_IKON_YOL, kimlik,
+    }));
+  }
   anaPencere = pencere;
   if (kimlik.orchestra) {
     pencere.on('page-title-updated', (event) => { event.preventDefault(); });
@@ -753,6 +761,14 @@ if (kilitAlindi) {
   });
 
   app.whenReady().then(() => {
+    if (process.platform === 'win32' && !DUMAN_MODU) {
+      electronKisayolunuKaldir({
+        programlar: path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+        electronYolu: process.execPath,
+        appUserModelId: kimlik.appUserModelId,
+        shellMod: shell,
+      });
+    }
     if (!DUMAN_MODU) {
       try { fs.rmSync(guncellemeKlasoru(), { recursive: true, force: true }); } catch { /* Kurulum hâlâ açıksa sonraki açılışta silinir. */ }
       void guncellemeyiYokla();

@@ -175,7 +175,41 @@ function kardesSurecCanliMi(
   return komutSatiriKimlikEslesirMi(komutSatiri, beklenenOrchestra);
 }
 
+/**
+ * Electron ilk bildirimde Başlat menüsüne kendi adı ve simgesiyle bir kısayol ekler. Kimliği Nova'nınkiyle aynı
+ * olduğu için Windows görev çubuğunda Nova'nın simgesi yerine onu gösterir. Yalnız bu kopyayı kaldırır:
+ * hedefi bizim electron.exe, kimliği Nova ve yanında asıl Nova.lnk duruyorsa.
+ */
+function electronKisayolunuKaldir({ programlar, electronYolu, appUserModelId, shellMod, fsMod = fs } = {}) {
+  try {
+    const kopya = path.join(programlar, 'Electron.lnk');
+    if (!fsMod.existsSync(kopya) || !fsMod.existsSync(path.join(programlar, 'Nova.lnk'))) return false;
+    const { target = '', appUserModelId: kimlik = '' } = shellMod.readShortcutLink(kopya);
+    if (kimlik !== appUserModelId || path.resolve(target).toLowerCase() !== path.resolve(electronYolu).toLowerCase()) return false;
+    fsMod.rmSync(kopya);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Görev çubuğuna sabitlenen pencerenin simgesi, adı ve yeniden açma komutu.
+ * Kurulu sürümde exe kendini açar; kaynaktan çalışırken electron.exe'ye uygulama klasörü verilir.
+ */
+function gorevCubuguBilgisi({ paketli = false, execPath, uygulamaDizini, ikonYolu, kimlik }) {
+  return {
+    appId: kimlik.appUserModelId,
+    appIconPath: ikonYolu,
+    appIconIndex: 0,
+    relaunchCommand: paketli ? `"${execPath}"` : `"${execPath}" "${uygulamaDizini}"`,
+    relaunchDisplayName: kimlik.ad,
+  };
+}
+
 module.exports = {
+  electronKisayolunuKaldir,
+  gorevCubuguBilgisi,
   ALICE_AUMID,
   NOVA_AUMID,
   ORCHESTRA_AUMID,

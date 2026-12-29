@@ -144,6 +144,7 @@ html.inci.kobalt {
 .inci.kobalt #komut #proje-yeni::after,
 .inci.kobalt #balonlar .balon-menu::before,
 .inci.kobalt .balon::before,
+.inci.kobalt #balonlar .balon-fazla::before,
 .inci.kobalt :is(#balonlar, #balon-serbest) .balon-git::before,
 .inci.kobalt .uygulama #sohbet::before,
 .inci.kobalt .uygulama #komut #proje-yeni-form::before,
@@ -649,8 +650,35 @@ html[data-hareket=az].kobalt .uygulama #cekirdek .alice-kure::after {
 }
 
 .inci.kobalt #balon-liste:not([hidden]) {
-  padding: 10px 10px 18px;
+  gap: 10px;
+  max-height: none;
+  overflow: visible;
+  padding: 10px 10px 0;
   margin-inline: -10px;
+  mask-image: none;
+  -webkit-mask-image: none;
+  animation: none;
+}
+
+/* Yığında yarım kart durmaz: sığmayan kartlar sıradaki sayfada, sayısı alttaki düğmede. */
+.inci.kobalt #balon-liste .balon[data-sayfa-disi] { display: none; }
+.inci.kobalt #balon-liste .balon[style*=max-height] { overflow: auto; }
+.inci.kobalt #balonlar .balon-fazla {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  margin-top: 10px;
+  --cam-kenar: var(--cam-kenar-mavi);
+  background: var(--cam-zemin-ust-parlama), var(--cam-zemin-kart);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  box-shadow: var(--cam-ic-parlama), var(--cam-hale-hap);
+  backdrop-filter: var(--cam-blur);
+  -webkit-backdrop-filter: var(--cam-blur);
+}
+.inci.kobalt #balonlar .balon-fazla:hover {
+  --cam-kenar: var(--cam-kenar-mavi-etkin);
+  background: var(--cam-zemin-ust-parlama), var(--cam-zemin-kart-etkin);
 }
 
 .inci.kobalt #balonlar .balon-menu,

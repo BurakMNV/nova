@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error Tarayıcı modülü, sunucuya bağlı değildir.
-import { baloncukKur, bosKartKonumu, gorevAnalizi, serbestKonum, serbestOran, yiginUstundeMi } from '../public/baloncuk.js';
+import { baloncukKur, sayfayaSig, bosKartKonumu, gorevAnalizi, serbestKonum, serbestOran, yiginUstundeMi } from '../public/baloncuk.js';
 
 // Kart kutusunun davranışını denemek için en küçük sahte DOM.
 class El {
@@ -350,4 +350,14 @@ describe('Yörünge ve kart regresyonları', () => {
     expect(kartlar()).toHaveLength(1);
     expect(kartlar()[0].querySelector('.balon-sayi')?.textContent).toBe('2');
   });
+});
+
+describe('yığında yarım kart görünmez', () => {
+  it('hepsi sığıyorsa düğmeye yer ayırmaz', () => expect(sayfayaSig([100, 100, 100], 320)).toEqual({ son: 3, alan: 320 }));
+  it('sığmıyorsa yalnız tam sığanları gösterir ve düğmeye yer bırakır', () => expect(sayfayaSig([100, 100, 100, 100], 320)).toEqual({ son: 2, alan: 258 }));
+  it('sonraki sayfa kaldığı yerden sürer', () => {
+    expect(sayfayaSig([100, 100, 100, 100], 320, 2).son).toBe(4);
+    expect(sayfayaSig([100, 300, 100], 320, 1).son).toBe(2);
+  });
+  it('tek kart bile sığmıyorsa yine bir kart seçer, sayfa ilerler', () => expect(sayfayaSig([500, 80], 200).son).toBe(1));
 });
