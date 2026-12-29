@@ -43,7 +43,8 @@ Her şey kendi bilgisayarında çalışır. Panel yalnız `127.0.0.1` adresini d
 Nova bir Windows masaüstü uygulaması. Programcı olman gerekmiyor.
 
 **[Nova-Setup.exe](https://github.com/BurakMNV/nova/releases/latest) dosyasını indir ve çift tıkla.** Windows 10 ya da 11 (64 bit) yeter, başka program gerekmez:
-Node.js içinde gelir, kurulum bitince Nova kendiliğinden açılır.
+Node.js içinde gelir. Kısa bir sihirbaz (Windows diline göre Türkçe ya da İngilizce) Nova'yı kurar ya da günceller; yeni sürümün üstüne
+eskisi kurulacaksa önce uyarır.
 
 - Kurulum dosyası henüz imzalı değil; Windows "Windows kişisel bilgisayarınızı korudu" diyebilir. Dosyayı bu depodan
   indirdiğinden emin ol, sonra **Ek bilgi → Yine de çalıştır** de. Doğrulama özeti sürüm sayfasındaki `SHA256SUMS.txt` dosyasında.

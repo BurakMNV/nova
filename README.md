@@ -43,7 +43,8 @@ Everything runs on your own computer. The panel listens on `127.0.0.1` only.
 Nova is a Windows desktop app. You do not need to be a programmer.
 
 **Download [Nova-Setup.exe](https://github.com/BurakMNV/nova/releases/latest) and double-click it.** It needs Windows 10 or 11 (64-bit) and nothing else:
-Node.js is included, and Nova opens by itself when the install ends.
+Node.js is included. A short wizard (English or Turkish, following Windows) installs or updates Nova, and warns you
+before an older version replaces a newer one.
 
 - The installer is not code-signed yet, so Windows may show "Windows protected your PC". Check that you downloaded it
   from this repository, then choose **More info → Run anyway**. `SHA256SUMS.txt` on the release page has the checksum.
