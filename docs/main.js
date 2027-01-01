@@ -63,6 +63,7 @@
   const nebula = createNebula(document.getElementById('space-nebula'));
   const stars = createStars(document.getElementById('space-stars'));
   const orbits = createOrbits(document.getElementById('orb-orbits'));
+  const liquids = createLiquids(document.querySelectorAll('[data-liquid]'));
 
   let frame = 0;
   function loop(now) {
@@ -71,6 +72,7 @@
     if (nebula && frame % 3 === 0) nebula.draw(t, window.scrollY);
     if (stars) stars.draw(t, window.scrollY);
     if (orbits && heroSection.classList.contains('is-live')) orbits.draw(t);
+    if (liquids) liquids.draw(t);
     frame++;
   }
   requestAnimationFrame(loop);
@@ -106,6 +108,8 @@
         col+=vec3(.09,.22,.68)*cloud*1.15;
         col+=vec3(.36,.15,.68)*smoothstep(.36,.80,q.y)*(.25+cloud)*.95;
         col+=vec3(.72,.40,.16)*pow(smoothstep(.36,.80,n*q.x*2.1),2.)*band*.60;
+        col+=vec3(.52,.17,.36)*smoothstep(.40,.78,q.x)*cloud*.55;
+        col+=vec3(.03,.30,.36)*smoothstep(.50,.85,1.-q.y)*cloud*.50;
         col*=1.-dust*.45;
         col/=1.+2.1*max(0.,max(col.b,col.r)-.10);
         col*=mix(1.,.80,smoothstep(.25,.85,length(uv-.5)));
@@ -250,9 +254,9 @@
     if (!ctx) return null;
     /* Radii are a share of the canvas, which is twice the orb; the glass edge sits at 0.235 */
     const rings = [
-      { a: 0.335, b: 0.082, tilt: -0.34, speed: 0.50, phase: 0.4, rgb: '127,211,255' },
-      { a: 0.395, b: 0.118, tilt: 0.24, speed: -0.38, phase: 2.5, rgb: '170,142,255' },
-      { a: 0.462, b: 0.100, tilt: -0.10, speed: 0.30, phase: 4.4, rgb: '255,205,138' }
+      { a: 0.335, b: 0.082, tilt: -0.34, speed: 0.50, phase: 0.4, rgb: '153,222,237' },
+      { a: 0.395, b: 0.118, tilt: 0.24, speed: -0.38, phase: 2.5, rgb: '208,152,240' },
+      { a: 0.462, b: 0.100, tilt: -0.10, speed: 0.30, phase: 4.4, rgb: '250,188,148' }
     ];
     const steps = 120;
     let size = 0;
@@ -306,6 +310,198 @@
         ctx.fill();
         ctx.globalCompositeOperation = 'source-over';
         rings.forEach((ring) => half(ring, t, true));
+      }
+    };
+  }
+
+  /* 2e. Liquid surfaces: every [data-liquid] element is a body of fluid, drawn by one shared WebGL context.
+     opal = bright, dark ink on top; ink = dark glass with an iridescent rim; drop = a large dark drop.
+     Without WebGL the CSS backgrounds stay. */
+  function createLiquids(elements) {
+    const gl = document.createElement('canvas').getContext('webgl', { antialias: false, depth: false, premultipliedAlpha: true });
+    if (!gl || !elements.length) return null;
+    const PAD = 32;
+    const shader = (type, source) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, source);
+      gl.compileShader(sh);
+      return sh;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
+      precision highp float;
+      uniform vec2 size, body, tapAt; uniform vec3 mouse;
+      uniform float dpr, t, kind, hue, seed, tap, press;
+      float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+      float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+      float fbm(vec2 p){ float v=0.,a=.55; for(int i=0;i<3;i++){ v+=a*noise(p); p=mat2(1.5,1.1,-1.1,1.5)*p; a*=.45; } return v; }
+      float smin(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*k*.25; }
+      /* Nova's in-between tones: ice, periwinkle, orchid, rose, apricot, champagne */
+      vec3 tone(float x){
+        x=fract(x)*6.; float f=smoothstep(0.,1.,fract(x));
+        vec3 a=vec3(.60,.87,.93),b=vec3(.60,.65,.97),c=vec3(.80,.58,.93),d=vec3(.95,.60,.69),e=vec3(.98,.73,.53),g=vec3(.96,.88,.71);
+        if(x<1.) return mix(a,b,f); if(x<2.) return mix(b,c,f); if(x<3.) return mix(c,d,f);
+        if(x<4.) return mix(d,e,f); if(x<5.) return mix(e,g,f); return mix(g,a,f);
+      }
+      float shape(vec2 p){
+        float big=step(1.5,kind);
+        float r=min(body.x,body.y);
+        vec2 q=abs(p)-body+r;
+        float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r;
+        float sway=noise(p*mix(.021,.011,big)+vec2(t*.38+seed,seed-t*.25))-.5;
+        d+=sway*mix(6.,22.,big)*(1.+mouse.z*.5);
+        d=smin(d,length(p-mouse.xy)-mix(13.,46.,big)*mouse.z,mix(22.,40.,big));
+        if(tap<1.6){ float l=length(p-tapAt); d+=sin(l*.16-tap*15.)*exp(-tap*3.2-l*.012)*4.5; }
+        if(mod(kind,3.)<2.5 && body.y>24.){
+          for(int i=0;i<2;i++){
+            float k=float(i), a=t*(.34-k*.52)+seed+k*2.6;
+            float out_=mix(5.,7.,big)+mix(8.,13.,big)*sin(t*(.62+k*.17)+seed*2.+k*2.);
+            vec2 c=vec2(cos(a),sin(a))*(body+out_);
+            d=smin(d,length(p-c)-mix(5.2-k*1.3,9.-k*2.5,big),mix(16.,24.,big));
+          }
+        }
+        return d;
+      }
+      void main(){
+        vec2 p=gl_FragCoord.xy/dpr-.5*size;
+        p*=1.+press*vec2(-.025,.07);
+        float big=step(1.5,kind);
+        float d=shape(p);
+        float e1=mix(3.,7.,big);
+        vec2 g=vec2(shape(p+vec2(e1,0.))-d,shape(p+vec2(0.,e1))-d)/e1;
+        float edge=mix(min(body.y,24.),54.,big);
+        float s=1.-clamp(-d/edge,0.,1.);
+        s*=s;
+        float sc=mix(mix(.0115,.016,step(.5,kind)),.0085,big);
+        vec2 u=p*sc+seed+g*s*.5;
+        u-=(mouse.xy-p)*sc*mouse.z*.35*exp(-dot(p-mouse.xy,p-mouse.xy)*mix(.0012,.00016,big));
+        vec2 w=vec2(fbm(u+vec2(t*.13,0.)),fbm(u+vec2(4.7,2.1-t*.11)));
+        float f=fbm(u*1.15+w*2.7);
+        float f2=fbm((p+vec2(2.5,0.))*sc+seed+g*s*.5+w*.2)-fbm((p+vec2(0.,2.5))*sc+seed+g*s*.5+w*.2);
+        vec3 n=normalize(vec3(g*s*1.25+vec2(f2,-f2)*1.3+(w-.5)*.35,sqrt(max(1.-s*s*.9,.06))));
+        vec3 light=normalize(vec3(-.42,.78,.62));
+        float gloss=max(dot(n,normalize(light+vec3(0.,0.,1.))),0.);
+        float spec=pow(gloss,90.)+.22*pow(gloss,18.)*s;
+        float rim=pow(s,1.6);
+        float x=f*1.9+w.x*.9+p.x/body.x*.16+t*.025+hue;
+        vec3 col; float alpha=smoothstep(.75,-.75,d);
+        if(kind<.5){
+          /* Two or three neighbouring tones at a time, drifting slowly through the family */
+          float y=.25+.06*sin(t*.11)+(f-.5)*.42+p.x/body.x*.17-n.y*.04;
+          col=tone(y);
+          float fold=smoothstep(.40,.66,w.x);
+          col=mix(col*vec3(.80,.74,.88),col,fold);
+          col=mix(col,vec3(1.,.97,.95),.50*smoothstep(.50,.78,w.y));
+          col*=.82+.26*dot(n,light);
+          col=mix(col,vec3(.96,.70,.50),rim*smoothstep(.35,-.8,n.y)*(.62+.38*smoothstep(-.6,.8,p.x/body.x)));
+          col+=tone(y+.45)*rim*smoothstep(.1,.9,n.y)*.20+spec*.85;
+          x=y;
+        } else {
+          float band=mix(x,hue+(f-.5)*.55+p.y/body.y*.05,big);
+          float vein=smoothstep(.42,.72,f)*mix(.40,.07+.68*smoothstep(.34,1.02,length(p/body)),big);
+          col=vec3(.040,.034,.088)+tone(band)*vein;
+          col+=tone(band+.16+n.x*.22)*rim*mix(.95,.85,big)*(.55+.45*dot(n,light));
+          col+=spec*.8;
+          alpha*=.94;
+        }
+        float halo=exp(-max(d,0.)/mix(10.,15.,big))*mix(mix(.26,.13,step(.5,kind)),.20,big)*(1.-alpha);
+        vec2 e=.5*size-abs(gl_FragCoord.xy/dpr-.5*size);
+        halo*=smoothstep(0.,16.,min(e.x,e.y));
+        gl_FragColor=vec4(col*alpha+tone(kind<.5?.25+.06*sin(t*.11):mix(.3,hue,big))*halo,alpha+halo*.35);
+      }`));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(program, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const u = {};
+    ['size', 'body', 'tapAt', 'mouse', 'dpr', 't', 'kind', 'hue', 'seed', 'tap', 'press'].forEach((name) => {
+      u[name] = gl.getUniformLocation(program, name);
+    });
+
+    const kinds = { opal: 0, ink: 1, drop: 2 };
+    const root = document.documentElement;
+    const items = [...elements].map((el, i) => {
+      const canvas = document.createElement('canvas');
+      canvas.className = 'liquid';
+      canvas.setAttribute('aria-hidden', 'true');
+      el.prepend(canvas);
+      const item = {
+        el, canvas, ctx: canvas.getContext('2d'), kind: kinds[el.dataset.liquid], hue: Number(el.dataset.hue || 0), seed: 1.7 + i * 3.1,
+        seen: false, hover: 0, over: false, press: 0, down: false, x: 0, y: 0, mx: 0, my: 0, tap: -9, tx: 0, ty: 0, clock: i * 7
+      };
+      const track = (e) => {
+        const r = el.getBoundingClientRect();
+        item.mx = e.clientX - r.left - r.width / 2;
+        item.my = r.top + r.height / 2 - e.clientY;
+      };
+      el.addEventListener('pointerenter', (e) => { track(e); item.x = item.mx; item.y = item.my; item.over = true; });
+      el.addEventListener('pointermove', track);
+      el.addEventListener('pointerleave', () => { item.over = item.down = false; });
+      el.addEventListener('pointerdown', (e) => { track(e); item.down = true; item.tap = performance.now() / 1000; item.tx = item.mx; item.ty = item.my; });
+      ['pointerup', 'pointercancel'].forEach((type) => el.addEventListener(type, () => { item.down = false; }));
+      return item;
+    });
+
+    if ('IntersectionObserver' in window) {
+      const obs = new IntersectionObserver((entries) => entries.forEach((entry) => {
+        items.find((item) => item.el === entry.target).seen = entry.isIntersecting;
+      }), { rootMargin: '40px' });
+      items.forEach((item) => obs.observe(item.el));
+    } else {
+      items.forEach((item) => { item.seen = true; });
+    }
+    root.classList.add('has-liquid');
+    let lost = false;
+    gl.canvas.addEventListener('webglcontextlost', () => { lost = true; root.classList.remove('has-liquid'); });
+    let last = 0;
+
+    return {
+      draw(t) {
+        /* 60 frames a second is plenty, also on a 144 Hz screen */
+        const dt = Math.min(t - last, 0.1);
+        if (lost || dt < 0.0125) return;
+        last = t;
+        const ease = 1 - Math.exp(-dt * 9);
+        for (const item of items) {
+          if (!item.seen) continue;
+          const w = item.el.offsetWidth + PAD * 2;
+          const h = item.el.offsetHeight + PAD * 2;
+          const dpr = Math.min(window.devicePixelRatio || 1, item.kind === 2 ? 1.25 : 2);
+          const pw = Math.round(w * dpr);
+          const ph = Math.round(h * dpr);
+          if (item.canvas.width !== pw || item.canvas.height !== ph) {
+            item.canvas.width = pw;
+            item.canvas.height = ph;
+          }
+          if (gl.canvas.width < pw) gl.canvas.width = pw;
+          if (gl.canvas.height < ph) gl.canvas.height = ph;
+          item.hover += ((item.over ? 1 : 0) - item.hover) * ease;
+          item.press += ((item.down ? 1 : 0) - item.press) * ease * 1.6;
+          item.x += (item.mx - item.x) * ease;
+          item.y += (item.my - item.y) * ease;
+          item.clock += dt * (1 + item.hover * 1.4);
+          gl.viewport(0, 0, pw, ph);
+          gl.uniform2f(u.size, w, h);
+          gl.uniform2f(u.body, w / 2 - PAD - 1, h / 2 - PAD - 1);
+          gl.uniform2f(u.tapAt, item.tx, item.ty);
+          gl.uniform3f(u.mouse, item.x, item.y, item.hover);
+          gl.uniform1f(u.dpr, dpr);
+          gl.uniform1f(u.t, item.clock);
+          gl.uniform1f(u.kind, item.kind);
+          gl.uniform1f(u.hue, item.hue);
+          gl.uniform1f(u.seed, item.seed);
+          gl.uniform1f(u.tap, t - item.tap);
+          gl.uniform1f(u.press, item.press);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          item.ctx.clearRect(0, 0, pw, ph);
+          item.ctx.drawImage(gl.canvas, 0, gl.canvas.height - ph, pw, ph, 0, 0, pw, ph);
+        }
       }
     };
   }
@@ -514,15 +710,16 @@
 
   /* 6. Copy git clone command */
   document.querySelectorAll('.copy-btn').forEach((btn) => {
+    const label = btn.querySelector('.copy-label');
     let resetTimer = 0;
     btn.addEventListener('click', () => {
       const text = document.querySelector('.clone-cmd').textContent;
       const markCopied = () => {
-        btn.textContent = 'Copied';
+        label.textContent = 'Copied';
         btn.classList.add('is-copied');
         window.clearTimeout(resetTimer);
         resetTimer = window.setTimeout(() => {
-          btn.textContent = 'Copy';
+          label.textContent = 'Copy';
           btn.classList.remove('is-copied');
         }, 1600);
       };

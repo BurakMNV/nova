@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;500;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -57,8 +57,8 @@
           Nova is a local, voice-driven panel that lets one person direct a team of coding agents.
         </p>
         <div class="actions" data-reveal-item>
-          <a class="btn btn-primary" href="https://github.com/BurakMNV/nova" data-repo-link target="_blank" rel="noopener noreferrer">View on GitHub</a>
-          <a class="btn btn-ghost" href="#install">Install</a>
+          <a class="btn btn-primary" data-liquid="opal" href="https://github.com/BurakMNV/nova" data-repo-link target="_blank" rel="noopener noreferrer">View on GitHub</a>
+          <a class="btn btn-ghost" data-liquid="ink" href="#install">Install</a>
         </div>
       </div>
     </section>
@@ -140,15 +140,15 @@
         </h2>
 
         <div class="agents-track" role="list">
-          <article class="glass-card agent-card" role="listitem" data-reveal-item>
+          <article class="agent-drop" data-liquid="drop" data-hue="0.58" role="listitem" data-reveal-item>
             <h3 class="agent-name">Claude</h3>
             <p class="agent-role">Plans, decides, reviews.</p>
           </article>
-          <article class="glass-card agent-card" role="listitem" data-reveal-item>
+          <article class="agent-drop" data-liquid="drop" data-hue="0.04" role="listitem" data-reveal-item>
             <h3 class="agent-name">GPT</h3>
             <p class="agent-role">Writes and tests code.</p>
           </article>
-          <article class="glass-card agent-card" role="listitem" data-reveal-item>
+          <article class="agent-drop" data-liquid="drop" data-hue="0.27" role="listitem" data-reveal-item>
             <h3 class="agent-name">Gemini</h3>
             <p class="agent-role">Writes code, watches, listens.</p>
           </article>
@@ -262,11 +262,11 @@
         </p>
 
         <div class="final-actions" id="install" data-reveal-item>
-          <a class="btn btn-primary" href="https://github.com/BurakMNV/nova/releases/latest" data-repo-link data-repo-path="/releases/latest" target="_blank" rel="noopener noreferrer">Download for Windows</a>
+          <a class="btn btn-primary" data-liquid="opal" href="https://github.com/BurakMNV/nova/releases/latest" data-repo-link data-repo-path="/releases/latest" target="_blank" rel="noopener noreferrer">Download for Windows</a>
 
           <div class="glass-card clone-chip">
             <code class="clone-cmd">git clone https://github.com/BurakMNV/nova.git; cd nova; powershell -ExecutionPolicy Bypass -File scripts\install.ps1</code>
-            <button type="button" class="copy-btn" aria-label="Copy install command">Copy</button>
+            <button type="button" class="copy-btn" aria-label="Copy install command" data-liquid="ink"><span class="copy-label">Copy</span></button>
           </div>
         </div>
         <p class="install-note" data-reveal-item>
@@ -288,6 +288,6 @@
     </section>
   </main>
 
-  <script src="main.js?v=2" defer></script>
+  <script src="main.js?v=3" defer></script>
 </body>
 </html>

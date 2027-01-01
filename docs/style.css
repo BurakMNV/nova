@@ -11,7 +11,6 @@
   --error: #e58f7a;
   --blue: #6f8dff;
   --nova-cyan: #7fd3ff;
-  --nova-violet: #9a7bff;
   --glass-bg: rgba(12, 18, 42, 0.56);
   --glass-border: rgba(255, 255, 255, 0.10);
   --glass-top-blue: rgba(140, 170, 255, 0.12);
@@ -197,79 +196,61 @@ button:focus-visible {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 14px;
+  gap: 26px;
+}
+
+/* Liquid surfaces. The fluid itself is drawn in main.js; the backgrounds here are the fallback without WebGL. */
+[data-liquid] {
+  position: relative;
+  isolation: isolate;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.liquid {
+  position: absolute;
+  top: -32px;
+  left: -32px;
+  width: calc(100% + 64px);
+  height: calc(100% + 64px);
+  max-width: none;
+  z-index: -1;
+  pointer-events: none;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 13px 26px;
+  min-height: 56px;
+  padding: 0 34px;
+  border: 0;
   border-radius: 999px;
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 16px;
+  letter-spacing: -0.01em;
   line-height: 1;
   text-decoration: none;
   cursor: pointer;
-  transition:
-    transform 220ms var(--ease-reveal),
-    background-color 220ms ease,
-    border-color 220ms ease,
-    box-shadow 220ms ease;
 }
 
-.btn:hover {
-  transform: translateY(-1px);
-}
-
-/* Nova's glass: blue into violet, with a cyan-to-gold rim */
 .btn-primary {
-  position: relative;
-  overflow: hidden;
-  color: #ffffff;
-  font-weight: 600;
-  border: 1px solid transparent;
-  background:
-    linear-gradient(115deg, #1a56f0 0%, #3f52ea 46%, #7544d8 100%) padding-box,
-    linear-gradient(115deg, #8fdcff 0%, #8d8bff 45%, #ffd596 100%) border-box;
-  box-shadow:
-    inset 0 1px 0 rgba(214, 236, 255, 0.45),
-    0 10px 34px rgba(58, 92, 255, 0.38),
-    0 4px 26px rgba(122, 79, 224, 0.28);
-}
-
-.btn-primary::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.38) 50%, transparent 62%);
-  transform: translateX(-110%);
-  animation: btnSweep 6s ease-in-out infinite;
-}
-
-@keyframes btnSweep {
-  0%, 55% { transform: translateX(-110%); }
-  85%, 100% { transform: translateX(110%); }
-}
-
-.btn-primary:hover {
-  box-shadow:
-    inset 0 1px 0 rgba(214, 236, 255, 0.6),
-    0 14px 42px rgba(58, 92, 255, 0.55),
-    0 4px 30px rgba(255, 190, 110, 0.24);
+  color: #0d0820;
+  font-weight: 700;
+  background: linear-gradient(100deg, #99deed, #99a6f7 24%, #cc94ed 46%, #f299b0 66%, #faba87 84%, #f5e0b5);
 }
 
 .btn-ghost {
-  color: var(--text);
-  font-weight: 500;
-  border: 1px solid transparent;
-  background:
-    linear-gradient(115deg, #0b1431 0%, #141233 100%) padding-box,
-    linear-gradient(115deg, rgba(127, 211, 255, 0.75) 0%, rgba(154, 123, 255, 0.6) 50%, rgba(255, 213, 150, 0.75) 100%) border-box;
+  color: #f4f1fb;
+  font-weight: 600;
+  background: #0d0b1d;
+  box-shadow: inset 0 0 0 1px rgba(204, 148, 237, 0.5);
 }
 
-.btn-ghost:hover {
-  box-shadow: 0 10px 32px rgba(90, 110, 255, 0.3);
+.has-liquid [data-liquid] {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 /* Frosted glass card */
@@ -400,11 +381,11 @@ button:focus-visible {
 }
 
 .headline .line-light {
-  background-image: linear-gradient(105deg, #dfe6f6 0%, #dfe6f6 36%, #9fd0ff 45%, #ffffff 50%, #b7a4ff 55%, #dfe6f6 64%, #dfe6f6 100%);
+  background-image: linear-gradient(105deg, #e6e4f4 0%, #e6e4f4 32%, #99deed 41%, #b3b4fa 47%, #dca6ee 53%, #f7b3b4 59%, #e6e4f4 68%, #e6e4f4 100%);
 }
 
 .headline .line-bold {
-  background-image: linear-gradient(105deg, #ffffff 0%, #ffffff 30%, #7fd3ff 40%, #9a8bff 47%, #ffffff 51%, #ffd596 56%, #ffffff 66%, #ffffff 100%);
+  background-image: linear-gradient(105deg, #ffffff 0%, #ffffff 26%, #99deed 36%, #a3aafa 43%, #d296ee 50%, #f59cae 57%, #fbbf8e 63%, #ffffff 74%, #ffffff 100%);
   animation-delay: -0.9s;
 }
 
@@ -440,7 +421,6 @@ button:focus-visible {
 }
 
 /* Loops only run for the section on screen */
-.js-reveal .section:not(.is-live) :is(.line-light, .line-bold, .glint, .orb-float, .orb-glow, .btn)::before,
 .js-reveal .section:not(.is-live) :is(.line-light, .line-bold, .glint, .orb-float, .orb-glow) {
   animation-play-state: paused;
 }
@@ -607,84 +587,44 @@ button:focus-visible {
 .agents-track {
   display: flex;
   justify-content: center;
-  gap: 26px;
+  gap: 34px;
   width: 100%;
 }
 
-.agent-card {
-  position: relative;
-  width: 220px;
-  height: 240px;
-  flex: 0 0 220px;
-  padding: 28px 22px;
+.agent-drop {
+  width: 268px;
+  height: 268px;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
+  padding: 0 42px;
+  border-radius: 50%;
   text-align: center;
-  border-color: rgba(255, 255, 255, 0.11);
-  box-shadow:
-    inset 0 1px 0 var(--glass-top-gold),
-    0 30px 80px rgba(0, 0, 0, 0.45);
-  transition:
-    transform 300ms var(--ease-reveal),
-    border-color 300ms ease;
+  background: #0d0b1d;
+  box-shadow: inset 0 0 0 1px rgba(204, 148, 237, 0.4);
 }
 
-.agent-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 18%;
-  right: 18%;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    rgba(217, 183, 126, 0) 0%,
-    rgba(241, 220, 176, 0.65) 50%,
-    rgba(217, 183, 126, 0) 100%
-  );
-  pointer-events: none;
-}
-
-.agent-card::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 12%;
-  right: 12%;
-  height: 36px;
-  background: radial-gradient(
-    ellipse 70% 100% at 50% 0%,
-    rgba(217, 183, 126, 0.14) 0%,
-    rgba(217, 183, 126, 0) 100%
-  );
-  pointer-events: none;
-  border-radius: var(--radius-card) var(--radius-card) 0 0;
-}
-
-.agent-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(217, 183, 126, 0.28);
+.agent-drop:nth-child(2) {
+  margin-top: 44px;
 }
 
 .agent-name {
   margin: 0;
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--text);
+  letter-spacing: -0.03em;
+  color: #ffffff;
 }
 
 .agent-role {
   margin: 0;
-  font-size: 14px;
-  font-weight: 300;
-  line-height: 1.5;
-  color: var(--muted);
-  max-width: 18ch;
-  min-height: 3em;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #dcd8ee;
+  text-wrap: balance;
 }
 
 /* 5. Real Job Code Demo */
@@ -1058,11 +998,6 @@ button:focus-visible {
   transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 
-.copy-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(238, 241, 248, 0.24);
-}
-
 .copy-btn.is-copied {
   border-color: rgba(159, 208, 255, 0.45);
   color: var(--fixed);
@@ -1156,27 +1091,19 @@ button:focus-visible {
   }
 
   .agents-track {
-    justify-content: flex-start;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    -webkit-overflow-scrolling: touch;
-    padding: 8px 24px 110px;
-    margin: 0 -24px -94px;
-    width: calc(100% + 48px);
-    gap: 16px;
-    scrollbar-width: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
   }
 
-  .agents-track::-webkit-scrollbar {
-    display: none;
+  .agent-drop {
+    width: min(228px, 66vw);
+    height: min(228px, 66vw);
+    padding: 0 30px;
   }
 
-  .agent-card {
-    scroll-snap-align: center;
-    width: 224px;
-    height: 228px;
-    flex: 0 0 224px;
-  }
+  .agent-drop:nth-child(odd) { margin-right: 22vw; }
+  .agent-drop:nth-child(2) { margin: -34px 0 -34px 22vw; }
 
   .code-card__header {
     padding: 13px 16px;
@@ -1248,5 +1175,5 @@ button:focus-visible {
 .local-list kbd { padding: 1px 6px; border: 1px solid rgba(238, 241, 248, .18); border-radius: 6px; }
 @media (max-width: 720px) { .shots { grid-template-columns: 1fr; gap: 22px; } }
 /* Touch targets: at least 44px */
-.btn, .copy-btn { min-height: 44px; }
+.copy-btn { min-height: 44px; }
 .footer-links a, .skip-link { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 6px; }
