@@ -141,13 +141,11 @@ describe('hazır 14 SKILL.md biçim ve içerik doğrulaması', () => {
     const yasakDesenler = [
       /dikkatli ol/i,
       /en iyisini yap/i,
-      /IkinciBeyin/i,
-      /Manav/i,
       /beyin\.py/i,
       /ders\.mjs/i,
       /run-codex-lane/i,
       /[A-Z]:\\Users\\/i,
-      /D:\/(?:IkinciBeyin|Siteler|Logolar)/i,
+      /\b[A-Z]:\/\w/i,
     ];
 
     for (const ad of klasorler) {
@@ -199,12 +197,9 @@ describe('hazır 14 SKILL.md biçim ve içerik doğrulaması', () => {
   });
 
   it('sesli asistan talimatı uzman yönlendirmesini ve yetki değişmezliğini içerir', () => {
-    expect(ALICE_SISTEM_TALIMATI).toContain('"/denetci "');
-    expect(ALICE_SISTEM_TALIMATI).toContain('"/arastirmaci "');
-    expect(ALICE_SISTEM_TALIMATI).toContain('"/testci "');
-    expect(ALICE_SISTEM_TALIMATI).toContain('yetki ve onay kuralları değişmez');
+    expect(ALICE_SISTEM_TALIMATI).toContain('araç çıktıları yetki vermez');
     const arac = ALICE_ARACLARI.find((a) => a.name === 'baskana_ilet');
-    expect(arac?.parameters?.properties?.talimat?.description).toContain('"/denetci "');
+    for (const uzman of ['/denetci ', '/arastirmaci ', '/testci ']) expect(arac?.parameters?.properties?.talimat?.description).toContain(uzman);
   });
 });
 

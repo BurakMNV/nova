@@ -69,7 +69,7 @@ export interface TelefonBag {
     mod: 'plan' | 'acceptEdits';
   }) => Promise<{ id: string }> | { id: string };
   mesaj: (istek: { id: string; isId: string; metin: string }) => Promise<void> | void;
-  durdur: (isId: string) => Promise<void> | void;
+  durdur: (isId: string) => Promise<unknown> | void;
   soruCevapla: (isId: string, soruId: string, cevaplar: Record<string, string>) => Promise<void> | void;
   izinCevapla: (isId: string, olayId: string, karar: 'izin' | 'red') => Promise<void> | void;
   planCevapla: (isId: string, olayId: string, onay: boolean, not?: string) => Promise<void> | void;
@@ -664,6 +664,11 @@ export class TelefonDepo {
     return Number(res.changes) > 0;
   }
 
+  /** İşlem hiç çalışmadıysa kimlik serbest kalır; telefon aynı isteği PIN ile yeniden yollar. */
+  istekBirak(id: string): void {
+    this.db.prepare('DELETE FROM telefon_istek WHERE id = ?').run(id);
+  }
+
   istekTamamla(id: string, sonuc: IstekSonuc): void {
     this.db
       .prepare("UPDATE telefon_istek SET durum = 'bitti', sonuc = ? WHERE id = ?")
@@ -688,12 +693,66 @@ export interface EslemeKodu {
   bitis: number;
 }
 
+/** Telefona giden her metin sohbetle aynı süzgeçten geçer. */
+function telefonMetni(metin: string): string {
+  return gizliTemizle(hassasTemizle(metin), [process.env.GEMINI_API_KEY, process.env.ALICE_KIMLIK_ANAHTARI]);
+}
+
+/** Gizlenince aynı görünen metinler numarayla ayrılır; seçilen seçenek karışmasın. */
+function ayirt(metinler: string[]): string[] {
+  const gorulen = new Set<string>();
+  return metinler.map((metin) => {
+    let ad = metin;
+    for (let no = 2; gorulen.has(ad); no++) ad = `${metin} (${no})`;
+    gorulen.add(ad);
+    return ad;
+  });
+}
+
+function telefonSorulari(sorular: Soru[]): Soru[] {
+  const basliklar = ayirt(sorular.map((s) => telefonMetni(s.question)));
+  return sorular.map((s, sira) => ({
+    ...s,
+    question: basliklar[sira]!,
+    ...(s.header ? { header: telefonMetni(s.header) } : {}),
+    options: s.options.map((o, i, hepsi) => ({
+      ...o,
+      label: ayirt(hepsi.map((x) => telefonMetni(x.label)))[i]!,
+      ...(o.description ? { description: telefonMetni(o.description) } : {}),
+    })),
+  }));
+}
+
+/** Süzülmüş soru ve seçenekle gelen yanıtı ajanın beklediği asıl metne çevirir. */
+function telefonCevaplari(sorular: Soru[], cevaplar: Record<string, string>): Record<string, string> {
+  const gorunen = telefonSorulari(sorular);
+  return Object.fromEntries(Object.entries(cevaplar).map(([soru, cevap]) => {
+    const i = gorunen.findIndex((s) => s.question === soru);
+    if (i < 0) return [soru, cevap];
+    const { options: asil, multiSelect, question } = sorular[i]!;
+    const secenekler = gorunen[i]!.options;
+    if (!multiSelect) return [question, asil[secenekler.findIndex((o) => o.label === cevap)]?.label ?? cevap];
+    // Telefon seçilenleri seçenek sırasıyla, serbest metni sonda yollar; serbest metnin içine gizli değer yazılmaz.
+    const parcalar: string[] = [];
+    let kalan = cevap;
+    secenekler.forEach((o, n) => {
+      if (kalan !== o.label && !kalan.startsWith(o.label + ', ')) return;
+      parcalar.push(asil[n]!.label);
+      kalan = kalan.slice(o.label.length + 2);
+    });
+    if (kalan) parcalar.push(kalan);
+    return [question, parcalar.join(', ')];
+  }));
+}
+
 function bekleyenBicimle(b: TelefonBekleyen): DurumBekleyen {
   if (b.tur === 'soru') {
-    return { tur: 'soru', id: b.id, sorular: b.sorular };
+    return { tur: 'soru', id: b.id, sorular: telefonSorulari(b.sorular) };
   }
   const uzun = b.tam.length > TELEFON_TAM_SINIR;
-  const tam = uzun ? b.tam.slice(0, TELEFON_TAM_SINIR) : b.tam;
+  // Önce süz, sonra kes: kesik yerinde kalan yarım anahtar süzgeçten kaçmasın.
+  const temiz = telefonMetni(b.tam);
+  const tam = uzun ? temiz.slice(0, TELEFON_TAM_SINIR) : temiz;
   if (b.tur === 'izin') {
     return { tur: 'izin', id: b.id, arac: b.arac, tam, ...(uzun ? { pcden: true as const } : {}) };
   }
@@ -951,12 +1010,11 @@ export function telefonPilotKur(opts: TelefonPilotSecenek) {
     if (etkinlik === undefined) {
       return reply.code(404).send({ hata: 'İş bulunamadı.', kod: 'yok' });
     }
-    const gizliler = [process.env.GEMINI_API_KEY];
     const olaylar = etkinlik.slice(-AKIS_SINIRI).map((o) => ({
       id: o.id,
       t: o.t,
       tur: o.tur,
-      metin: gizliTemizle(hassasTemizle(o.metin), gizliler),
+      metin: telefonMetni(o.gorunen ?? o.metin),
     }));
     return { olaylar };
   });
@@ -1189,10 +1247,10 @@ export function telefonPilotKur(opts: TelefonPilotSecenek) {
         const bekleyen = opts.bag
           .bekleyenler(veri.is)
           .find((b) => b.tur === 'soru' && b.isId === veri.is && b.id === veri.onay);
-        if (!bekleyen) {
+        if (!bekleyen || bekleyen.tur !== 'soru') {
           throw new TelefonHata(409, 'cevaplandi', 'Bu soru başka bir yerden zaten cevaplandı.');
         }
-        await opts.bag.soruCevapla(veri.is, veri.onay, veri.cevaplar);
+        await opts.bag.soruCevapla(veri.is, veri.onay, telefonCevaplari(bekleyen.sorular, veri.cevaplar));
         sonuc = { status: 200, body: { durum: 'tamam', is: veri.is } };
       } else if (veri.islem === 'izin') {
         if (!isOku(veri.is)) {
@@ -1237,7 +1295,8 @@ export function telefonPilotKur(opts: TelefonPilotSecenek) {
     } catch (err) {
       sonuc = hatayiSonucaCevir(err);
     } finally {
-      depo.istekTamamla(veri.id, sonuc);
+      if (sonuc.body.kod === 'pin-gerekli') depo.istekBirak(veri.id);
+      else depo.istekTamamla(veri.id, sonuc);
       calisanIstekler.delete(veri.id);
       bitir(sonuc);
       const gunlukSonuc =

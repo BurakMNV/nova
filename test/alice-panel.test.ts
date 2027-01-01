@@ -38,7 +38,7 @@ function panelKur() {
     MODEL_AJANLARI, ajanModelAdi, isAjanlari: MODEL_AJANLARI,
     klasor: (yol: string) => yol, gizliDesenleriTemizle: (metin: string) => metin,
     gorunurAktif: (is: { durum: string }) => is.durum === 'calisiyor', beklemeDakikasi: () => 0,
-    durumAdlari: { bosta: 'boşta', calisiyor: 'çalışıyor' }, ajanlar: {},
+    isGorunenDurum: (is: { durum: string }) => is.durum, durumAdlari: { bosta: 'boşta', calisiyor: 'çalışıyor' }, ajanlar: {},
   });
   return { aliceIlet, alicePanelDurumu, hataMesaji, istek };
 }

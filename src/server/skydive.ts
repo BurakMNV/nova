@@ -1,6 +1,7 @@
 // Nova'ya gömülü Skydive motoru (skydive-motor/, Open Skydive v0.6.6, Apache-2.0). Ayrı program kurulmaz:
 // Nova motoru iş başlayınca kendi alt süreci olarak açar, onayı kendi kartında sorar, iş bitince kapatır.
 import { fork, type ChildProcess } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { cleanEnv } from './runner/env.ts';
 import { statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -41,15 +42,22 @@ export interface SkydiveSecenek {
 
 export interface OnPencere { baslik: string; surec: string; kimlik?: string }
 type UygunMu = (pencere: OnPencere) => boolean | Promise<boolean | 'degisti'>;
-interface Onay { no: number; amac: string; eylemler: SkydiveEylem[]; uygunMu: UygunMu }
-const pencereCoz = (y: Yanit): OnPencere => ({ baslik: String(y.baslik ?? ''), surec: String(y.surec ?? '') });
+interface Onay { no: number; amac: string; eylemler: SkydiveEylem[]; uygunMu: UygunMu; son: number }
+const pencereCoz = (y: Yanit): OnPencere => ({
+  baslik: String(y.baslik ?? ''), surec: String(y.surec ?? ''),
+  kimlik: typeof y.kimlik === 'string' ? y.kimlik : undefined,
+});
+
+/** Harfler tek tek gider; uzun metin adımın süresini uzatır. */
+export const yaziSuresiMs = (eylemler: readonly SkydiveEylem[]) => eylemler.reduce((n, e) => n + (e.name === 'type' ? e.text.length * 30 : 0), 0);
 
 export class SkydiveMotoru {
   private surec?: MotorSureci;
   private acilis?: Promise<void>;
   private readonly bekleyen = new Map<number, { coz: (y: Yanit) => void; red: (h: Error) => void }>();
   private sira = 0;
-  private onayNo = 0;
+  // Sunucu yeniden başlasa da eski panelin ilk kartı yeni işle eşleşmesin.
+  private onayNo = randomInt(1, 2 ** 47);
   private adimNo = 0;
   private faz: SkydiveFaz = 'idle';
   private onay?: Onay;
@@ -138,27 +146,34 @@ export class SkydiveMotoru {
     return { hal: this.faz === 'running' || this.faz === 'review' ? 'mesgul' : 'hazir', faz: this.faz };
   }
 
-  async pencere(signal?: AbortSignal): Promise<OnPencere> {
-    const y = await this.cagir('pencere', {}, signal);
+  /** Kimlik verilirse öndeki değil, arkada kalmış o pencere. */
+  async pencere(signal?: AbortSignal, kimlik?: string): Promise<OnPencere & { girdiMs?: number }> {
+    const y = await this.cagir('pencere', kimlik ? { kimlik } : {}, signal);
     if (!y.tamam) throw new BilgisayarUiHatasi(502, 'Öndeki pencere okunamadı.', 'skydive_pencere_yok');
-    return pencereCoz(y);
+    return { ...pencereCoz(y), ...(typeof y.girdiMs === 'number' ? { girdiMs: y.girdiMs } : {}) };
+  }
+
+  async fareBos(signal: AbortSignal): Promise<boolean> {
+    const y = await this.cagir('fare', {}, signal);
+    return y.tamam === true && y.bos === true;
   }
 
   /** Ön plandaki pencerenin bulunduğu ekran ve o andaki pencere. Görüntü diske yazılmaz. */
-  async gozle(signal?: AbortSignal): Promise<{ mime: string; veri: string; pencereler?: OnPencere[] } & OnPencere> {
-    const y = await this.cagir('gozle', {}, signal);
+  async gozle(signal?: AbortSignal, kimlik?: string): Promise<{ mime: string; veri: string; pencereler?: OnPencere[]; alan?: { x: number; y: number; en: number; boy: number } } & OnPencere> {
+    const y = await this.cagir('gozle', kimlik ? { kimlik } : {}, signal);
     if (!y.tamam || !y.surec || typeof y.veri !== 'string' || !Array.isArray(y.pencereler)) {
       throw new BilgisayarUiHatasi(502, 'Pencereleri doğrulayamadım. Görüntü göndermedim.', 'skydive_goruntu_yok');
     }
     return { mime: String(y.mime), veri: y.veri, ...pencereCoz(y),
-      kimlik: y.kimlik as string | undefined, pencereler: y.pencereler as OnPencere[] | undefined };
+      pencereler: y.pencereler as OnPencere[] | undefined,
+      alan: y.alan as { x: number; y: number; en: number; boy: number } | undefined };
   }
 
   /** `uygunMu` onaydan sonra, tıklamadan hemen önce öndeki pencereyle sorulur (sayfa bu arada bankaya geçmiş olabilir). Hemen döner; bitişi `durum().faz` ile izlenir. `onayGerek` ise kullanıcı Nova'nın kartında onaylayana dek hiçbir şey yapmaz. */
-  async yap(eylemler: SkydiveEylem[], amac: string, onayGerek: boolean, uygunMu: UygunMu = () => true): Promise<SkydiveFaz> {
+  async yap(eylemler: SkydiveEylem[], amac: string, onayGerek: boolean, uygunMu: UygunMu = () => true, onayMs = 90_000): Promise<SkydiveFaz> {
     if (this.faz === 'running' || this.faz === 'review') throw new BilgisayarUiHatasi(409, SKYDIVE_MESAJ.mesgul, 'skydive_mesgul');
     if (onayGerek) {
-      this.onay = { no: ++this.onayNo, amac, eylemler, uygunMu };
+      this.onay = { no: ++this.onayNo, amac, eylemler, uygunMu, son: Date.now() + onayMs };
       this.faz = 'review';
     } else this.yurut(eylemler, uygunMu);
     return this.faz;
@@ -174,7 +189,9 @@ export class SkydiveMotoru {
       if (!suruyor()) return;
       if (uygun === 'degisti') { this.faz = 'degisti'; return; }
       if (!uygun) { this.faz = 'yasak'; return; }
-      const y = await this.cagir('yap', { eylemler }, undefined, 60_000);
+      // Yalnız onay beklenmişse motora görüntüsüz bir fare/klavye isteği gitmez.
+      if (eylemler.length === 0) { this.faz = 'done'; return; }
+      const y = await this.cagir('yap', { eylemler }, undefined, 60_000 + yaziSuresiMs(eylemler));
       if (!suruyor()) return;
       this.faz = y.tamam ? 'done' : y.kod === 'pencere_degisti' ? 'degisti' : y.kod === 'kullanici' ? 'paused' : y.kod === 'durduruldu' ? 'idle' : 'error';
     })().catch(() => { if (suruyor()) this.faz = 'error'; });
@@ -187,7 +204,7 @@ export class SkydiveMotoru {
   /** Yalnız kullanıcının kartındaki düğmeden çağrılır; numara eski bir kartın yeni adımı onaylamasını önler. */
   onayla(no: number, kabul: boolean): boolean {
     const onay = this.onay;
-    if (this.faz !== 'review' || onay?.no !== no) return false;
+    if (this.faz !== 'review' || onay?.no !== no || Date.now() >= onay.son) return false;
     this.onay = undefined;
     if (kabul) this.yurut(onay.eylemler, onay.uygunMu);
     else this.faz = 'idle';

@@ -260,6 +260,7 @@ function canliAliceKur({
 
   const denetim = aliceKur({
     $,
+    yanitToplamaMs: 0,
     demo: false,
     hatirlatmaYokla: false,
     istek,
@@ -490,18 +491,18 @@ describe('Bulgu 4 — yerel komut ayrıştırıcısı tablo testi (30 cümle: 15
     ["Chrome'u aç", { tur: 'uygulama', ad: 'chrome' }],
     ["Spotify'ı aç", { tur: 'uygulama', ad: 'spotify' }],
     ["Spotify'ı başlat", { tur: 'uygulama', ad: 'spotify' }],
-    ['müziği durdur', { tur: 'medya', eylem: 'oynat' }],
+    ['müziği durdur', { tur: 'medya', eylem: 'duraklat' }],
     ['müziği devam ettir', { tur: 'medya', eylem: 'oynat' }],
-    ['videoyu durdur', { tur: 'medya', eylem: 'oynat' }],
-    ["Spotify'ı durdur", { tur: 'medya', eylem: 'oynat' }],
-    ["YouTube'daki videoyu duraklat", { tur: 'medya', eylem: 'oynat' }],
+    ['videoyu durdur', { tur: 'medya', eylem: 'duraklat' }],
+    ["Spotify'ı durdur", { tur: 'medya', eylem: 'duraklat', uygulama: 'spotify' }],
+    ["YouTube'daki videoyu duraklat", { tur: 'medya', eylem: 'duraklat', uygulama: 'youtube' }],
     ['sesi kıs', { tur: 'ses', yon: 'asagi', adim: 5 }],
     ['sesi yüzde 40 yap', { tur: 'ses', seviye: 40 }],
     ['not defterini aç', { tur: 'uygulama', ad: 'not defteri' }],
     ['hesap makinesini aç', { tur: 'uygulama', ad: 'hesap makinesi' }],
     ["VS Code'u aç", { tur: 'uygulama', ad: 'vs code' }],
     ['ayarları aç', { tur: 'uygulama', ad: 'ayarlar' }],
-    ["Chrome'da açık olan diziyi durdurmuştum, başlatsana onu", { tur: 'medya', eylem: 'oynat' }],
+    ["Chrome'da açık olan diziyi durdurmuştum, başlatsana onu", { tur: 'medya', eylem: 'oynat', uygulama: 'chrome' }],
   ];
 
   const novayaGidenler: string[] = [
@@ -662,7 +663,7 @@ describe('Bulgu 7 — Analiz sekmesinde geminiSerit gösterilir, undefined yazma
       gunBasi: (t: number) => t,
       bitis: () => new Date().toISOString(),
       isGorunenDurum: () => 'tamam',
-      sorunlar: new Set(['hata']),
+      haftaKayitlari: () => [],
       birlesikBekleyenler: () => [],
       ajanlar: { claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' },
       ajanRenkAnahtari: (a: string) => a,

@@ -1,5 +1,5 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { geciciKlasor } from './gecici-klasor.ts';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ModelGrubu } from '../src/shared/model.ts';
@@ -48,6 +48,19 @@ describe('ortak kota havuzu', () => {
     expect(h[1]!).toMatchObject({ ajan: 'gpt', durum: 'bilinmiyor' });
     expect(h[1]!.kalan).toBeUndefined();
     expect(h[2]!).toMatchObject({ ajan: 'gemini', durum: 'dolu', kalan: 0 });
+  });
+
+  it('bulgu 20(b): haftalık limit doluyken 5 saatlik değil geç açılan dolu pencere yenilenmesi döner', () => {
+    const bes = '2026-12-29T14:00:00.000Z';
+    const hafta = '2027-01-02T09:00:00.000Z';
+    const h = kotaHavuzu({
+      claude: { mod: 'DUR', bes: { kullanilan: 12, sifir: bes }, hafta: { kullanilan: 100, sifir: hafta } },
+      gpt: { mod: 'DUR', bes: { kullanilan: 100, sifir: bes }, hafta: { kullanilan: 100, sifir: hafta } },
+      gemini: { mod: 'DUR', bes: { kullanilan: 100, sifir: bes }, hafta: { kullanilan: 30, sifir: hafta } },
+    });
+    expect(h[0]!.yenilenme).toBe(hafta);
+    expect(h[1]!.yenilenme).toBe(hafta);
+    expect(h[2]!.yenilenme).toBe(bes);
   });
 });
 
@@ -127,7 +140,7 @@ describe('değişken başkan ve 4 mod', () => {
 
 describe('başkan kaydı', () => {
   it('ayarı ve başarıyı dosyaya yazar, bozuk dosyada varsayılana döner', () => {
-    const dosya = path.join(mkdtempSync(path.join(tmpdir(), 'baskan-')), 'baskan.json');
+    const dosya = path.join(geciciKlasor('baskan-'), 'baskan.json');
     const k = new BaskanKaynagi(dosya);
     expect(k.ayar().mod).toBe('otomatik');
     k.ayarDegistir({ mod: 'ekonomik' });

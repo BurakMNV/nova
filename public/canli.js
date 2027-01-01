@@ -1,3 +1,5 @@
+import { odakYoneticisi } from './kare.js';
+
 const kok = document.documentElement;
 const hareket = window.orkestraHareket;
 const hiz = getComputedStyle(kok).getPropertyValue('--hiz').trim();
@@ -11,9 +13,10 @@ const animasyonlar = new Map();
 let oncekiSayilar = new Map();
 let ilkDurumGeldi = false;
 let renderDerinligi = 0;
+let odak;
 
 function etkin() {
-  return !hareket.matches && !document.hidden;
+  return !hareket.matches && !document.hidden && !odak?.durdu();
 }
 
 function sayiyiYaz(el, metin) {
@@ -360,7 +363,7 @@ function vurguyuSil(el) {
 }
 
 function hareketiGuncelle() {
-  kok.toggleAttribute('data-canli-gizli', document.hidden);
+  kok.toggleAttribute('data-canli-gizli', document.hidden || Boolean(odak?.durdu()));
   hatCizimIste();
   if (!arayuzHareketEtkin()) {
     panoAnimasyonlariniDurdur(true);
@@ -390,7 +393,7 @@ let analizGrafikOynatildi = false;
 
 // orkestraSahneDuraklat yalnız arka WebGL sahnesini duraklatır; pano hareketleri yalnız html[data-hareket=az] ile kapanır.
 function arayuzHareketEtkin() {
-  return kok.dataset.hareket !== 'az' && !document.hidden;
+  return kok.dataset.hareket !== 'az' && !document.hidden && !odak?.durdu();
 }
 
 function yayEgrisi() {
@@ -650,4 +653,5 @@ document.addEventListener('animationend', ({ animationName, target }) => {
 sekmeKapsuluKur();
 zilRozetiniIzle();
 analizPanosunuIzle();
+odak = odakYoneticisi({ onDegisim: hareketiGuncelle });
 hareketiGuncelle();

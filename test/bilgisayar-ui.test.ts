@@ -7,7 +7,7 @@ import { ALICE_ARACLARI, ALICE_SISTEM_TALIMATI, AliceOnayMerkezi, aliceSistemTal
 import { AliceKasasi } from '../src/server/alice-kasa.ts';
 import { HafizaDeposu, HatirlatmaDeposu } from '../src/server/alice-gunluk.ts';
 import { apiKaydet, guvenlikKancasiEkle } from '../src/server/api.ts';
-import { BILGISAYAR_KATALOG_ADLARI } from '../src/server/bilgisayar-katalog.ts';
+import { BILGISAYAR_KATALOG_ADLARI, bilgisayarAracTanimiOlustur } from '../src/server/bilgisayar-katalog.ts';
 import {
   BilgisayarUi,
   BilgisayarUiHatasi,
@@ -41,11 +41,14 @@ describe('bilgisayar-ui güvenlik yardımcıları', () => {
     for (const metin of [
       'Gönder', 'Mesajı gönder', 'Sil', 'Dosyayı kaldır', 'Öde', 'Ödeme yap',
       'Satın al', 'Onayla', 'Yayınla', 'Paylaş', 'Transfer et',
+      'Hesabı sil', 'Siparişi tamamla', 'Abone ol', 'Place order', 'closeAccount', 'btnDelete',
       'Send email', 'Delete account', 'Pay now', 'Buy item', 'Publish post', 'Confirm order',
     ]) {
       expect(tehlikeliEylemMetniMi(metin), metin).toBe(true);
     }
-    for (const temiz of ['Merhaba Dünya çğüşöı', 'Kaydet', 'Display settings', 'Ödev notu', 'Dosya aç']) {
+    for (const temiz of ['Merhaba Dünya çğüşöı', 'Kaydet', 'Display settings', 'Ödev notu', 'Dosya aç',
+      // 31 Ara: "Hesap Makinesi"ndeki her tuş hesap işlemi sanılıp soruluyordu.
+      'Hesap Makinesi', 'Hesap makinesinde 1 tuşu', 'Hesaplarım', 'Siparişlerim', 'Aboneliklerim', 'Gönderilenler', 'Gönderiler', 'Paylaşılanlar', 'Silgi', 'Order history', 'Account']) {
       expect(tehlikeliEylemMetniMi(temiz), temiz).toBe(false);
     }
   });
@@ -81,6 +84,18 @@ describe('bilgisayar-ui güvenlik yardımcıları', () => {
 });
 
 describe('BilgisayarUi sınıfı', () => {
+  it.each(['Abone ol', 'Üyeliği iptal et', 'Unsubscribe', 'Hesabımı değiştir', 'Close account', 'Siparişi tamamla', 'Remove item'])('%s için tıklamadan onay ister', async hedef => {
+    const ui = new BilgisayarUi({ platform: 'win32', calistir: async () => { throw Error('betik çağrıldı'); } });
+    expect(await ui.calistir({ eylem: 'tikla', pencere: 'Uygulama', hedef })).toMatchObject({ ok: false, onayGerekli: true });
+  });
+
+  it('tıklama kanıtını taşır, değişiklik görülmediyse açıldığını söylemez', async () => {
+    for (const degisti of [false, true]) {
+      const ui = new BilgisayarUi({ platform: 'win32', calistir: async () => ({ ok: true, yontem: 'invoke', degisti }) });
+      expect(await ui.calistir({ eylem: 'tikla', pencere: 'Uygulama', hedef: 'Liste' }))
+        .toMatchObject({ ok: true, degisti, mesaj: expect.stringMatching(degisti ? /değişti/ : /doğrulayamadım/) });
+    }
+  });
   it('incele çıktısında parola alanının değerini siler, metni 120 karakterde ve öğe sayısını 120\'de keser', async () => {
     const cagrilar: BilgisayarUiIstek[] = [];
     const gunluk: string[] = [];
@@ -227,24 +242,24 @@ describe('POST /api/alice/bilgisayar güvenlik ve onay kartı akışı', () => {
     return { app, gonder, cagrilar, onayMerkezi, gunlukOku, kimlik };
   }
 
-  it('tehlikeli tıklama ve yazmada eylemi çalıştırmaz, onay_iste kartı üretir (202) ve günlüğe yazar', async () => {
+  it('tehlikeli tıklama ve yazmada eylemi çalıştırmaz, ölü Onayla kartı açmadan 403 ile reddeder ve günlüğe yazar', async () => {
     const { app, gonder, cagrilar, onayMerkezi, gunlukOku } = kur();
     try {
       const r1 = await gonder({ eylem: 'tikla', pencere: 'Mail', hedef: 'Gönder' });
-      expect(r1.statusCode).toBe(202);
-      expect(r1.json()).toMatchObject({ elle: true, onayId: expect.any(String) });
+      expect(r1.statusCode).toBe(403);
+      expect(r1.json()).toMatchObject({ ok: false, engellendi: true, kod: 'kritik_hedef' });
 
       const r2 = await gonder({ eylem: 'tikla', pencere: 'Dosya Gezgini', hedef: 'Delete' });
-      expect(r2.statusCode).toBe(202);
+      expect(r2.statusCode).toBe(403);
 
-      const r3 = await gonder({ eylem: 'yaz', pencere: 'Tarayıcı', hedef: 'Not', metin: 'Hemen satın al ve öde' });
-      expect(r3.statusCode).toBe(202);
+      const r3 = await gonder({ eylem: 'yaz', pencere: 'Tarayıcı', hedef: 'Mesajı gönder', metin: 'merhaba' });
+      expect(r3.statusCode).toBe(403);
 
       const r4 = await gonder({ eylem: 'tikla', pencere: 'Garanti BBVA İnternet Bankacılığı - Chrome', hedef: 'Devam' });
-      expect(r4.statusCode).toBe(202);
+      expect(r4.statusCode).toBe(403);
 
       expect(cagrilar).toHaveLength(0);
-      expect(onayMerkezi.listele()).toHaveLength(4);
+      expect(onayMerkezi.listele()).toHaveLength(0);
       const log = gunlukOku();
       expect(log).toContain('· bilgisayar · tikla · Mail · onay_gerekli');
       expect(log).toContain('· bilgisayar · tikla · Garanti BBVA İnternet Bankacılığı - Chrome · onay_gerekli (tarayici_odeme_banka)');
@@ -254,7 +269,7 @@ describe('POST /api/alice/bilgisayar güvenlik ve onay kartı akışı', () => {
     }
   });
 
-  it('canlı tarayıcı penceresi ödeme/banka sayfasıysa UIA katmanından onay kartına düşer', async () => {
+  it('canlı tarayıcı penceresi ödeme/banka sayfasıysa UIA katmanından ölü kart açmadan 403 ile reddeder', async () => {
     const { app, gonder, onayMerkezi } = kur({
       calistir: async () => ({
         ok: false,
@@ -268,9 +283,9 @@ describe('POST /api/alice/bilgisayar güvenlik ve onay kartı akışı', () => {
     });
     try {
       const r = await gonder({ eylem: 'tikla', pencere: 'chrome', hedef: 'İleri' });
-      expect(r.statusCode).toBe(202);
-      expect(r.json()).toMatchObject({ elle: true, onayId: expect.any(String) });
-      expect(onayMerkezi.listele()).toHaveLength(1);
+      expect(r.statusCode).toBe(403);
+      expect(r.json()).toMatchObject({ ok: false, engellendi: true, kod: 'tarayici_odeme_banka' });
+      expect(onayMerkezi.listele()).toHaveLength(0);
     } finally {
       onayMerkezi.kapat();
       await app.close();
@@ -336,17 +351,15 @@ describe('POST /api/alice/bilgisayar güvenlik ve onay kartı akışı', () => {
 });
 
 describe('Nova bilgisayar araç tanımı ve sistem talimatı', () => {
-  it('bilgisayar aracı ses ve UIA eylemlerini, sistem talimatı hem Nova hem Nova için kesin yönlendirmeyi içerir', () => {
-    const arac = ALICE_ARACLARI.find((a) => a.name === 'bilgisayar');
+  it('bilgisayar aracı ses ve UIA eylemlerini, sistem talimatı Nova için kesin yönlendirmeyi içerir', () => {
+    const arac = bilgisayarAracTanimiOlustur();
     expect(arac?.parameters?.properties?.eylem?.enum).toEqual([...BILGISAYAR_KATALOG_ADLARI]);
     for (const temel of ['ses', 'ekran', 'pencereler', 'incele', 'tikla', 'yaz', 'tus', 'dosya_bul_ac', 'ayar_degistir']) {
       expect(arac?.parameters?.properties?.eylem?.enum).toContain(temel);
     }
     expect(arac?.parameters?.properties?.seviye).toBeDefined();
     for (const talimat of [ALICE_SISTEM_TALIMATI, aliceSistemTalimatiOlustur('Nova')]) {
-      expect(talimat).toContain('`bilgisayar` aracını çağır, `baskana_ilet` asla');
-      expect(talimat).toContain('pencereler/incele');
-      expect(talimat).toContain('tikla/yaz');
+      expect(talimat).toContain('Güvenli adımları izin sormadan at');
       const karakter = talimat.length + JSON.stringify(ALICE_ARACLARI).length;
       expect(Math.round(karakter / 3.2)).toBeLessThan(6000);
     }

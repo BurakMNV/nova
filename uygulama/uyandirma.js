@@ -3,7 +3,10 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const yalniz = ({ arka = false, oturum = false } = {}) => ({ arka: arka === true, oturum: arka === true && oturum === true });
+const yalniz = ({ arka = false, oturum = false, mikrofon } = {}) => ({
+  arka: arka === true, oturum: arka === true && oturum === true,
+  ...(mikrofon === false ? { mikrofon: false } : {}),
+});
 function tercihOku(dosya) {
   try { return yalniz(JSON.parse(fs.readFileSync(dosya, 'utf8'))); }
   catch { return yalniz(); }

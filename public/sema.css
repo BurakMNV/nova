@@ -1,0 +1,306 @@
+/* Ajanlar, aynı pano camı ve ortak satır/düğme tarifleri. */
+html.inci.kobalt[data-tema] #orkestra-pano-ajanlar {
+  --sema-bag: color-mix(in srgb, var(--y-2) 72%, transparent);
+  --sema-adim: 24ms;
+  --sema-hedef: 44px;
+  --sema-girinti: 24px;
+  --sema-cubuk: 6px;
+  --sema-nokta: 8px;
+
+  & .sema-secim {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  & :is(.pano-dugme, .pano-filtre), & :is(.sema-secim, .sema) button {
+    min-height: var(--sema-hedef);
+    min-width: var(--sema-hedef);
+  }
+  & .sema {
+    container-type: inline-size;
+    gap: 16px;
+    font: var(--t-alt);
+    font-variant-numeric: tabular-nums;
+    color: var(--y-2);
+  }
+  & .sema [hidden], & .sema-kararlar:empty, & .sema-agaclar:empty, & .sema-yokluk:empty { display: none; }
+  & .sema :is(.pano-satir, .sema-kim, .sema-dal, .sema-baskan, .sema-dallar, .sema-zaman, .sema-grup) {
+    min-width: 0;
+  }
+  & .sema > :not(.sema-yokluk) .pano-satir {
+    font: var(--t-alt);
+    font-variant-numeric: tabular-nums;
+    padding: 8px;
+    gap: 5px 12px;
+    border-radius: var(--k-kontrol);
+    margin: 0;
+    &:not(:hover, :active) { background: transparent; }
+  }
+  & .sema > :not(.sema-yokluk) .pano-satir + .pano-satir::before { display: none; }
+  & .sema-neden {
+    padding: 0 4px 2px;
+    color: var(--y-3);
+    font: var(--t-alt);
+    & > summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: var(--sema-hedef);
+      padding: 6px 8px;
+      border-radius: var(--k-kontrol);
+      list-style: none;
+      cursor: pointer;
+      color: var(--y-3);
+      &:hover { color: var(--y-1); }
+      &::-webkit-details-marker { display: none; }
+      &::before {
+        content: "›";
+        display: inline-block;
+        font-size: 15px;
+        line-height: 1;
+        transition: transform var(--h-orta) var(--h-yumusak);
+      }
+    }
+    &[open] > summary::before { transform: rotate(90deg); }
+    & > p {
+      margin: 0 0 6px;
+      padding: 0 8px 0 22px;
+      color: var(--y-2);
+      font: var(--t-alt);
+    }
+  }
+  & .sema-kilavuz {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    padding-block: 6px;
+    & span { display: inline-flex; align-items: center; gap: 7px; }
+    & :where(span:not(:first-child))::before {
+      content: "";
+      width: 22px;
+      height: var(--sema-cubuk);
+      border-radius: var(--k-hap);
+      background: var(--m-dolgu-3);
+    }
+    & .sema-kayit { margin-left: auto; }
+    & :is(.sema-kayit, .sema-tahmin)::before {
+      height: 0;
+      background: none;
+      border-top: 1px solid var(--y-2);
+    }
+    & .sema-tahmin::before { border-top-style: dashed; }
+    & .sema-dolu::before { background: var(--r-mavi-yazi); }
+    & .sema-kesik::before { background: none; height: 0; border-radius: 0; border-top: 3px dashed var(--r-amber); }
+  }
+  & :is(.sema-kalin, .sema-ajan, .sema-ad, .sema-proje) { font-weight: 650; color: var(--y-1); }
+  & :is(.sema-olay, .sema-ad, .sema-proje, .sema-ajan) {
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .sema-proje { font: var(--t-ana); }
+  & .sema-grup, & .sema-ayri {
+    border-top: 1px solid var(--m-cizgi);
+    padding-block: 6px;
+  }
+  & .sema .sema-bas {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    color: var(--y-2);
+  }
+  & .sema-bas[aria-expanded=true] svg { rotate: 90deg; }
+  & .sema .sema-karar {
+    grid-template-columns: var(--sema-nokta) minmax(0, 1fr) auto;
+    color: var(--r-amber);
+    & .sema-ad { color: inherit; }
+  }
+  & .sema-isaret {
+    width: var(--sema-nokta);
+    height: var(--sema-nokta);
+    background: currentColor;
+    border-radius: var(--k-hap);
+  }
+  & .sema-agac {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1.25fr 26px 1fr 46px minmax(0, 3.8fr);
+    position: relative;
+    margin-block: 6px 14px;
+  }
+  & .sema-bag {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: var(--sema-bag);
+    stroke-width: 1.25;
+    pointer-events: none;
+  }
+  & .sema .sema-ana {
+    grid-template-columns: minmax(0, 1fr);
+    & .sema-ad { font: var(--t-bolum); }
+  }
+  & .sema .sema-ana .sema-ad, & .sema-karar .sema-ad {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .sema-baskan { grid-column: 3; }
+  & .sema-dallar { grid-column: 5; position: relative; }
+  & .sema-dal, & .sema-baskan {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    position: relative;
+  }
+  & .sema-dal { padding-block: 4px; }
+  & :is(.sema-dallar, .sema-satirlar):has(.pano-dugme:not([hidden])) .sema-dal {
+    grid-template-columns: minmax(0, 1fr) 74px;
+  }
+  & .sema-dal + .sema-dal { border-top: 1px solid var(--m-cizgi); }
+  & .sema .sema-is {
+    grid-template-columns: minmax(0, 1fr) 114px;
+    grid-template-areas: "kim hal" "zaman zaman" "olay olay";
+    gap: 2px 10px;
+    color: var(--y-2);
+    &:is(:hover, :focus-visible) .sema-parca { scale: 1 1.35; }
+  }
+  & .sema-kim {
+    grid-area: kim;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    & .sema-ajan { flex-shrink: 0; max-width: 52%; }
+    & .sema-ad { font: var(--t-ana); }
+  }
+  & .sema-olay { grid-area: olay; }
+  & .sema-hal { grid-area: hal; text-align: right; }
+  & .sema-sure, & .sema-son, & .sema-olay { color: var(--y-2); }
+  & .sema-zaman {
+    grid-area: zaman;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+  }
+  & .sema-cubuk {
+    display: block;
+    position: relative;
+    height: var(--sema-cubuk);
+    border-radius: var(--k-hap);
+    background: var(--m-dolgu-2);
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -2px 33.333%;
+      border-inline: 1px solid var(--sema-bag);
+      pointer-events: none;
+    }
+  }
+  & .sema-parca {
+    display: block;
+    position: absolute;
+    inset-block: 0;
+    border-radius: var(--k-hap);
+    background: var(--r-mavi-yazi);
+    &[data-kod="2"] {
+      background: var(--r-amber);
+      border-radius: 0;
+      inset-block: 1px;
+      mask-image: repeating-linear-gradient(90deg, black 0 5px, transparent 5px 8px);
+    }
+  }
+  & .sema-agac:not(.sema-tek) .sema-baskan {
+    & .sema-is {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "kim" "hal" "zaman";
+    }
+    & .sema-kim { flex-wrap: wrap; gap: 3px 8px; }
+    & .sema-ad { width: 100%; font: var(--t-alt); color: var(--y-2); }
+    & .sema-hal { text-align: left; }
+  }
+  & .sema-agac.sema-tek {
+    grid-template-columns: 1fr 46px 2fr;
+    & .sema-dallar { display: none; }
+  }
+  & [data-durum=calisiyor] .sema-hal { color: var(--r-mavi-yazi); }
+  & :is([data-durum=bekliyor], [data-durum=kota]) .sema-hal, & .sema-sayilar[data-karar=true] { color: var(--r-amber); }
+  & [data-durum=tamam] .sema-hal { color: var(--r-yesil); }
+  & [data-durum=tamam] .sema-parca[data-kod="1"] { background: var(--y-3); }
+  & :is([data-durum=hata], [data-durum=ihlal], [data-durum=yarida]) .sema-hal, & .sema-hata { color: var(--r-kirmizi); }
+  & .sema-hata { grid-column: 1/-1; overflow-wrap: anywhere; }
+  & .sema-uyari { padding-block: 16px; }
+  & .sema-ayri .sema-is { grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) 114px; grid-template-areas: "kim zaman hal" "olay zaman hal"; }
+  @media (max-height: 700px) {
+    & .sema { gap: 6px; }
+    & .sema-grup, & .sema-dal { padding-block: 0; }
+    & .sema .sema-is { padding-block: 5px; }
+    & .sema-agac { margin-block: 3px; }
+  }
+  @media (min-height: 960px) {
+    & .sema-satirlar { padding-top: 8px; }
+    & .pano-ray:not(.sema) { gap: 20px; }
+    & .pano-bolum-bas { padding-bottom: 12px; }
+  }
+  @media (min-width: 1024px) and (800px <= height < 960px) {
+    & .pano-ray:not(.sema) { gap: 28px; }
+  }
+  @container (width < 800px) {
+    & .sema .sema-agac, & .sema .sema-agac.sema-tek {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    & .sema-baskan { grid-column: 1; margin-left: var(--sema-girinti); }
+    & .sema-dallar { grid-column: 1; margin-left: calc(2 * var(--sema-girinti)); }
+    & .sema-agac:not(.sema-tek) .sema-baskan {
+      & .sema-is { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "kim hal" "zaman zaman"; }
+      & .sema-ad { width: auto; }
+    }
+    & .sema-kilavuz .sema-kayit { margin: 0; }
+    & .sema-ayri .sema-is { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "kim hal" "zaman zaman" "olay olay"; }
+  }
+  @container (width < 550px) {
+    & .sema .pano-ust { display: grid; grid-template-columns: 1fr auto; gap: 4px; }
+    & .sema .pano-ust > div:first-child { display: contents; }
+    & .sema .pano-ust p { grid-row: 2; grid-column: 1/-1; }
+    & .sema-kilavuz { gap: 8px 12px; }
+    & .sema-kilavuz :is(.sema-dolu, .sema-kesik, .sema-bos) { order: 1; }
+    & .sema .sema-karar { gap: 6px; }
+    & .sema-agac { margin-block: 0 4px; }
+    & .sema-grup, & .sema-dal { padding-block: 2px; }
+    & .sema .sema-ana { grid-template-columns: minmax(0,1fr) auto; }
+    & .sema .sema-dal .sema-olay { display: none; }
+    & .sema .sema-dal .sema-is {
+      grid-template-columns: minmax(0, 1fr) auto;
+      & .sema-kim { display: contents; }
+      & .sema-ajan { grid-area: kim; padding-left: 16px; max-width: 100%; }
+      & .pano-nokta { grid-area: kim; }
+      & .sema-ad { grid-column: 1/-1; grid-row: 2; }
+      grid-template-areas: "kim hal" "ad ad" "zaman zaman";
+    }
+  }
+}
+
+@media (max-width: 620px) {
+  html.inci.kobalt[data-tema] #orkestra-pano-ajanlar .sema { gap: 8px; }
+}
+
+html.inci.kobalt[data-tema]:not([data-hareket=az]) #orkestra-pano-ajanlar {
+  & .sema-bas svg { transition: rotate var(--h-orta) var(--h-yumusak); }
+  & .sema-parca { transition: scale var(--h-hizli) var(--h-yumusak); }
+  & .sema-agac:not([hidden]) :is(.sema-ana, .sema-baskan, .sema-dal, .sema-bag) {
+    transform-origin: left center;
+    animation: sema-ac var(--h-uzun) var(--h-yumusak) calc(var(--sira, 0) * var(--sema-adim)) backwards;
+  }
+}
+@keyframes sema-ac {
+  from { opacity: 0; transform: translateX(-8px) scale(.96); }
+  to { opacity: 1; transform: none; }
+}

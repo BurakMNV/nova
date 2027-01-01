@@ -10,6 +10,7 @@ const execFileAsync = promisify(execFile);
 const GECERLI_ROLLER = new Set<Rol>(['yonetim', 'kod', 'arastirma', 'inceleme', 'resim', 'video']);
 const GECERLI_AJANLAR = new Set<Ajan>(['claude', 'gpt', 'gemini']);
 const LOG_KUYRUK_BAYT = 64 * 1024;
+const BRIEF_AZAMI_BAYT = 16 * 1024;
 const RAPOR_AZAMI_BAYT = 200 * 1024;
 const SON_SATIR_ADET = 12;
 const SON_SATIR_UZUNLUK = 200;
@@ -17,6 +18,150 @@ const YEDEK_TARAMA_MS = 5_000;
 const IZLEME_DEBOUNCE_MS = 100;
 const IZLEME_AZAMI_BEKLEME_MS = 200;
 const ANSI_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+
+const SERIT_KELIME_SOZLUK: Readonly<Record<string, string>> = {
+  sema: 'şema',
+  tuketim: 'tüketim',
+  ui: 'arayüzü',
+  sunucu: 'sunucusu',
+  kaynak: 'kaynak',
+  iletim: 'iletim',
+  arama: 'arama',
+  kurtarma: 'kurtarma',
+  sade: 'sade görünüm',
+  simge: 'simge',
+  fikir: 'fikir',
+  veri: 'verisi',
+  analiz: 'analiz',
+  panel: 'panel',
+  arayuz: 'arayüz',
+  gorunum: 'görünüm',
+  guvenlik: 'güvenlik',
+  duzelt: 'düzeltme',
+  oturum: 'oturum',
+  sohbet: 'sohbet',
+  gorev: 'görev',
+  proje: 'proje',
+  kurulum: 'kurulum',
+  hafiza: 'hafıza',
+  ses: 'ses',
+  motor: 'motor',
+  urun: 'ürün',
+  baskan: 'başkan',
+  serit: 'şerit',
+  denetim: 'denetim',
+  temizlik: 'temizlik',
+  test: 'test',
+  hiz: 'hız',
+  icerik: 'içerik',
+  baslik: 'başlık',
+  yuzey: 'yüzey',
+  dugme: 'düğme',
+  bilgi: 'bilgi',
+  rapor: 'rapor',
+  acik: 'açık',
+  dikte: 'dikte',
+  devam: 'devam',
+  uygulama: 'uygulama',
+};
+
+const TALIMAT_BASLANGIC_RE = /^(?:(?:Önce|Once)\b.*\boku\b|GOAL\s*[:：]|HEDEF\s*[:：]|TASK\s*[:：]|GÖREV\s*[:：]|OWNS\s*[:：]|DO-NOT-TOUCH\s*[:：]|ŞERİT SÖZLEŞMESİ|Operatör istiyor\s*:|İş\s*:|Brief\s*[:：])/iu;
+const TALIMAT_YOL_RE = /(?:^|[\s,("'`])(?:\.orkestra|\.neon-lanes|\.codex-lanes|docs|src|public|test|scripts)[\\/][\w.-]+|[A-Za-z]:[\\/]\S+/u;
+const HEDEF_ONEK_RE = /^(?:#+\s*|\*\*)?(?:HEDEF|GOAL|TASK|GÖREV)\s*[:：]\s*(.+)$/iu;
+const BASLIK_DISI_SATIR_RE = /^(?:OWNS|DO-NOT-TOUCH|KURALLAR|GATE|KAPI|TESTLER|BİTTİ|ORTAK|NOT|PANO|DERS|Rapor Türkçe|ŞERİT SÖZLEŞMESİ|---|\s*[-*]\s)/iu;
+
+function ilkCumleKisalt(metin: string, azami = 72): string {
+  let temiz = tekSatir(metin, 260)
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#+\s*/, '')
+    .trim();
+  if (!temiz) return '';
+  const cumleSonu = temiz.search(/(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ0-9"“])/u);
+  if (cumleSonu > 8) temiz = temiz.slice(0, cumleSonu);
+  temiz = temiz.replace(/[.:\s]+$/u, '').trim();
+  if (temiz.length <= azami) return temiz;
+  const kes = temiz.slice(0, azami - 1);
+  const bosluk = kes.lastIndexOf(' ');
+  return (bosluk > 24 ? kes.slice(0, bosluk) : kes).trimEnd() + '…';
+}
+
+export function talimatGibiMi(metin: string): boolean {
+  const temiz = metin.trim();
+  if (!temiz) return true;
+  if (TALIMAT_BASLANGIC_RE.test(temiz)) return true;
+  if (/\b(?:Önce|Once)\b.{1,160}\boku\b/iu.test(temiz)) return true;
+  if (TALIMAT_YOL_RE.test(temiz)) return true;
+  return false;
+}
+
+function seritAdindanBaslik(id: string): string {
+  let parca = id.trim()
+    .replace(/^(?:gpt|neon|gemini|claude)-/i, '')
+    .replace(/-\d{2,}$/, '');
+  if (!parca) return 'Arka iş';
+  const kelimeler = parca
+    .split(/[-_.]+/)
+    .filter(Boolean)
+    .filter((k, i, dizi) => !(i === dizi.length - 1 && /^\d+$/.test(k) && dizi.length > 1));
+  if (!kelimeler.length) return 'Arka iş';
+  const cevrilen = kelimeler.map((k) => SERIT_KELIME_SOZLUK[k.toLowerCase()] ?? k.toLowerCase());
+  const birlesik = cevrilen.join(' ').trim();
+  return birlesik ? birlesik[0]!.toLocaleUpperCase('tr-TR') + birlesik.slice(1) : 'Arka iş';
+}
+
+function brieftenHedefCikar(briefMetni: string): string | undefined {
+  const satirlar = briefMetni.split(/\r?\n/);
+  for (const ham of satirlar) {
+    const satir = ham.trim();
+    const eslesme = HEDEF_ONEK_RE.exec(satir);
+    if (eslesme?.[1]) {
+      const aday = ilkCumleKisalt(eslesme[1]);
+      if (aday && !talimatGibiMi(aday)) return aday;
+    }
+  }
+  let sozlesmeGecti = !briefMetni.includes('ŞERİT SÖZLEŞMESİ');
+  for (const ham of satirlar) {
+    const satir = ham.trim();
+    if (!sozlesmeGecti) {
+      if (satir === '---') sozlesmeGecti = true;
+      continue;
+    }
+    if (!satir || satir === '---' || BASLIK_DISI_SATIR_RE.test(satir)) continue;
+    if (/^(?:workdir|model|provider|approval|sandbox|reasoning|session id|OpenAI Codex|Reading additional|Warning:|user|exec|codex|hook:)/i.test(satir)) continue;
+    if (/^-{4,}$/.test(satir)) continue;
+    const aday = ilkCumleKisalt(satir);
+    if (aday && aday.length >= 4 && !talimatGibiMi(aday)) return aday;
+  }
+  return undefined;
+}
+
+/**
+ * Şerit başlığını tek kuralda çözer:
+ * 1) `gorev` talimat gibi görünmüyorsa olduğu gibi kalır.
+ * 2) `gorev` GOAL/HEDEF/TASK ile başlıyorsa öneki ayıklayıp kısa ad üretir.
+ * 3) Talimat gibi görünüyorsa brief metnindeki HEDEF/GOAL cümlesinden kısa ad çıkarır.
+ * 4) O da yoksa şerit kimliğinden insan dili ad ("Şema") üretir.
+ */
+export function seritBasligiCoz(girdi: { gorev?: string; id: string; briefMetni?: string; briefBaslik?: string }): string {
+  const gorev = tekSatir(girdi.gorev ?? '', 240);
+  if (gorev && gorev !== girdi.id && !talimatGibiMi(gorev)) return gorev;
+
+  const onek = HEDEF_ONEK_RE.exec(gorev);
+  if (onek?.[1]) {
+    const aday = ilkCumleKisalt(onek[1]);
+    if (aday && !talimatGibiMi(aday)) return aday;
+  }
+
+  if (girdi.briefBaslik) return girdi.briefBaslik;
+
+  if (girdi.briefMetni) {
+    const hedeften = brieftenHedefCikar(girdi.briefMetni);
+    if (hedeften) return hedeften;
+  }
+
+  return seritAdindanBaslik(girdi.id);
+}
 
 function adEslesiyorMu(gelen: string | Buffer | null | undefined, hedef: string): boolean {
   if (!gelen) return true;
@@ -35,6 +180,7 @@ interface HamKayit {
   basladi: string;
   sonHareket: string;
   log?: string;
+  brief?: string;
   rapor?: string;
   pid?: number;
   ana?: string;
@@ -53,6 +199,7 @@ export interface DefterKatlaSecenek {
   pidYasiyor?: (pid: number) => boolean;
   dosyaVar?: (yol: string) => boolean;
   logOku?: (yol: string) => string[];
+  briefOku?: (kayit: { brief?: string; log?: string }) => string | undefined;
 }
 
 interface Surec {
@@ -234,6 +381,7 @@ function olayUygula(kayitlar: Map<string, HamKayit>, ham: unknown): boolean {
     const model = typeof o.model === 'string' ? o.model : '';
     const efor = typeof o.efor === 'string' && o.efor ? o.efor : undefined;
     const log = typeof o.log === 'string' && o.log ? o.log : undefined;
+    const brief = typeof o.brief === 'string' && o.brief ? o.brief : undefined;
     const rapor = typeof o.rapor === 'string' && o.rapor ? o.rapor : undefined;
     const pid = typeof o.pid === 'number' && Number.isInteger(o.pid) ? o.pid : undefined;
     const ana = typeof o.ana === 'string' && o.ana.trim() ? o.ana.trim() : undefined;
@@ -249,6 +397,7 @@ function olayUygula(kayitlar: Map<string, HamKayit>, ham: unknown): boolean {
       basladi: t,
       sonHareket: t,
       log,
+      brief,
       rapor,
       pid,
       ana,
@@ -282,6 +431,10 @@ function olayUygula(kayitlar: Map<string, HamKayit>, ham: unknown): boolean {
 
 type SeritKontrol = (pid: number, kayit: HamKayit) => boolean | undefined;
 
+/** Paneldeki Durdur'un deftere yazdığı özet. Dosyada durum 'yarida' kalır; panel onu bundan tanır. */
+const DURDURULDU_OZETI = 'Operatör tarafından durduruldu.';
+const HAFTA_MS = 7 * 24 * 3_600_000;
+
 function durumHesapla(kayit: HamKayit, pidYasiyor: SeritKontrol): IsDurumu | undefined {
   if (!kayit.bitis) {
     if (kayit.pid === undefined) return 'yarida';
@@ -290,18 +443,62 @@ function durumHesapla(kayit: HamKayit, pidYasiyor: SeritKontrol): IsDurumu | und
     return canli ? 'calisiyor' : 'yarida';
   }
   const d = kayit.bitis.durum;
+  if (d === 'durduruldu' || (d === 'yarida' && kayit.bitis.ozet === DURDURULDU_OZETI)) return 'durduruldu';
+  if (d === 'kota' || kayit.bitis.cikis === 9) return 'kota';
   if (d === 'tamam' || d === 'hata' || d === 'ihlal' || d === 'yarida') return d;
   if (d === 'iptal') return 'hata';
   return kayit.bitis.cikis === 0 ? 'tamam' : 'hata';
 }
 
-function kayitlariIslereCevir(kayitlar: Map<string, HamKayit>, secenek: DefterKatlaSecenek = {},
-  dogrula?: SeritKontrol): Is[] {
+function briefMetniOkuVarsayilan(kayit: { brief?: string; log?: string }): string | undefined {
+  if (kayit.brief) {
+    const metin = dosyaOkuSinirli(kayit.brief, BRIEF_AZAMI_BAYT);
+    if (metin) return metin;
+  }
+  if (kayit.log) {
+    // Codex şeritlerinde defterde brief alanı yoktur; brief .log başındaki user bloğunda veya .meta içindedir.
+    const logBasi = dosyaOkuSinirli(kayit.log, BRIEF_AZAMI_BAYT);
+    if (logBasi) {
+      const userBas = logBasi.indexOf('\nuser\n');
+      if (userBas >= 0) {
+        const kesit = logBasi.slice(userBas + 6);
+        const son = kesit.indexOf('\n--- LANE CONTRACT');
+        return son >= 0 ? kesit.slice(0, son) : kesit;
+      }
+      return logBasi;
+    }
+    if (kayit.log.endsWith('.log')) {
+      const meta = dosyaOkuSinirli(kayit.log.slice(0, -4) + '.meta', BRIEF_AZAMI_BAYT);
+      if (meta) return meta;
+    }
+  }
+  return undefined;
+}
+
+function dosyaSurumu(yol: string | undefined): string {
+  if (!yol) return '';
+  try {
+    const s = statSync(yol);
+    if (!s.isFile()) return '';
+    return `${s.size}:${s.mtimeMs}:${s.ctimeMs}:${s.ino}:${s.dev}`;
+  } catch {
+    return '';
+  }
+}
+
+interface DefterKatlaIcSecenek extends DefterKatlaSecenek {
+  briefBaslikOku?: (kayit: { brief?: string; log?: string }) => string | undefined;
+}
+
+function kayitlariIslereCevir(kayitlar: Map<string, HamKayit>, secenek: DefterKatlaIcSecenek = {},
+  dogrula?: SeritKontrol, eskiler?: Is[]): Is[] {
   const simdi = secenek.simdi ?? Date.now();
   const bitenSaat = secenek.bitenSaat ?? 48;
   const pidYasiyor = secenek.pidYasiyor ?? pidYasiyorMu;
   const dosyaVar = secenek.dosyaVar ?? existsSync;
   const logOku = secenek.logOku ?? logSonSatirlariOku;
+  const briefOku = secenek.briefOku ?? briefMetniOkuVarsayilan;
+  const briefBaslikOku = secenek.briefBaslikOku;
   const esikMs = bitenSaat * 3_600_000;
 
   const sonuc: Is[] = [];
@@ -310,8 +507,26 @@ function kayitlariIslereCevir(kayitlar: Map<string, HamKayit>, secenek: DefterKa
     if (!durum) continue;
     if (durum !== 'calisiyor') {
       const refMs = Date.parse(kayit.bitis?.t ?? kayit.sonHareket ?? kayit.basladi);
-      if (Number.isFinite(refMs) && simdi - refMs > esikMs) continue;
+      if (Number.isFinite(refMs) && simdi - refMs > esikMs) {
+        // Haftalık özet için: rapor, brief ve günlük dosyası okunmaz.
+        if (eskiler && simdi - refMs <= HAFTA_MS) {
+          eskiler.push({
+            id: kayit.id, ajan: kayit.ajan, tur: 'serit', model: kayit.model, rol: kayit.rol,
+            gorev: seritBasligiCoz({ gorev: kayit.gorev, id: kayit.id }), proje: kayit.proje, durum,
+            basladi: kayit.basladi, bitti: kayit.bitis?.t ?? kayit.sonHareket, ozet: kayit.bitis?.ozet, cikis: kayit.bitis?.cikis,
+          });
+        }
+        continue;
+      }
     }
+
+    const briefBaslik = talimatGibiMi(kayit.gorev)
+      ? (briefBaslikOku ? briefBaslikOku(kayit) : (() => {
+        const metin = briefOku(kayit);
+        return metin ? brieftenHedefCikar(metin) : undefined;
+      })())
+      : undefined;
+    const gorev = seritBasligiCoz({ gorev: kayit.gorev, id: kayit.id, briefBaslik });
 
     const is: Is = {
       id: kayit.id,
@@ -321,7 +536,7 @@ function kayitlariIslereCevir(kayitlar: Map<string, HamKayit>, secenek: DefterKa
       efor: kayit.efor,
       ...(kayit.ana ? { ana: kayit.ana } : {}),
       rol: kayit.rol,
-      gorev: kayit.gorev,
+      gorev,
       proje: kayit.proje,
       durum,
       basladi: kayit.basladi,
@@ -373,8 +588,11 @@ export class DefterKaynagi {
   private readonly klasorAdi: string;
   private readonly kayitlar = new Map<string, HamKayit>();
   private offset = 0;
+  private okunanDosya?: { ino: number; dogum: number; boyut: number; mtimeMs: number };
   private logKuyruklari = new Map<string, { bilgi: Stats; satirlar: string[] }>();
+  private briefOnbellek = new Map<string, { surum: string; baslik?: string }>();
   private guncelIsler: Is[] = [];
+  private guncelEskiler: Is[] = [];
   private sonImza = '';
   private klasorIzleyici?: FSWatcher;
   private ustIzleyici?: FSWatcher;
@@ -430,6 +648,11 @@ export class DefterKaynagi {
 
   isler(): Is[] {
     return this.guncelIsler;
+  }
+
+  /** Görünür pencereden çıkmış, son 7 günde bitmiş işler (yalnız haftalık özet için). */
+  eskiIsler(): Is[] {
+    return this.guncelEskiler;
   }
 
   /** Yalnız defterde kayıtlı rapor yolunu okur (en çok 200 KB, utf8); başka yol asla. */
@@ -493,7 +716,7 @@ export class DefterKaynagi {
     }
 
     const simdiIso = new Date().toISOString();
-    const ozet = 'Operatör tarafından durduruldu.';
+    const ozet = DURDURULDU_OZETI;
     kayit.bitis = { t: simdiIso, cikis: 137, durum: 'yarida', ozet };
     kayit.sonHareket = simdiIso;
 
@@ -646,7 +869,12 @@ export class DefterKaynagi {
 
     if (!st.isFile()) return false;
     let degisti = false;
-    if (st.size < this.offset) {
+    const onceki = this.okunanDosya;
+    this.okunanDosya = { ino: st.ino, dogum: st.birthtimeMs, boyut: st.size, mtimeMs: st.mtimeMs };
+    // Defter yalnız sona eklenir: kimliği ya da aynı boyutta zamanı değişen dosya başka bir dosyadır.
+    const degistirildi = onceki !== undefined && (onceki.ino !== st.ino || onceki.dogum !== st.birthtimeMs
+      || (onceki.boyut === st.size && onceki.mtimeMs !== st.mtimeMs));
+    if (st.size < this.offset || degistirildi) {
       this.offset = 0;
       this.kayitlar.clear();
       degisti = true;
@@ -739,8 +967,26 @@ export class DefterKaynagi {
   private yenile(bildir: boolean): void {
     const oncekiKuyruklar = this.logKuyruklari;
     this.logKuyruklari = new Map();
+    const oncekiBriefler = this.briefOnbellek;
+    this.briefOnbellek = new Map();
+    const eskiler: Is[] = [];
     const yeniIsler = kayitlariIslereCevir(this.kayitlar, {
       bitenSaat: this.bitenSaat,
+      briefBaslikOku: (k) => {
+        if (!k.brief && !k.log) return undefined;
+        const anahtar = `${k.brief ?? ''}\0${k.log ?? ''}`;
+        const metaYol = k.log && k.log.endsWith('.log') ? k.log.slice(0, -4) + '.meta' : undefined;
+        const surum = `${dosyaSurumu(k.brief)}|${dosyaSurumu(k.log)}|${dosyaSurumu(metaYol)}`;
+        const onceki = this.briefOnbellek.get(anahtar) ?? oncekiBriefler.get(anahtar);
+        if (onceki && onceki.surum === surum) {
+          this.briefOnbellek.set(anahtar, onceki);
+          return onceki.baslik;
+        }
+        const metin = briefMetniOkuVarsayilan(k);
+        const baslik = metin ? brieftenHedefCikar(metin) : undefined;
+        this.briefOnbellek.set(anahtar, { surum, baslik });
+        return baslik;
+      },
       logOku: (yol) => {
         try {
           const bilgi = statSync(yol);
@@ -757,7 +1003,8 @@ export class DefterKaynagi {
           return [];
         }
       },
-    }, (pid, kayit) => this.seritCalisiyor(pid, kayit));
+    }, (pid, kayit) => this.seritCalisiyor(pid, kayit), eskiler);
+    this.guncelEskiler = eskiler;
     const imza = JSON.stringify(yeniIsler);
     this.guncelIsler = yeniIsler;
     if (imza !== this.sonImza) {

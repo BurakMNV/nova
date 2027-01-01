@@ -90,19 +90,39 @@ html.inci.kobalt[data-tema]:not(#_):not(#_):not(#_) {
   }
   & .pano-filtre:not([aria-pressed=true]) { --govde: linear-gradient(rgba(255, 255, 255, .07)); box-shadow: var(--c-halka); color: var(--y-2); }
 
-  /* 7. Kürenin altındaki hedef satırı: eskiden yazının arkasında kahverengi şerit vardı */
-  & #cekirdek .merkez .alice-hedef:not([hidden]) {
+  /* 7. Kürenin altındaki hedef satırı ve Ben yokken cam hapı */
+  & #cekirdek .merkez .alice-hedef:not([hidden]),
+  & #ben-yokken:not([hidden]) {
     width: fit-content;
     max-width: min(90cqw, 420px);
     margin: 10px auto 0;
     padding: 7px 16px;
     border-radius: var(--k-hap);
-    background: var(--d-cam) var(--d-taban);
+    background-color: var(--d-taban);
+    background-image: var(--c-isik), var(--d-cam);
+    background-repeat: no-repeat;
     backdrop-filter: var(--d-blur);
+    -webkit-backdrop-filter: var(--d-blur);
     box-shadow: var(--c-halka), var(--c-dip);
     font: var(--t-alt);
     letter-spacing: 0;
     color: var(--y-1);
+  }
+  & #ben-yokken:not([hidden]) {
+    max-width: calc(100% - 24px);
+    margin: 2px auto 10px;
+    padding: 0 2px 0 0;
+  }
+  & #ben-yokken:not([hidden]):hover {
+    background-image: var(--c-isik), var(--d-cam-ust);
+    --parilti: 64%;
+  }
+  & #ben-yokken #ben-yokken-kapat {
+    background: transparent;
+    box-shadow: none;
+    color: var(--y-2);
+    border-radius: var(--k-hap);
+    &:hover { background: var(--m-dolgu-2); color: var(--y-1); }
   }
   & #cekirdek #merkez-alt { background: none; border: 0; box-shadow: none; }
 

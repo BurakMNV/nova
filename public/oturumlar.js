@@ -1,19 +1,11 @@
+import { DURUM_ADLARI, isDurumu } from './is-durumu.js';
+
 const KAPALILAR = 'orkestra-kapalilari-goster';
 const ALICE_HEDEF = 'orkestra-alice-hedef';
 const KAPALI_SAYFA = 25;
 const kaynakAdlari = { panel: 'Panel', alice: 'Nova', uygulama: 'Claude uygulaması', serit: 'Şerit' };
 const kaynakAdi = (kaynak) => kaynakAdlari[kaynak] || '—';
-const durumAdlari = { calisiyor: 'Çalışıyor', bekliyor: 'Karar bekliyor', bosta: 'Boşta', kapali: 'Kapalı' };
-const kapaliDurumlar = new Set(['kapali', 'hata', 'closed', 'error', 'tamam', 'ihlal', 'yarida']);
-
-function kararBekliyorMu(is, bekleyenIsIds) {
-  if (!is) return false;
-  if (is.soru?.sorular?.length) return true;
-  if (Array.isArray(is.etkinlik) && is.etkinlik.some((o) => o?.plan?.durum === 'bekliyor' || o?.izin?.durum === 'bekliyor')) {
-    return true;
-  }
-  return is.durum === 'bekliyor' && Boolean(bekleyenIsIds?.has(is.id));
-}
+const kapaliDurumlar = new Set(['kapali', 'hata', 'kota', 'closed', 'error', 'tamam', 'ihlal', 'yarida', 'durduruldu']);
 
 function durumSinifi(durum, kararBekliyor = false) {
   if (kapaliDurumlar.has(durum)) return 'kapali';
@@ -151,7 +143,7 @@ export function oturumlarKur({ liste, bilgi, sayac, ara, istek, sec, klasor, mod
     const aliceBurada = sinif !== 'kapali' && oturum.is?.id === aliceHedef;
     satir.baslik.textContent = ad;
     satir.baslik.title = ad;
-    satir.durum.textContent = durumAdlari[sinif] || 'Boşta';
+    satir.durum.textContent = DURUM_ADLARI[sinif] || DURUM_ADLARI.bosta;
     satir.durum.dataset.durum = sinif;
     satir.klasorAdi.textContent = klasor(oturum.proje) || '—';
     satir.kaynak.textContent = kaynakAdi(oturum.kaynak);
@@ -184,7 +176,7 @@ export function oturumlarKur({ liste, bilgi, sayac, ara, istek, sec, klasor, mod
     for (const is of isler) {
       const sessionId = is.sessionId || (is.tur === 'oturum' ? is.id.replace(/^oturum:/, '') : undefined);
       const anahtar = sessionId ? `oturum:${sessionId}` : `is:${is.id}`;
-      const kararBekliyor = kararBekliyorMu(is, bekleyenIsIds);
+      const kararBekliyor = isDurumu(is, bekleyenIsIds) === 'bekliyor';
       const etkinDurum = sessizMi?.(is) ? 'bosta' : is.durum;
       const sinif = durumSinifi(etkinDurum, kararBekliyor);
       const mevcut = oturumlar.get(anahtar);

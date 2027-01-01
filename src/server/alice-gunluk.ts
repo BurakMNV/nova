@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { coz, kimlikAnahtariOku, sifrele, type SifreliVeri } from './kimlik.ts';
+import { hassasTemizle } from './alice.ts';
+import { kaliciHassasTemizle } from './kalici-temiz.ts';
+import {
+  coz,
+  KIMLIK_ANAHTAR_DOSYA_ADI,
+  sifrele,
+  yerelKimlikAnahtariHazirla,
+  yerelKimlikAnahtariOku,
+  type SifreliVeri,
+} from './kimlik.ts';
 
 /**
  * Nova'nın günlük işleri: hava durumu, hatırlatma, kalıcı operatör notları ve WhatsApp rehberi.
@@ -147,6 +156,7 @@ export class HatirlatmaDeposu {
   ekle(metinHam: string, zamanHam: string): Hatirlatma {
     const metin = metinHam.trim().replace(/\s+/g, ' ');
     if (!metin || metin.length > 200) throw new AliceGunlukHatasi(400, 'Hatırlatma metni 1-200 karakter olmalı.');
+    if (kaliciHassasTemizle(metin) !== metin || hassasTemizle(metin) !== metin) throw new AliceGunlukHatasi(400, 'Hassas bilgi hatırlatmaya yazılmaz; şifre, kod ya da kimlik numarası olmadan yeniden söyle.');
     const simdi = this.simdi();
     const zaman = zamanCoz(zamanHam, simdi);
     if (zaman.getTime() < simdi.getTime() - 60_000) throw new AliceGunlukHatasi(400, 'Geçmiş bir zamana hatırlatma kurulamaz.');
@@ -192,24 +202,38 @@ export class HatirlatmaDeposu {
 
 export interface HafizaNotu { id: string; not: string; tarih: string }
 
+const yerelGun = (t: Date) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+
 const HAFIZA_UST_SINIR = 60;
 const HASSAS_DESEN = /şifre|sifre|parola|password|token|api ?key|anahtar|kredi kart|kart numara|iban|tc kimlik|kimlik no|cvv|doğrulama kod|dogrulama kod|gizli kod/iu;
 
 /** Nova'nın operatör hakkında kalıcı kısa notları. Hassas bilgi kabul etmez. Notlar sonraki oturumda Nova'ya verilir. */
 /**
- * Operatörün "unutma" dediği kişisel notlar. Dosya sesli asistan dosyası ile AES-256-GCM şifreli tutulur.
- * Anahtar yoksa not yazılmaz; eski düz JSON dosyası anahtar varken ilk yazmada şifreliye çevrilir.
+ * Operatörün "unutma" dediği kişisel notlar. Dosya AES-256-GCM şifreli tutulur:
+ * ALICE_KIMLIK_ANAHTARI varsa onu, yoksa data/alice-kimlik.key dosyasını kullanır (ilk yazmada otomatik oluşur).
+ * Var olan şifreli dosya anahtarsız ya da yanlış anahtarla asla ezilmez.
  */
 export class HafizaDeposu {
+  private readonly anahtarDosyasi?: string;
+  private readonly ozelAnahtarOku?: () => Buffer | undefined;
+
   constructor(
     private readonly dosya: string,
     private readonly simdi: () => Date = () => new Date(),
-    private readonly anahtarOku: () => Buffer | undefined = () => kimlikAnahtariOku(),
-  ) {}
+    anahtarOku?: () => Buffer | undefined,
+    anahtarDosyasi?: string,
+  ) {
+    this.ozelAnahtarOku = anahtarOku;
+    this.anahtarDosyasi = anahtarOku
+      ? undefined
+      : (anahtarDosyasi ?? path.join(path.dirname(dosya), KIMLIK_ANAHTAR_DOSYA_ADI));
+  }
 
-  private anahtar(): Buffer | undefined {
+  private anahtar(olustur = false): Buffer | undefined {
     try {
-      return this.anahtarOku();
+      if (this.ozelAnahtarOku) return this.ozelAnahtarOku();
+      if (olustur && this.anahtarDosyasi) return yerelKimlikAnahtariHazirla(this.anahtarDosyasi);
+      return yerelKimlikAnahtariOku(this.anahtarDosyasi);
     } catch {
       return undefined;
     }
@@ -219,27 +243,31 @@ export class HafizaDeposu {
     const ham = jsonOku<unknown>(this.dosya, []);
     if (Array.isArray(ham)) return ham as HafizaNotu[];
     const kayit = ham as Partial<SifreliVeri> | null;
-    if (!kayit || typeof kayit.iv !== 'string' || typeof kayit.etiket !== 'string' || typeof kayit.veri !== 'string') return [];
-    const anahtar = this.anahtar();
-    if (!anahtar) return [];
+    if (!kayit || typeof kayit.iv !== 'string' || typeof kayit.etiket !== 'string' || typeof kayit.veri !== 'string') throw this.okunamadi();
+    const anahtar = this.anahtar(false);
+    if (!anahtar) throw this.okunamadi();
     try {
       const liste = JSON.parse(coz(kayit as SifreliVeri, anahtar).toString('utf8')) as unknown;
-      return Array.isArray(liste) ? (liste as HafizaNotu[]) : [];
-    } catch {
-      return [];
-    }
+      if (Array.isArray(liste)) return liste as HafizaNotu[];
+    } catch { /* aşağıda söylenir */ }
+    throw this.okunamadi();
+  }
+
+  /** Boş liste dönmek "not yok" sanılır ve sonraki yazma eski notları ezerdi. */
+  private okunamadi(): AliceGunlukHatasi {
+    return new AliceGunlukHatasi(409, 'Kişisel hafıza okunamadı: şifre anahtarı eksik ya da farklı. Notların silinmedi, üstüne de yazılmadı.');
   }
 
   private yaz(liste: HafizaNotu[]): void {
-    const anahtar = this.anahtar();
-    if (!anahtar) throw new AliceGunlukHatasi(409, 'Kişisel hafıza şifreli tutulur; önce "npm run kimlik -- anahtar" ile anahtar oluştur.');
+    const anahtar = this.anahtar(true);
+    if (!anahtar) throw new AliceGunlukHatasi(409, 'Kişisel hafıza şifreli tutulur; şifreleme anahtarı okunamadı veya oluşturulamadı.');
     jsonYaz(this.dosya, sifrele(Buffer.from(JSON.stringify(liste), 'utf8'), anahtar));
   }
 
-  /** Dosya düz JSON ise ve anahtar varsa şifreliye çevirir. Çevrildiyse true. */
+  /** Dosya düz JSON ise şifreliye çevirir (anahtar yoksa otomatik oluşturur). Çevrildiyse true. */
   sifreliyeCevir(): boolean {
     const ham = jsonOku<unknown>(this.dosya, null);
-    if (!Array.isArray(ham) || !this.anahtar()) return false;
+    if (!Array.isArray(ham) || !this.anahtar(true)) return false;
     this.yaz(ham as HafizaNotu[]);
     return true;
   }
@@ -247,10 +275,10 @@ export class HafizaDeposu {
   ekle(notHam: string, temizle: (metin: string) => string = (m) => m): HafizaNotu {
     const not = notHam.trim().replace(/\s+/g, ' ');
     if (!not || not.length > 240) throw new AliceGunlukHatasi(400, 'Not 1-240 karakter olmalı.');
-    if (HASSAS_DESEN.test(not) || temizle(not) !== not) throw new AliceGunlukHatasi(400, 'Hassas bilgi hafızaya yazılmaz.');
+    if (HASSAS_DESEN.test(not) || kaliciHassasTemizle(not) !== not || temizle(not) !== not) throw new AliceGunlukHatasi(400, 'Hassas bilgi hafızaya yazılmaz.');
     const liste = this.listele();
     if (liste.length >= HAFIZA_UST_SINIR) throw new AliceGunlukHatasi(409, 'Hafıza dolu; önce eski bir notu sil.');
-    const kayit = { id: randomUUID().slice(0, 6), not, tarih: this.simdi().toISOString().slice(0, 10) };
+    const kayit = { id: randomUUID().slice(0, 6), not, tarih: yerelGun(this.simdi()) };
     this.yaz([...liste, kayit]);
     return kayit;
   }
@@ -265,7 +293,11 @@ export class HafizaDeposu {
 
   /** Sistem talimatına eklenecek kısa metin. */
   metin(): string {
-    return this.listele().map((n) => `- [${n.id}] ${n.not}`).join('\n');
+    try {
+      return this.listele().map((n) => `- [${n.id}] ${n.not}`).join('\n');
+    } catch {
+      return '(Kişisel notlar şu an okunamıyor; sorulursa böyle söyle, "not yok" deme.)';
+    }
   }
 }
 

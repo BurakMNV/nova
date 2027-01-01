@@ -1,5 +1,4 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { geciciKlasor } from './gecici-klasor.ts';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
@@ -67,7 +66,7 @@ describe('YerelModel', () => {
 
 describe('yerel model uçları', () => {
   function kur(model: YerelModel, kodlu: boolean) {
-    const klasor = mkdtempSync(path.join(tmpdir(), 'yerel-model-'));
+    const klasor = geciciKlasor('yerel-model-');
     const kimlik = new KimlikDeposu(path.join(klasor, 'op.json'));
     if (kodlu) {
       kimlik.operatorEkle('Alex', 'sahip');

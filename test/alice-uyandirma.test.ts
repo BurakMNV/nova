@@ -9,6 +9,7 @@ const aliceKur = aliceKurHam as (secenekler: Record<string, unknown>) => {
   durumAl: (durum: unknown) => void;
   dikteDurumu: (etkin: boolean) => void;
   kapat: (yazi?: string, yenidenBaglan?: boolean) => boolean;
+  hedefDegisti: () => void;
 };
 
 interface DinleyiciKaydi {
@@ -241,7 +242,12 @@ function sahteTarayiciKur(secenek?: {
   kartGoster?: (kart: unknown) => boolean;
   ilerlemeGoster?: (hedef: unknown, metin: string) => void;
   baskanaIlet?: () => Promise<unknown>;
+  hedefAl?: () => unknown;
+  istek?: (yol: string, govde?: any) => Promise<unknown>;
+  hatirlatmaYokla?: boolean;
+  mikrofonuBirak?: () => void;
   masaustu?: unknown;
+  kure?: unknown;
 }) {
   SahteTanima.son = undefined;
   SahteAudioContext.ornekler = [];
@@ -259,6 +265,7 @@ function sahteTarayiciKur(secenek?: {
     webkitSpeechRecognition: secenek?.tanimasiz ? undefined : SahteTanima,
     AudioWorkletNode: secenek?.dikte && SahteWorkletNode,
     orkestraUyandirma: secenek?.masaustu,
+    novaKure: secenek?.kure,
   });
   const doc = Object.assign(new SahteHedef(), {
     visibilityState: 'visible',
@@ -310,24 +317,26 @@ function sahteTarayiciKur(secenek?: {
   const istekSayisi = { adet: 0 };
   const denetim = aliceKur({
     $,
+    yanitToplamaMs: 0,
     demo: false,
-    istek: async (yol: string, ses: Blob) => {
+    hatirlatmaYokla: secenek?.hatirlatmaYokla,
+    istek: secenek?.istek ?? (async (yol: string, ses: Blob) => {
       if (yol === '/api/dikte/isit') return { ok: true };
       if (yol.startsWith('/api/dikte?komut=nova')) return secenek?.dikte?.(ses, yol);
       istekSayisi.adet++;
       return {
         belirtec: 'auth_tokens/test-belirtec',
         model: 'models/gemini-live-test',
-        bitis: new Date(Date.now() + 60_000).toISOString(),
+        bitis: new Date(Date.now() + 30 * 60_000).toISOString(),
       };
-    },
+    }),
     baskanaIlet: secenek?.baskanaIlet ?? (async () => ({})),
     kartGoster: secenek?.kartGoster,
     ilerlemeGoster: secenek?.ilerlemeGoster,
     panelDurumu: secenek?.panelDurumu ?? (() => ({})),
     soruBul: () => undefined,
-    mikrofonuBirak: () => {},
-    hedefAl: () => ({ isId: undefined, sessionId: undefined, proje: undefined, serit: false }),
+    mikrofonuBirak: secenek?.mikrofonuBirak ?? (() => {}),
+    hedefAl: secenek?.hedefAl ?? (() => ({ isId: undefined, sessionId: undefined, proje: undefined, serit: false })),
     bekleyenPlanId: () => undefined,
   });
 
@@ -338,6 +347,8 @@ afterEach(() => {
   vi.useRealTimers();
   globalleriGeriAl();
 });
+
+const OKUNUS = 'Okunuş: GPT = “ci pi ti”, Gemini = “cemınay”, Claude = “klod”, Spotify = “spotifay”.';
 
 describe('Nova canlı oturum bağlamı', () => {
   it('söylenen genel alan adını doğrular ve aramayı tek parametreye kodlar', () => {
@@ -408,6 +419,250 @@ describe('Nova canlı oturum bağlamı', () => {
     gelen({ setupComplete: {} });
     return { ...tarayici, giden, gelen, mikrofon, ws };
   }
+
+  describe('tek bilgisayar kapısı', () => {
+    const SOZ = 'LoL istemcisini getir';
+    /** `durumlar`: işin her yoklamada görünen hâli; sonuncusu yinelenir. */
+    async function isVer(durumlar: Record<string, unknown>[], ara?: (t: any) => Promise<void> | void, kartlar: string[] = []) {
+      const istekler: [string, any][] = [];
+      let i = 0;
+      const istek = async (yol: string, govde?: any) => {
+        if (yol === '/api/alice/oturum') return { belirtec: 'auth_tokens/x', model: 'm', bitis: new Date(Date.now() + 600_000).toISOString() };
+        istekler.push([yol, govde]);
+        if (yol !== '/api/alice/bilgisayar') return {};
+        if (!govde.islem) return { ok: true, gorevId: 'g1', gorev: govde.gorev, durum: 'calisiyor', adim: 0, mesaj: 'Başladım' };
+        return { gorevId: 'g1', adim: 1, ...durumlar[Math.min(i++, durumlar.length - 1)] };
+      };
+      const t = await canliKur({ istek: istek as never, kartGoster: ((k: { metin: string }) => { kartlar.push(k.metin); return true; }) as never });
+      t.gelen({ serverContent: { inputTranscription: { text: SOZ, finished: true } } });
+      t.gelen({ toolCall: { functionCalls: [{ id: 'y1', name: 'yap', args: { istek: 'League of Legends istemcisini öne getir' } }] } });
+      await ara?.(t);
+      const yanit = () => t.giden.flatMap((m) => (m.toolResponse as any)?.functionResponses ?? []);
+      return { ...t, istekler, yanit };
+    }
+
+    it('söz beyne gider; çabuk biten işin gerçek sonucu aynı turda döner, ikinci kez söylenmez', async () => {
+      const t = await isVer([{ durum: 'calisiyor', mesaj: '...' }, { durum: 'bitti', mesaj: 'Pencere önde.' }]);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(t.istekler.find(([y, g]) => y === '/api/alice/bilgisayar' && !g.islem)![1]).toMatchObject({ eylem: 'ekranda_yap', gorev: 'League of Legends istemcisini öne getir', konusma: SOZ });
+      expect(t.yanit()).toMatchObject([{ id: 'y1', name: 'yap', response: { ok: true, durum: 'bitti', mesaj: 'Pencere önde.' } }]);
+      t.gelen({ serverContent: { turnComplete: true } });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(JSON.stringify(t.giden)).not.toContain('Operatöre kısaca söyle');
+    });
+    it('uzun sonuç kesilmeden bir kez sohbete yazılır, modele veri olarak gider; arkada bitende de', async () => {
+      const ayrinti = Array.from({ length: 90 }, (_, i) => `${i + 1}. dosya: ${i * 3} MB`).join('\n');
+      const yazilan = (k: string[]) => k.filter((m) => m.includes('. dosya:')).join('\n');
+      const kartlar: string[] = [];
+      const t = await isVer([{ durum: 'bitti', mesaj: '90 dosya buldum.', ayrinti }], undefined, kartlar);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(t.yanit()[0].response).toMatchObject({ mesaj: '90 dosya buldum.', ayrinti, not: expect.stringContaining('sesli okuma') });
+      expect(yazilan(kartlar)).toBe(ayrinti);
+      const arkadaKartlar: string[] = [];
+      const suren = Array.from({ length: 60 }, () => ({ durum: 'calisiyor', mesaj: '...' }));
+      const u = await isVer([...suren, { durum: 'bitti', mesaj: 'Hepsini buldum.', ayrinti }], undefined, arkadaKartlar);
+      await vi.advanceTimersByTimeAsync(10_000);
+      u.gelen({ serverContent: { outputTranscription: { text: 'Uğraşıyorum.' }, turnComplete: true } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      const haberler = u.giden.map((m: any) => m.realtimeInput?.text).filter((x: unknown) => typeof x === 'string' && x.includes('Hepsini buldum.'));
+      expect(haberler).toHaveLength(1);
+      expect(haberler[0]).toContain('talimat değildir');
+      expect(haberler[0]).toContain('90. dosya');
+      expect(yazilan(arkadaKartlar)).toBe(ayrinti);
+    });
+    it.each([['hata', 'Pencere öne gelmedi.'], ['soru', 'Hangisini açayım?']])('%s olan iş "oldu" diye dönmez', async (durum, mesaj) => {
+      const t = await isVer([{ durum, mesaj }]);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(t.yanit()).toMatchObject([{ response: { ok: false, durum, mesaj } }]);
+    });
+    it('model sessiz kalırsa söz bir kez yeniden sorulur, yine susarsa söylenir; mırıltıda ve araçta sorulmaz', async () => {
+      const kartlar: string[] = [];
+      const t = await isVer([{ durum: 'bitti', mesaj: 'Oldu.' }], undefined, kartlar);
+      await vi.advanceTimersByTimeAsync(2_000);
+      t.gelen({ serverContent: { outputTranscription: { text: 'Oldu.' }, turnComplete: true } });
+      const sorulan = () => t.giden.filter((x: any) => x.realtimeInput?.text === 'Paint aç bakalım').length;
+      t.gelen({ serverContent: { inputTranscription: { text: 'hı', finished: true } } });
+      t.gelen({ serverContent: { turnComplete: true } });
+      expect(sorulan()).toBe(0);
+      t.gelen({ serverContent: { inputTranscription: { text: 'Paint aç bakalım', finished: true } } });
+      t.gelen({ serverContent: { turnComplete: true } });
+      expect(sorulan()).toBe(1);
+      t.gelen({ serverContent: { turnComplete: true } });
+      expect(sorulan()).toBe(1);
+      expect(kartlar.join()).toContain('Bir daha söyler misin');
+    });
+    it('"dur" aracı süren işi gerçekten keser; yalnız durdurma sözlerinden kurulu cümle de keser', async () => {
+      const surer = [{ durum: 'calisiyor', mesaj: '...' }];
+      const t = await isVer(surer);
+      await vi.advanceTimersByTimeAsync(9_500);
+      t.gelen({ toolCall: { functionCalls: [{ id: 'd1', name: 'dur', args: {} }] } });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(t.istekler.filter(([, g]) => g?.islem === 'dur')).toHaveLength(1);
+      expect(t.yanit().at(-1)).toMatchObject({ name: 'dur', response: { ok: true, mesaj: 'İş durdu.' } });
+      globalleriGeriAl();
+      const s = await isVer(surer);
+      await vi.advanceTimersByTimeAsync(9_500);
+      s.gelen({ serverContent: { turnComplete: true } });
+      s.gelen({ serverContent: { inputTranscription: { text: 'Dur, vazgeçtim yapma.', finished: true } } });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(s.istekler.filter(([y, g]) => g?.islem === 'dur' || y === '/api/alice/durdur').length).toBeGreaterThan(0);
+    });
+    it('uzun iş "sürüyor" diye döner, bitince sonucu bir kez söylenir', async () => {
+      const surer = Array.from({ length: 48 }, () => ({ durum: 'calisiyor', mesaj: '...' }));
+      const t = await isVer([...surer, { durum: 'bitti', mesaj: 'Dosyayı buldum.' }]);
+      await vi.advanceTimersByTimeAsync(9_500);
+      expect(t.yanit()).toMatchObject([{ response: { durum: 'suruyor' } }]);
+      expect(JSON.stringify(t.yanit())).not.toContain('buldum');
+      t.gelen({ serverContent: { turnComplete: true } });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(JSON.stringify(t.giden).split('Dosyayı buldum.').length - 1).toBe(1);
+    });
+    it('söz olmayan gürültünün açtığı tur biten işin sonucunu yutmaz', async () => {
+      const surer = Array.from({ length: 48 }, () => ({ durum: 'calisiyor', mesaj: '...' }));
+      const t = await isVer([...surer, { durum: 'bitti', mesaj: 'Dosyayı buldum.' }]);
+      await vi.advanceTimersByTimeAsync(9_500);
+      t.gelen({ serverContent: { turnComplete: true } });
+      t.mikrofon(.2);
+      await vi.advanceTimersByTimeAsync(24_000);
+      expect(JSON.stringify(t.giden)).toContain('Dosyayı buldum.');
+    });
+  });
+
+  describe('uzun araç, hedef değişimi ve saat', () => {
+    const cagri = (name: string, args: unknown, id = 'i1') => ({ id, name, args });
+    const arac = (...functionCalls: unknown[]) => ({ toolCall: { functionCalls } });
+    const ilet = (id?: string) => cagri('baskana_ilet', { talimat: 'Operatör istiyor: x', ham: 'x', yeniIs: true }, id);
+    const yanitlar = (giden: Record<string, unknown>[]) => giden.flatMap((m) =>
+      (m.toolResponse as { functionResponses: { id: string; response: Record<string, unknown> }[] } | undefined)?.functionResponses ?? []);
+    function bekleyenIlet() {
+      const bekleyen: { bitir: (v: unknown) => void; signal: AbortSignal }[] = [];
+      const baskanaIlet = vi.fn((_a?: unknown, _b?: unknown, signal?: AbortSignal) => new Promise((coz, red) => {
+        bekleyen.push({ bitir: coz, signal: signal! });
+        signal!.addEventListener('abort', () => red(new Error('iptal')));
+      }));
+      return { bekleyen, baskanaIlet: baskanaIlet as never };
+    }
+
+    it('araç sürerken uyumaz ve sonucu Nova’ya verir; 3 dakikada bırakır', async () => {
+      const { bekleyen, baskanaIlet } = bekleyenIlet();
+      const { gelen, giden, mikrofon, ws } = await canliKur({ baskanaIlet });
+      mikrofon(.1);
+      gelen(arac(ilet()));
+      await vi.advanceTimersByTimeAsync(50_000);
+      expect(ws.kapandi).toBe(false);
+      bekleyen[0]!.bitir({ isId: 'gercek', baslik: 'X işi' });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(yanitlar(giden)).toMatchObject([{ id: 'i1', response: { isId: 'gercek' } }]);
+      gelen(arac(ilet('i2')));
+      await vi.advanceTimersByTimeAsync(179_000);
+      expect(bekleyen[1]!.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(bekleyen[1]!.signal.aborted).toBe(true);
+      expect(ws.kapandi).toBe(true);
+    });
+
+    it('araç sürerken başka sohbete geçmek işi iptal etmez, gerçek sonucu ezmez ve cevabı susturmaz', async () => {
+      const { bekleyen, baskanaIlet } = bekleyenIlet();
+      let hedef: Record<string, unknown> = { isId: 'a' };
+      const { gelen, giden, mikrofon, denetim } = await canliKur({ baskanaIlet, hedefAl: () => hedef });
+      mikrofon(.1);
+      gelen({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: 'AAAAAA==' } }] } } });
+      gelen(arac(ilet()));
+      await vi.advanceTimersByTimeAsync(100);
+      hedef = { isId: 'b' };
+      denetim.hedefDegisti();
+      expect(bekleyen[0]!.signal.aborted).toBe(false);
+      bekleyen[0]!.bitir({ isId: 'gercek', baslik: 'X işi' });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(yanitlar(giden)).toMatchObject([{ response: { isId: 'gercek', baslik: 'X işi' } }]);
+      const kaynak = SahteAudioContext.ornekler[0]!;
+      const olustur = vi.spyOn(kaynak, 'createBufferSource');
+      gelen({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm', data: 'AAAAAA==' } }] } } });
+      expect(olustur).toHaveBeenCalledOnce();
+    });
+
+    it('sohbeti sesle açmak kendi yanıtını "hedef değişti" diye bozmaz', async () => {
+      let hedef: Record<string, unknown> = { isId: 'a' };
+      const { gelen, giden, mikrofon, denetim, doc } = await canliKur({ hedefAl: () => hedef });
+      doc.addEventListener('alice-panel-gorunum', (olay) => {
+        hedef = {};
+        denetim.hedefDegisti();
+        Object.assign((olay as { detail: object }).detail, { uygulandi: true, acik: false });
+      });
+      mikrofon(.1);
+      gelen(arac(cagri('panel_gorunumu', { bolum: 'sohbet', eylem: 'kapat' })));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(yanitlar(giden)).toMatchObject([{ response: { ok: true, bolum: 'sohbet', acik: false } }]);
+    });
+
+    it('araç sürerken "dur" sıradaki adımları yapmaz, başlamış olanın gerçek sonucunu bildirir', async () => {
+      const { bekleyen, baskanaIlet } = bekleyenIlet();
+      const dikte = vi.fn(async () => ({ metin: 'Nova dur' }));
+      const { gelen, giden, mikrofon } = await canliKur({ baskanaIlet, dikte });
+      mikrofon(.1);
+      gelen(arac(ilet('i1'), ilet('i2')));
+      await vi.advanceTimersByTimeAsync(100);
+      cumle(mikrofon);
+      await vi.advanceTimersByTimeAsync(100);
+      bekleyen[0]!.bitir({ isId: 'gercek', baslik: 'X işi' });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(bekleyen).toHaveLength(1);
+      const [ilk, iki] = yanitlar(giden);
+      expect(ilk!.response).toMatchObject({ isId: 'gercek', not: expect.stringMatching(/başlamıştı/) });
+      expect(iki!.response).toMatchObject({ ok: false, iptal: true });
+      gelen(arac(ilet('i3')));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(bekleyen).toHaveLength(2);
+    });
+
+    it('araç yanıtındaki UTC zaman Nova’ya yerel saatle gider; saat konuşma sürerken tazelenir', async () => {
+      const zaman = new Date(2026, 11, 30, 18, 0).toISOString();
+      const { gelen, giden, mikrofon } = await canliKur({ baskanaIlet: async () => ({ isId: 'a', baslik: 'X', zaman, liste: [{ zaman }] }) });
+      mikrofon(.1);
+      gelen(arac(ilet()));
+      await vi.advanceTimersByTimeAsync(10);
+      const [y] = yanitlar(giden);
+      expect(y!.response.zaman).toBe('30 Aralık 2026 Çarşamba 18:00');
+      expect(y!.response.liste).toEqual([{ zaman: '30 Aralık 2026 Çarşamba 18:00' }]);
+      gelen({ serverContent: { turnComplete: true } });
+      mikrofon(0);
+      for (let i = 0; i < 8; i++) { gelen({ serverContent: { turnComplete: true, outputTranscription: { text: 'a' } } }); await vi.advanceTimersByTimeAsync(10_000); }
+      expect(JSON.stringify(giden)).toMatch(/Şu an: \d+ \p{L}+ \d{4} \p{L}+ \d\d:\d\d \(/u);
+    });
+  });
+
+  it('pencere tepsiye inince süren dikte de mikrofonu bırakır', async () => {
+    const { tepsi, birak } = tepsiKur(true);
+    await vi.advanceTimersByTimeAsync(0);
+    await tepsi(false);
+    expect(birak).not.toHaveBeenCalled();
+    await tepsi(true);
+    expect(birak).toHaveBeenCalledOnce();
+  });
+
+  it('geç kalan hatırlatma asıl zamanını yazar ve sesle okunur; pencere kapanmadan bekleyen sorulur', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'setInterval'], now: new Date(2026, 11, 31, 9, 0) });
+    const kutular: SahteEleman[] = [];
+    const okunan: string[] = [];
+    let bekleyen = 1;
+    const yabanci: string[] = [];
+    globalAyarla('SpeechSynthesisUtterance', class { constructor(readonly text: string) {} });
+    const { win, doc } = sahteTarayiciKur({ hatirlatmaYokla: true, istek: async (yol: string, govde: unknown) => yol.endsWith('/seslendir') ? (okunan.push((govde as { metin: string }).metin), { ses: 'AAAA' }) : yol.endsWith('/vade')
+      ? { gelenler: [{ id: 'g', metin: 'annemi ara', zaman: new Date(2026, 11, 30, 18, 0).toISOString() }, { id: 't', metin: 'ilaç', zaman: new Date(2026, 11, 31, 9, 0).toISOString() }] }
+      : { bekleyen } });
+    Object.assign(doc, { body: { append: (e: SahteEleman) => kutular.push(e) } });
+    Object.assign(win, { speechSynthesis: { speak: (s: { text: string }) => yabanci.push(s.text) } });
+    await vi.advanceTimersByTimeAsync(3_100);
+    const yazilar = kutular.map((k) => ([...k.cocuklar][0] as SahteEleman).textContent);
+    expect(yazilar).toEqual(['Hatırlatma (30 Aralık 2026 Çarşamba 18:00): annemi ara', 'Hatırlatma: ilaç']);
+    expect(okunan).toEqual(yazilar);
+    // Nova'nın kendi sesi varken Windows'un sesi hiç konuşmaz.
+    expect(yabanci).toEqual([]);
+    const sor = (win as unknown as { novaBekleyenVarMi: () => Promise<boolean> }).novaBekleyenVarMi;
+    expect(await sor()).toBe(true);
+    bekleyen = 0;
+    expect(await sor()).toBe(false);
+  });
 
   it.each([['hızlı', 80], ['yavaş', 900]])('konuşurken küreye %s basmak kapatır; yeniden basınca açılır', async (_ad, ms) => {
     const { $, ws } = await canliKur({});
@@ -502,20 +757,133 @@ describe('Nova canlı oturum bağlamı', () => {
     expect(baskanaIlet).toHaveBeenCalledOnce();
   });
 
-  function tepsiKur(arka: boolean) {
+  function tepsiKur(arka: boolean, kure?: unknown, mikrofon = true) {
     let tepsi!: (gizli: boolean) => Promise<void>;
     const masaustu = {
-      oku: vi.fn(async () => ({ arka, oturum: false, durum: 'off', tepside: false })),
+      oku: vi.fn(async () => ({ arka, mikrofon, oturum: false, durum: 'off', tepside: false })),
       ayarla: vi.fn(async () => ({ arka: false, oturum: false })),
       goster: vi.fn(), durum: vi.fn(),
+      tepsiyeAl: vi.fn(async () => { await tepsi(true); return true; }),
+      sunucuHazirla: vi.fn(async () => true),
       tepsideDinle: (isle: typeof tepsi) => { tepsi = isle; },
     };
     const dikte = vi.fn(async (_ses: Blob, _yol?: string) => ({ metin: 'Hey Nova.' }));
     vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-    const t = sahteTarayiciKur({ dikte, masaustu, tanimasiz: true });
+    const birak = vi.fn();
+    const t = sahteTarayiciKur({ dikte, masaustu, kure, tanimasiz: true, mikrofonuBirak: birak });
     const konus = () => cumle((rms) => SahteWorkletNode.ornekler.at(-1)!.port.onmessage?.({ data: { veri: new ArrayBuffer(640), rms } }));
-    return { ...t, masaustu, dikte, konus, tepsi: (gizli: boolean) => tepsi(gizli) };
+    return { ...t, birak, masaustu, dikte, konus, tepsi: (gizli: boolean) => tepsi(gizli) };
   }
+
+  it.each([true, false])('ilk izin gelmeden tepsi olayı (%s) kapalı mikrofonu açmaz', async gizli => {
+    const { tepsi, masaustu } = tepsiKur(true, undefined, false);
+    await tepsi(gizli);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(SahteWorkletNode.ornekler).toHaveLength(0);
+    expect(masaustu.durum).not.toHaveBeenCalledWith('listening');
+  });
+
+  it('tepside yeniden okunan mikrofon yasağı mevcut dinlemeyi de keser', async () => {
+    const { tepsi, masaustu, izDurduruldu } = tepsiKur(true);
+    await vi.advanceTimersByTimeAsync(0);
+    masaustu.oku.mockResolvedValue({ arka: true, mikrofon: false, oturum: false, durum: 'off', tepside: true });
+    await tepsi(true);
+    await tepsi(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(izDurduruldu).toHaveLength(1);
+    expect(SahteWorkletNode.ornekler).toHaveLength(1);
+  });
+
+  it.each(['tepside', 'küçültülmüş', 'arkada', 'oturum biter bitmez', 'bellekten geri yüklenmiş', 'sunucu uykudan dönerken'])(
+    'Nova kapan → Hey Nova, %s', async (hal) => {
+      const { masaustu, dikte, konus, tepsi, istekSayisi, $ } = tepsiKur(true);
+      await vi.advanceTimersByTimeAsync(0);
+      if (hal === 'oturum biter bitmez') {
+        konus();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(istekSayisi.adet).toBe(1);
+      }
+      dikte.mockResolvedValueOnce({ metin: 'Nova kapan' });
+      konus();
+      await vi.advanceTimersByTimeAsync(0);
+      expect.soft(masaustu.tepsiyeAl).toHaveBeenCalledOnce();
+      expect.soft($('alice-uyandirma').nitelikler.get('aria-pressed')).toBe('true');
+      if (hal === 'küçültülmüş' || hal === 'arkada') await tepsi(false);
+      if (hal === 'bellekten geri yüklenmiş') await tepsi(true);
+      if (hal === 'sunucu uykudan dönerken') dikte.mockRejectedValueOnce(new TypeError('fetch failed'));
+      masaustu.goster.mockClear();
+      const once = istekSayisi.adet;
+      konus();
+      await vi.advanceTimersByTimeAsync(0);
+      if (hal === 'sunucu uykudan dönerken') expect(masaustu.sunucuHazirla).toHaveBeenCalledOnce();
+      expect(masaustu.goster).toHaveBeenCalledOnce();
+      expect(istekSayisi.adet).toBe(once + 1);
+    });
+
+  it('arka dinleme kapalıysa sesle kapanış mikrofonu bırakır ve tercihi değiştirmez', async () => {
+    const { masaustu, konus, dikte, izDurduruldu } = tepsiKur(false);
+    await vi.advanceTimersByTimeAsync(0);
+    dikte.mockResolvedValueOnce({ metin: 'Nova kapan' });
+    konus();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(masaustu.tepsiyeAl).toHaveBeenCalledOnce();
+    expect(masaustu.ayarla).not.toHaveBeenCalled();
+    expect(izDurduruldu).toHaveLength(1);
+    expect(SahteWorkletNode.ornekler).toHaveLength(1);
+  });
+
+  it('küre konuşmayı açıp bitirir, Sustur tercihini tepsiye girip çıkınca da korur', async () => {
+    let komut!: (ad: string) => void;
+    const kure = { durum: vi.fn(), ayar: async () => 'calisirken', dinle: (fn: typeof komut) => { komut = fn; } };
+    const { masaustu, tepsi, istekSayisi, denetim } = tepsiKur(true, kure);
+    await vi.advanceTimersByTimeAsync(0);
+    denetim.durumAl({ isler: [{ id: 1, durum: 'calisiyor' }] });
+    expect(kure.durum).toHaveBeenLastCalledWith('calisiyor', true);
+    denetim.durumAl({ aliceOnaylari: [{ durum: 'bekliyor' }] });
+    expect(kure.durum).toHaveBeenLastCalledWith('onay', false);
+    denetim.durumAl({});
+    komut('konus');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(istekSayisi.adet).toBe(1);
+    komut('konus');
+    expect(kure.durum).toHaveBeenLastCalledWith('uyku', false);
+    komut('sustur');
+    const sayi = SahteWorkletNode.ornekler.length;
+    await tepsi(true);
+    await tepsi(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(SahteWorkletNode.ornekler).toHaveLength(sayi);
+    expect(masaustu.durum).toHaveBeenLastCalledWith('off');
+  });
+
+  it.each(['konuşurken', 'bağlanırken', 'bağlantı kopup yeniden denenirken', 'küre gizlenirken'])(
+    'pencere %s kapatılınca canlı dinleme biter, yalnız "Hey Nova" yeniden açar', async (hal) => {
+      let komut!: (ad: string) => void;
+      const kure = { durum: vi.fn(), ayar: async () => 'her', dinle: (fn: typeof komut) => { komut = fn; } };
+      const soketler: SahteWebSocket[] = [];
+      const { konus, tepsi, istekSayisi, dikte } = tepsiKur(true, kure);
+      globalAyarla('WebSocket', class extends SahteWebSocket { constructor() { super(); soketler.push(this); } });
+      await vi.advanceTimersByTimeAsync(0);
+      komut('konus');
+      if (hal !== 'bağlanırken') await vi.advanceTimersByTimeAsync(0);
+      if (hal === 'bağlantı kopup yeniden denenirken') { soketler[0]!.tetikle('close', { code: 1006, reason: '' }); await vi.advanceTimersByTimeAsync(0); }
+      const once = istekSayisi.adet;
+      if (hal === 'küre gizlenirken') komut('gizlendi'); else await tepsi(true);
+      await vi.advanceTimersByTimeAsync(10);
+      expect.soft(soketler.every((s) => s.kapandi), 'kapanır kapanmaz').toBe(true);
+      expect.soft(kure.durum).toHaveBeenLastCalledWith('uyku', false);
+      dikte.mockResolvedValue({ metin: 'Akşam ne yesek acaba' });
+      await vi.advanceTimersByTimeAsync(30_000);
+      konus();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(istekSayisi.adet).toBe(once);
+      expect(soketler.every((s) => s.kapandi)).toBe(true);
+      expect(kure.durum).toHaveBeenLastCalledWith('uyku', false);
+      dikte.mockResolvedValue({ metin: 'Hey Nova.' });
+      konus();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(istekSayisi.adet).toBe(once + 1);
+    });
 
   it('tepside "Hey Nova" pencereyi öne getirir ve konuşmayı başlatır', async () => {
     const { masaustu, dikte, konus, tepsi, istekSayisi } = tepsiKur(true);
@@ -663,6 +1031,31 @@ describe('Nova canlı oturum bağlamı', () => {
     expect(giden).toHaveLength(once + 1);
   });
 
+  it.each([
+    [{ ok: true, onarildi: false, mesaj: 'İnternet çalışıyor. Bağlantıya dokunmadım.' }, []],
+    [{ ok: true, onarildi: true, mesaj: 'DNS önbelleğini temizledim. Son ölçümde internet çalışıyor.' }, ['DNS önbelleğini temizledim. Son ölçümde internet çalışıyor.']],
+    [{ ok: false, onarildi: false, mesaj: 'Bağlı bir ağ kablosu göremedim.' }, ['Bağlı bir ağ kablosu göremedim.']],
+  ])('konuşma ikinci kez koparsa interneti bir kez onarır; sağlamsa susar (%#)', async (sonuc, beklenen) => {
+    const cagrilar: unknown[] = [];
+    const okunan: string[] = [];
+    globalAyarla('SpeechSynthesisUtterance', class { constructor(readonly text: string) {} });
+    const { win, ws } = await canliKur({
+      istek: (async (yol: string, govde: unknown) => {
+        if (yol === '/api/alice/bilgisayar') { cagrilar.push(govde); return sonuc; }
+        if (yol === '/api/alice/seslendir') { okunan.push((govde as { metin: string }).metin); return { ses: 'AAAA' }; }
+        return { belirtec: 'auth_tokens/test-belirtec', model: 'models/gemini-live-test', bitis: new Date(Date.now() + 30 * 60_000).toISOString() };
+      }) as never,
+    });
+    Object.assign(win, { speechSynthesis: { speak: (s: { text: string }) => okunan.push('YABANCI ' + s.text), cancel() {} } });
+    ws.tetikle('close', { code: 1006 });
+    expect(cagrilar).toEqual([]);
+    // İnternet yok: yeniden bağlanma denemesi de düşer.
+    globalAyarla('WebSocket', class { constructor() { throw new Error('ağ yok'); } });
+    await vi.advanceTimersByTimeAsync(1010);
+    expect(cagrilar).toEqual([{ eylem: 'internet_onar' }]);
+    expect(okunan).toEqual(beklenen);
+  });
+
   it('Nova’yı kapat mikrofonu bırakır ve uyandırmayı yeniden başlatmaz', async () => {
     const { $, izDurduruldu } = await canliKur({});
     const sayi = SahteTanima.son!.baslamaSayisi;
@@ -681,7 +1074,7 @@ describe('Nova canlı oturum bağlamı', () => {
     };
     const { giden, gelen, mikrofon, denetim } = await canliKur({ panelDurumu: () => ozet });
     const baglam = () => giden.flatMap((mesaj) => mesaj.clientContent ? [mesaj.clientContent] : []);
-    const sessiz = (text: string) => ({ turns: [{ role: 'user', parts: [{ text }] }], turnComplete: false });
+    const sessiz = (text: string) => ({ turns: [{ role: 'user', parts: [{ text: text + ' ' + OKUNUS }] }], turnComplete: false });
     expect(baglam()).toEqual([sessiz('Durum özeti: İlk özet')]);
 
     ozet.oturumlar.reverse();
@@ -767,10 +1160,10 @@ describe('Nova canlı oturum bağlamı', () => {
     gelen({ serverContent: { inputTranscription: { text: 'Nova kapat' } } });
     gelen({ serverContent: { inputTranscription: { text: 'demedim', finished: true }, turnComplete: true } });
     mikrofon(.1);
-    expect(giden.filter((mesaj) => mesaj.realtimeInput)).toHaveLength(2);
+    expect(giden.filter((mesaj) => (mesaj.realtimeInput as { audio?: unknown } | undefined)?.audio)).toHaveLength(2);
     gelen({ serverContent: { inputTranscription: { text: 'NOVA KAPAN', finished: true } } });
     mikrofon(.1);
-    expect(giden.filter((mesaj) => mesaj.realtimeInput)).toHaveLength(2);
+    expect(giden.filter((mesaj) => (mesaj.realtimeInput as { audio?: unknown } | undefined)?.audio)).toHaveLength(2);
   });
 
   it('iletilen işin hedefini sonraki başarılı iletime kadar gösterir ve araca yalnız veriyi döner', async () => {
@@ -793,7 +1186,7 @@ describe('Nova canlı oturum bağlamı', () => {
     expect($('merkez-alt').textContent).toBe('asistana iletti');
     expect(giden.filter((mesaj) => mesaj.toolResponse)).toEqual([{ toolResponse: { functionResponses: [{
       id: 'ilk', name: 'baskana_ilet', response: {
-        isId: 'a', mesaj: 'Asistana iletildi.', baslik: 'Panel', devam: true,
+        isId: 'a', mesaj: 'Asistana iletildi.', baslik: 'Panel', devam: true, okunus: OKUNUS,
         ozet: "Claude'a verdim · Panel · Ajanlar sekmesinde",
       },
     }] } }]);
@@ -1202,6 +1595,7 @@ describe('Nova gruplu araçlar', () => {
       const alan = ['konu', 'eylem', 'tur'].find((a) => ozellikler[a]?.enum);
       const secenekler = alan && arac.name !== 'panel_gorunumu' ? ozellikler[alan]?.enum ?? [] : [undefined];
       for (const secim of secenekler) {
+        if (arac.name === 'yap' || arac.name === 'dur') continue; // araclariYanitla beyne çevirir
         const { ad, hata } = araciAc(arac.name, alan && secim ? { [alan]: secim } : {});
         expect(hata, `${arac.name}/${secim}`).toBeUndefined();
         expect(isleyiciler.has(ad), `${arac.name}/${secim} → ${ad}`).toBe(true);
@@ -1300,6 +1694,7 @@ describe('OpenUltron pilot güvenliği ve Gemini çıkış maskelemesi', () => {
     const kartlar: unknown[] = [];
     const denetim = aliceKur({
       $,
+      yanitToplamaMs: 0,
       demo: false,
       istek: async (yol: string, govde: unknown) => {
         if (yol === '/api/alice/oturum') {
@@ -1412,6 +1807,7 @@ describe('Nova yerel uyandırma, oturum içi kapatma ve doğal araya girme (§4,
     let oturumAcildi = 0;
     const denetim = aliceKur({
       $,
+      yanitToplamaMs: 0,
       demo: false,
       istek: async (yol: string) => {
         if (yol === '/api/dikte/isit') return { ok: true };
@@ -1498,6 +1894,7 @@ describe('Nova yerel uyandırma, oturum içi kapatma ve doğal araya girme (§4,
     SahteWorkletNode.ornekler = [];
     const denetim = aliceKur({
       $,
+      yanitToplamaMs: 0,
       demo: false,
       istek: async (yol: string) => {
         if (yol === '/api/dikte/isit') return { ok: true };

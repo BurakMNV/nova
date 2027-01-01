@@ -293,13 +293,17 @@ it('30 dakika boşta kaldığında kapanır, sonraki sinyaller dikteyi ve sunucu
   }));
   const { DefterKaynagi } = await import('../src/server/kaynaklar/defter.ts');
   const { OturumKaynagi } = await import('../src/server/kaynaklar/oturumlar.ts');
+  const { TuketimServisi } = await import('../src/server/tuketim.ts');
   vi.spyOn(DefterKaynagi.prototype, 'baslat').mockImplementation(() => {});
   vi.spyOn(OturumKaynagi.prototype, 'baslat').mockImplementation(() => {});
+  vi.spyOn(TuketimServisi.prototype, 'baslat').mockImplementation(() => {});
 
   try {
     await import('../src/server/index.ts');
     expect(yetimTemizle).toHaveBeenCalledTimes(1);
     expect(writeFileSync).toHaveBeenCalledWith(pidDosyasi, String(process.pid));
+    expect(writeFileSync).toHaveBeenCalledWith(path.join(kok, 'data', 'sunucu-surum.json'),
+      JSON.stringify({ pid: process.pid, port: 4545 }));
     await vi.advanceTimersByTimeAsync(30 * DAKIKA);
     yeniDinleyiciler().forEach((dinleyiciler, i) => {
       expect(dinleyiciler).toHaveLength(1);

@@ -7,8 +7,21 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { sunucuKapatilsinMi } = require('./kimlik.js');
+const { kaynakSurumu } = require('./surum.js');
 
-const PORT = 4545;
+/** Sunucunun okuduğu ayarla aynı bağlantı noktası (src/server/config.ts). Geçersizse varsayılan. */
+function portOku(repoKok = path.resolve(__dirname, '..'), fsMod = fs) {
+  const dosya = ['config.json', 'config.example.json'].map((ad) => path.join(repoKok, ad)).find((yol) => fsMod.existsSync(yol));
+  try {
+    const { port } = JSON.parse(fsMod.readFileSync(dosya, 'utf8'));
+    if (Number.isInteger(port) && port >= 1024 && port <= 65535) return port;
+  } catch {
+    // Ayar yok ya da bozuk.
+  }
+  return 4545;
+}
+
+const PORT = portOku();
 const HEDEF_KOKEN = `http://127.0.0.1:${PORT}`;
 const DURUM_URL = `${HEDEF_KOKEN}/api/durum`;
 const KAPAT_URL = `${HEDEF_KOKEN}/api/kapat`;
@@ -16,6 +29,7 @@ const LOG_LIMIT_BAYT = 5 * 1024 * 1024;
 const KAPAT_BEKLEME_MS = 6000;
 const DURDURMA_BEKLEME_MS = 8000;
 const PORT_BOSALMA_BEKLEME_MS = 4000;
+const SAGLIK_BEKLEME_MS = 8000;
 const SUNUCU_IMZA = 'src/server/index.ts';
 const ESITLE_VBS_YOL = '';
 
@@ -308,9 +322,12 @@ function durumOku(durumUrl = DURUM_URL, zamanAsimiMs = 2000, httpMod = http, tok
  */
 function panelIsleriniListele(durum) {
   if (!durum || !Array.isArray(durum.isler)) return [];
+  // Soru, izin ya da plan onayı bekleyen iş de yarıdadır; sunucu kapanırsa kaybolur.
+  const kararda = new Set((Array.isArray(durum.bekleyenler) ? durum.bekleyenler : [])
+    .filter((b) => b && b.tur !== 'harici').map((b) => b.isId));
   const liste = [];
   for (const is of durum.isler) {
-    if (!is || is.durum !== 'calisiyor') continue;
+    if (!is || (is.durum !== 'calisiyor' && !(is.durum === 'bekliyor' && kararda.has(is.id)))) continue;
     const id = typeof is.id === 'string' ? is.id.trim() : '';
     if (!id || id.startsWith('oturum:')) continue;
     if (is.tur === 'oturum' || is.kaynak === 'oturum' || is.kaynak === 'harici' || is.harici === true) continue;
@@ -324,6 +341,15 @@ function panelIsleriniListele(durum) {
   return liste;
 }
 
+/** Sunucu kapanınca yarıda kalacak her şey: panel işleri ve ekranda süren iş. */
+function surenIsler(durum) {
+  const ekran = durum?.ekranGorevi;
+  return [
+    ...panelIsleriniListele(durum),
+    ...(ekran?.id ? [{ id: ekran.id, ad: String(ekran.ad || 'Ekranda süren iş').slice(0, 120), serit: false, ekran: true }] : []),
+  ];
+}
+
 function calisanIsleriSay(durum) {
   return panelIsleriniListele(durum).length;
 }
@@ -332,6 +358,7 @@ function isDurdurIstegiGonder({
   koken = HEDEF_KOKEN,
   id,
   serit = false,
+  ekran = false,
   tokenDosyasi,
   zamanAsimiMs = 4000,
   httpMod = http,
@@ -344,7 +371,7 @@ function isDurdurIstegiGonder({
       bitti = true;
       resolve(sonuc);
     };
-    const yol = (serit ? '/api/serit/' : '/api/is/') + encodeURIComponent(id) + '/durdur';
+    const yol = ekran ? '/api/alice/bilgisayar' : (serit ? '/api/serit/' : '/api/is/') + encodeURIComponent(id) + '/durdur';
     let url;
     try {
       url = new URL(yol, koken);
@@ -352,7 +379,7 @@ function isDurdurIstegiGonder({
       tamamla({ ok: false, status: 0, hata: String(err) });
       return;
     }
-    const govde = '{}';
+    const govde = ekran ? JSON.stringify({ eylem: 'ekranda_yap', islem: 'dur' }) : '{}';
     const token = tokenDosyasi ? tokenOku(tokenDosyasi, fsMod) : '';
     const basliklar = {
       'content-type': 'application/json',
@@ -514,16 +541,23 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
   const pidDosyasi = secenekler.pidDosyasi || path.join(dataDir, 'server.pid');
   const tokenDosyasi = secenekler.tokenDosyasi || path.join(dataDir, 'token');
   const logDosyasi = secenekler.logDosyasi || path.join(dataDir, 'sunucu.log');
+  const surumDosyasi = secenekler.surumDosyasi || path.join(dataDir, 'sunucu-surum.json');
   const errLogDosyasi = secenekler.errLogDosyasi || path.join(dataDir, 'sunucu.err.log');
   const tsxYukleyiciYolu = secenekler.tsxYukleyiciYolu || path.join(repoKok, 'node_modules', 'tsx', 'dist', 'loader.mjs');
   const port = secenekler.port || PORT;
-  const koken = secenekler.koken || `http://127.0.0.1:${port}`;
-  const durumUrl = secenekler.durumUrl || `${koken}/api/durum`;
-  const kapatUrl = secenekler.kapatUrl || `${koken}/api/kapat`;
+  let koken, durumUrl, kapatUrl;
+  function hedefAyarla(hedef) {
+    koken = (hedef === port && secenekler.koken) || `http://127.0.0.1:${hedef}`;
+    durumUrl = (hedef === port && secenekler.durumUrl) || `${koken}/api/durum`;
+    kapatUrl = (hedef === port && secenekler.kapatUrl) || `${koken}/api/kapat`;
+  }
+  hedefAyarla(port);
+  const asilKoken = koken;
   const kapatBeklemeMs = secenekler.kapatBeklemeMs ?? KAPAT_BEKLEME_MS;
   const durdurmaBeklemeMs = secenekler.durdurmaBeklemeMs ?? DURDURMA_BEKLEME_MS;
   const durdurmaYoklamaMs = secenekler.durdurmaYoklamaMs ?? 250;
   const portBosalmaBeklemeMs = secenekler.portBosalmaBeklemeMs ?? PORT_BOSALMA_BEKLEME_MS;
+  const saglikBeklemeMs = secenekler.saglikBeklemeMs ?? SAGLIK_BEKLEME_MS;
   const logLimitBayt = secenekler.logLimitBayt ?? LOG_LIMIT_BAYT;
   const fsMod = secenekler.fsMod || fs;
   const vbsYolu = secenekler.vbsYolu ?? esitleVbsYoluBul({ repoKok, fsMod });
@@ -532,6 +566,8 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
   const execFileFn = secenekler.execFileFn || execFile;
   const execFileSyncFn = secenekler.execFileSyncFn || execFileSync;
   const setPriorityFn = secenekler.setPriorityFn || os.setPriority;
+  // Eski sürümde iş sürerken: 'yenile' ya da 'surdur'. Soran yoksa iş kesilmez.
+  const eskiSurumSorFn = secenekler.eskiSurumSorFn || (async () => 'surdur');
   const onBeklenmedikCikis = secenekler.onBeklenmedikCikis || null;
 
   const nodeYoluBulFn = secenekler.nodeYoluBulFn || (() => nodeYoluBul({ execFileSyncFn }));
@@ -553,6 +589,7 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     koken,
     id: is.id,
     serit: is.serit,
+    ekran: is.ekran,
     tokenDosyasi,
     httpMod,
     fsMod,
@@ -562,6 +599,9 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
 
   let cocuk = null;
   let kendiPid = null;
+  // Önceki açılıştan arkada kalan ve yeniden bağlanılan sunucu: alt süreç değildir ama bu kabuğundur.
+  let devralinan = null;
+  let baslatmaIsi = null;
   let cikisPromise = null;
   let outLog = null;
   let errLog = null;
@@ -630,16 +670,116 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     return { ok: true, temizlendi: oldurulen > 0 };
   }
 
+  function pidDosyasiOku() {
+    try {
+      const pid = Number.parseInt(fsMod.readFileSync(pidDosyasi, 'utf8').trim(), 10);
+      return gecerliPid(pid) ? pid : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function bizimSunucuMu(pid) {
+    return Boolean(pid) && pid !== process.pid && komutSatiriSunucuMu(await komutSatiriOkuFn(pid));
+  }
+
+  function guncelMi(pid) {
+    try {
+      const kayit = JSON.parse(fsMod.readFileSync(surumDosyasi, 'utf8'));
+      const surum = kaynakSurumu(repoKok, fsMod);
+      return kayit.pid === pid && Boolean(surum) && kayit.surum === surum;
+    } catch {
+      return false; // Kaydı olmayan sunucunun hangi kodla açıldığı bilinmez.
+    }
+  }
+
+  async function kisaSureBekle(sureMs) {
+    const bitis = Date.now() + sureMs;
+    while (!(await hazirMiFn(1500))) {
+      if (Date.now() >= bitis) return false;
+      await bekle(Math.min(250, sureMs));
+    }
+    return true;
+  }
+
+  /** Arkada kalan kendi sunucumuz sağlıklıysa ona bağlanır; süren iş operatör istemeden kesilmez. */
+  async function arkadakineBaglan() {
+    let pid = pidDosyasiOku();
+    if (!(await bizimSunucuMu(pid))) {
+      pid = null;
+      if (await hazirMiFn(1500)) {
+        for (const aday of await portPidBulFn(port)) {
+          if (await bizimSunucuMu(aday)) { pid = aday; break; }
+        }
+      }
+    }
+    // Süreç yaşıyor ama yanıt vermiyorsa açılıyor ya da meşgul olabilir: biraz bekle.
+    if (!pid || !(await kisaSureBekle(saglikBeklemeMs))) return null;
+    if (!(await portPidBulFn(port)).includes(pid)) return null;
+
+    const bagla = () => {
+      devralinan = pid;
+      return { ok: true, pid, hazir: true };
+    };
+    if (guncelMi(pid)) return bagla();
+    let durum = await durumOkuFn(1500);
+    if (!Array.isArray(durum?.isler)) durum = await durumOkuFn(4000);
+    // Liste okunamadıysa "iş yok" denemez.
+    const isler = Array.isArray(durum?.isler) ? surenIsler(durum) : null;
+    if (isler?.length === 0) return null;
+    if ((await eskiSurumSorFn(isler)) !== 'yenile') return bagla();
+    await panelIsleriniDurdur(isler ?? []);
+    if ((await kapatIstegiFn(true)).ok) await portBosalmasiniBekle();
+    return null;
+  }
+
   let ortak = false;
-  async function baslat() {
+  // Port değişikliği eski PID'yi temizleme izni vermez. Önce dinleyiciyi doğrula.
+  async function oncekiPortaBaglan() {
+    const pid = pidDosyasiOku();
+    if (!pid) return null;
+    let kayit;
+    try { kayit = JSON.parse(fsMod.readFileSync(surumDosyasi, 'utf8')); }
+    catch { /* Eski sürümlerde port kaydı yok. */ }
+    const eski = kayit?.port;
+    if (kayit?.pid !== pid || !Number.isInteger(eski) || eski < 1024 || eski > 65535) {
+      if (await bizimSunucuMu(pid) && !(await portPidBulFn(port)).includes(pid)) {
+        return { ok: false, neden: 'eski-port', hata: 'Önceki sunucu hâlâ açık. Eski port ayarını geri yükleyip tekrar açın. İşlere dokunulmadı.' };
+      }
+      return null;
+    }
+    if (eski === port || pid === process.pid) return null;
+    const komut = await komutSatiriOkuFn(pid);
+    const merkez = komut?.includes('--merkez') && komut.replace(/\\/g, '/').includes(SUNUCU_IMZA);
+    if (!merkez && !komutSatiriSunucuMu(komut)) return null;
+    const hata = { ok: false, neden: 'eski-port', hata: `Önceki sunucu (${eski}) doğrulanamadı. İşlere dokunulmadı.` };
+    if (!(await portPidBulFn(eski)).includes(pid)) return hata;
+    hedefAyarla(eski);
+    if (!(await kisaSureBekle(saglikBeklemeMs)) || !(await portPidBulFn(eski)).includes(pid)) { hedefAyarla(port); return hata; }
+    ortak = kardesAcikMiFn() || (await durumOkuFn(1200))?.merkezPid === pid;
+    if (merkez && !ortak) { hedefAyarla(port); return hata; }
+    if (!ortak) devralinan = pid;
+    return { ok: true, pid, hazir: true, ortak, koken };
+  }
+  /** Üst üste gelen açılışlar aynı başlatmayı bekler. */
+  function baslat() {
+    baslatmaIsi ??= baslatTek().then((s) => (s.ok && koken !== asilKoken ? { ...s, koken } : s)).finally(() => { baslatmaIsi = null; });
+    return baslatmaIsi;
+  }
+
+  async function baslatTek() {
     if (cocuk && kendiPid) {
       return { ok: true, pid: kendiPid };
     }
+    devralinan = null;
 
     kapatiliyor = false;
     kapatildi = false;
 
     ortak = false;
+    hedefAyarla(port);
+    const onceki = await oncekiPortaBaglan();
+    if (onceki) return onceki;
     if (fsMod.existsSync(pidDosyasi)) {
       try {
         const pid = Number(fsMod.readFileSync(pidDosyasi, 'utf8').trim());
@@ -660,6 +800,9 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
       ortak = true;
       return { ok: true, pid: dosyaPid, ortak: true, kardes: true };
     }
+    const arkadaki = await arkadakineBaglan();
+    if (arkadaki) return arkadaki;
+
     const eskiPidSonuc = await eskiPidTemizle({
       pidDosyasi,
       komutSatiriOkuFn,
@@ -687,6 +830,7 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     outLog = donenLogOlustur(logDosyasi, { limitBayt: logLimitBayt, fsMod });
     errLog = donenLogOlustur(errLogDosyasi, { limitBayt: logLimitBayt, fsMod });
 
+    const surum = kaynakSurumu(repoKok, fsMod);
     let altSurec;
     try {
       // tsx CLI, Windows'ta konsolu gizlemeden ikinci bir Node süreci başlatır.
@@ -694,6 +838,9 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
       altSurec = spawnFn(nodeYolu, ['--import', pathToFileURL(tsxYukleyiciYolu).href, SUNUCU_IMZA], {
         cwd: repoKok,
         windowsHide: true,
+        // Bağlı alt süreci Windows kabukla birlikte sonlandırır; "Arka planda sürsün" denen iş kaybolurdu.
+        // Normal çıkışta sunucuyu kapat() ve acilTemizleSenkron() kapatır.
+        detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } catch (err) {
@@ -709,6 +856,11 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     kendiPid = gecerliPid(altSurec.pid) ? altSurec.pid : null;
 
     if (kendiPid) {
+      try {
+        fsMod.writeFileSync(surumDosyasi, JSON.stringify({ pid: kendiPid, surum, port }), 'utf8');
+      } catch {
+        // Yazılamazsa sonraki açılış sürümü bilinmez sayar ve sorar.
+      }
       try {
         setPriorityFn(kendiPid, os.constants.priority.PRIORITY_BELOW_NORMAL);
       } catch {
@@ -750,6 +902,19 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     return { ok: true, pid: kendiPid };
   }
 
+  async function devralinaniKapat(calisan) {
+    const pid = devralinan;
+    const yanit = await kapatIstegiFn(calisan > 0);
+    const bitis = Date.now() + kapatBeklemeMs;
+    while (yanit.ok && Date.now() < bitis) {
+      if (!(await bizimSunucuMu(pid))) return 'api';
+      await bekle(Math.min(500, kapatBeklemeMs / 10));
+    }
+    // PID bu arada başka programa geçmiş olabilir; yalnız hâlâ bizim sunucumuzsa sonlandır.
+    if (await bizimSunucuMu(pid)) await surecOldurFn(pid);
+    return yanit.ok ? 'zaman-asimi-taskkill' : 'hata-taskkill';
+  }
+
   async function cikisiBekle(sureMs) {
     if (!cikisPromise || !cocuk) return true;
     let zamanlayici = null;
@@ -774,7 +939,7 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     while (true) {
       const guncel = await durumOkuFn(1200);
       if (guncel && Array.isArray(guncel.isler)) {
-        const kalanIds = new Set(panelIsleriniListele(guncel).map((is) => is.id));
+        const kalanIds = new Set(surenIsler(guncel).map((is) => is.id));
         const kalanlar = [...hedefler.values()].filter((is) => kalanIds.has(is.id));
         if (kalanlar.length === 0) return [];
         if (Date.now() >= bitis) return kalanlar;
@@ -795,15 +960,17 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     }
 
     kapatmaIsi = (async () => {
+      // Yarıdaki başlatma, çıkıştan sonra sahipsiz sunucu açmasın.
+      await baslatmaIsi?.catch(() => {});
       const kardesAcik = Boolean(kardesAcikMiFn());
       const sunucuBizim = sunucuKapatilsinMi({
-        kendiBaslatti: Boolean(cocuk && kendiPid),
+        kendiBaslatti: Boolean((cocuk && kendiPid) || devralinan),
         ortak,
         kardesAcik,
       });
 
       const durum = await durumOkuFn(1500);
-      const panelIsleri = panelIsleriniListele(durum);
+      const panelIsleri = surenIsler(durum);
       const calisan = panelIsleri.length;
 
       let secim = 'durdur';
@@ -817,6 +984,9 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
 
       if (calisan > 0 && secim === 'arka-plan') {
         // Pencere/uygulama kapanır; sunucu ve çalışan işler arka planda kesintisiz sürer.
+        // Ekran işi izlenmeden sürmez: Nova kapanırken hemen bırakılır.
+        await panelIsleriniDurdur(panelIsleri.filter((is) => is.ekran));
+        devralinan = null;
         cocuk = null;
         kendiPid = null;
         loglariKapat();
@@ -825,7 +995,8 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
       }
 
       let durmayanlar = [];
-      if (calisan > 0 && secim === 'durdur') {
+      // Paylaşılan sunucudaki işler yalnız operatör açıkça "durdur" derse kesilir.
+      if (calisan > 0 && secim === 'durdur' && (sunucuBizim || typeof onayIste === 'function')) {
         durmayanlar = await panelIsleriniDurdur(panelIsleri);
         if (durmayanlar.length > 0 && typeof durmayanBildir === 'function') {
           await durmayanBildir(durmayanlar);
@@ -839,6 +1010,7 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
           return { iptal: false, calisan, yontem: 'merkez', secim, durmayanlar };
         }
         if (kardesAcik) {
+          devralinan = null;
           cocuk = null;
           kendiPid = null;
           loglariKapat();
@@ -854,7 +1026,10 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
       let yontem = 'yok';
       const hedefPid = kendiPid;
 
-      if (hedefPid && cocuk) {
+      if (devralinan) {
+        yontem = await devralinaniKapat(calisan);
+        devralinan = null;
+      } else if (hedefPid && cocuk) {
         const yanit = await kapatIstegiFn(calisan > 0);
         if (yanit.status === 404 || !yanit.ok) {
           yontem = yanit.status === 404 ? '404-taskkill' : 'hata-taskkill';
@@ -912,7 +1087,7 @@ function sunucuYoneticisiOlustur(secenekler = {}) {
     durumOku: durumOkuFn,
     pidOku: () => kendiPid,
     ortakMi: () => ortak,
-    canliMi: () => ortak || Boolean(cocuk && kendiPid),
+    canliMi: () => ortak || Boolean(devralinan) || Boolean(cocuk && kendiPid),
   };
 }
 
@@ -938,6 +1113,8 @@ module.exports = {
   sunucuHazirMi,
   durumOku,
   panelIsleriniListele,
+  surenIsler,
+  portOku,
   calisanIsleriSay,
   isDurdurIstegiGonder,
   kapatIstegiGonder,

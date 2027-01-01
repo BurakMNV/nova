@@ -116,7 +116,7 @@ describe('hafıza ve rehber', () => {
     expect(ham).not.toContain('çekim');
     expect(Object.keys(JSON.parse(ham)).sort()).toEqual(['etiket', 'iv', 'veri']);
     if (process.platform !== 'win32') expect(statSync(dosya).mode & 0o777).toBe(0o600);
-    expect(new HafizaDeposu(dosya, undefined, () => Buffer.alloc(32, 9)).listele()).toEqual([]);
+    expect(() => new HafizaDeposu(dosya, undefined, () => Buffer.alloc(32, 9)).listele()).toThrow(/okunamadı/);
     expect(depo.metin()).toBe(`- [${not.id}] Cuma günleri çekim yapıyor.`);
     expect(() => depo.ekle('Banka şifresi 1234')).toThrow(/Hassas/);
     expect(() => depo.ekle('IBAN numaram TR00')).toThrow(/Hassas/);
@@ -315,7 +315,7 @@ describe('Nova günlük API uçları', () => {
       const tokensiz = await app.inject({ method: 'POST', url: '/api/alice/hafiza', headers: { host: headers.host }, payload: { islem: 'listele' } });
       expect(tokensiz.statusCode).toBe(403);
       const id = liste.json().notlar[0].id;
-      expect((await app.inject({ method: 'POST', url: '/api/alice/hafiza', headers, payload: { islem: 'sil', id } })).json()).toEqual({ ok: true });
+      expect((await app.inject({ method: 'POST', url: '/api/alice/hafiza', headers, payload: { islem: 'sil', id } })).json()).toMatchObject({ ok: true, silinen: expect.any(String) });
       expect((await app.inject({ method: 'POST', url: '/api/alice/hafiza', headers, payload: { islem: 'listele' } })).json().notlar).toEqual([]);
     } finally {
       await app.close();

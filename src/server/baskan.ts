@@ -72,7 +72,7 @@ export function karmasiklikBul(metin: string): Karmasiklik {
   return 'orta';
 }
 
-type LimitOzeti = { mod?: string; bes?: { kullanilan?: number; okunamadi?: boolean; sifir?: string } | null; hafta?: { kullanilan?: number; okunamadi?: boolean; sifir?: string } | null; okundu?: string };
+type LimitOzeti = { mod?: string; bes?: { kullanilan?: number; okunamadi?: boolean; sifir?: string; yenilendi?: boolean } | null; hafta?: { kullanilan?: number; okunamadi?: boolean; sifir?: string; yenilendi?: boolean } | null; okundu?: string };
 export type Limitler = Partial<Record<string, LimitOzeti | undefined>>;
 
 export interface HavuzKaydi {
@@ -103,8 +103,14 @@ export function kotaHavuzu(limitler: Limitler | undefined): HavuzKaydi[] {
   });
 }
 
-function yenilenme(pencereler: Array<{ sifir?: string }>): { yenilenme?: string } {
-  const anlar = pencereler.map((p) => Date.parse(p.sifir ?? '')).filter(Number.isFinite);
+function yenilenme(pencereler: Array<{ kullanilan?: number; okunamadi?: boolean; sifir?: string; yenilendi?: boolean }>): { yenilenme?: string } {
+  const aktif = pencereler.filter((p) => !p.yenilendi);
+  const dolu = aktif.filter((p) => !p.okunamadi && Number.isFinite(p.kullanilan) && (p.kullanilan ?? 0) >= 95);
+  if (dolu.length) {
+    const anlar = dolu.map((p) => Date.parse(p.sifir ?? '')).filter(Number.isFinite);
+    return anlar.length ? { yenilenme: new Date(Math.max(...anlar)).toISOString() } : {};
+  }
+  const anlar = aktif.map((p) => Date.parse(p.sifir ?? '')).filter(Number.isFinite);
   return anlar.length ? { yenilenme: new Date(Math.min(...anlar)).toISOString() } : {};
 }
 

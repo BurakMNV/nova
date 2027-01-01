@@ -152,11 +152,14 @@ export function butceCiktisiniCoz(stdout: string, simdiIso = new Date().toISOStr
   const anIso = tarih(kok.t) ?? simdiIso;
 
   const codexBlock = sayi(kok.codexBlock);
+  const gptHam = tarafCoz(kok.codex, anIso);
+  const anMs = Date.parse(anIso);
+  const bilinenSifir = [gptHam?.bes.sifir, gptHam?.hafta.sifir].some((s) => s && Number.isFinite(Date.parse(s)) && Date.parse(s) > anMs);
   const gptNot = codexBlock !== undefined && codexBlock > 0
-    ? `Codex kotası bitti, ${Math.round(codexBlock)} dk sonra açılır`
+    ? (bilinenSifir ? 'GPT kotası doldu' : `GPT kotası bitti, ${Math.round(codexBlock)} dk sonra açılır`)
     : undefined;
 
-  const gpt = tarafCoz(kok.codex, anIso, gptNot);
+  const gpt = gptHam ? (gptNot ? { ...gptHam, not: gptNot } : gptHam) : undefined;
   const eskiGemini = 'ne' + 'on';
   const gemini = tarafCoz(kok.gemini ?? kok[eskiGemini], anIso);
 
@@ -170,6 +173,21 @@ export function butceCiktisiniCoz(stdout: string, simdiIso = new Date().toISOStr
     : undefined;
 
   return { gpt, gemini, plan };
+}
+
+const pencereGecmis = (p: Pencere, simdi: number): boolean => Boolean(p.sifir) && Date.parse(p.sifir!) <= simdi;
+
+/** Sıfırlanma saati geçen yüzde yeni dönemin kotası değildir: ölçülmemiş sayılır, mod kalan pencereden yeniden kurulur. */
+export function gecmisPencereleriAyikla(limit: Limit, simdi = Date.now()): Limit {
+  const ayikla = (p: Pencere): Pencere => p.okunamadi || !pencereGecmis(p, simdi) ? p
+    : { kullanilan: 0, okunamadi: true, yenilendi: true, sifir: p.sifir };
+  const bes = ayikla(limit.bes);
+  const hafta = ayikla(limit.hafta);
+  if (bes === limit.bes && hafta === limit.hafta) return limit;
+  const mod: Mod = bes.okunamadi && hafta.okunamadi ? 'NORMAL'
+    : claudeModHesapla({ bes: bes.kullanilan, hafta: hafta.kullanilan, haftaSifir: hafta.sifir, simdi }).mod;
+  const { not, ...kalan } = limit;
+  return { ...kalan, mod, bes, hafta, ...(not && mod === 'DUR' ? { not } : {}) };
 }
 
 type Yoklama = { okundu: string; basari: Record<Ajan, boolean>; butceHatasi?: unknown; claudeHatasi?: unknown };
@@ -215,6 +233,8 @@ export class LimitlerKaynagi {
   private claudeOkuma?: UsageReading;
   private guncelLimitler: Partial<Record<Ajan, Limit>> = {};
   private guncelPlan?: Plan;
+  private planZamani = 0;
+  private sifirZamanlayici?: ReturnType<typeof setTimeout>;
   private cocuk?: ChildProcess;
   private butceCalismasi?: Promise<ButceCozum>;
   private yoklama?: Promise<Yoklama>;
@@ -283,8 +303,10 @@ export class LimitlerKaynagi {
   async ayrintiOku(istek: AyrintiliLimitIstegi = {}) {
     const yoklama = istek.yenile === false ? undefined : await this.yokla(true);
     const simdi = Date.now();
+    const guncel = this.limitler();
+    const plan = this.plan();
     const limitler = LIMIT_AJANLARI.filter((ajan) => !istek.ajan || ajan === istek.ajan).map((ajan) => {
-      const limit = this.guncelLimitler[ajan];
+      const limit = guncel[ajan];
       const olcumZamani = tarih(limit?.okundu) ?? null;
       const veriYasiDakika = olcumZamani ? Math.max(0, Math.floor((simdi - Date.parse(olcumZamani)) / 60_000)) : null;
       const basarili = yoklama?.basari[ajan];
@@ -318,10 +340,12 @@ export class LimitlerKaynagi {
       const ad = ajanAdi[satir.ajan];
       if (satir.durum === 'okunamadi' || !satir.mod) return `${ad}: ölçüm okunamadı`;
       const parcalar: string[] = [];
+      if (satir.besSaat.durum === 'pencere_gecmis') parcalar.push('5 saatlik limit yenilendi, ölçüm bekleniyor');
       if (satir.besSaat.kullanilanYuzde !== null) {
         const s5 = sureMetni(satir.besSaat.sifiraKalanDakika);
         parcalar.push(`5 saatlik %${Math.round(satir.besSaat.kullanilanYuzde)} kullanıldı (%${Math.round(satir.besSaat.kalanYuzde ?? 0)} kaldı${s5 ? ', ' + s5 : ''})`);
       }
+      if (satir.hafta.durum === 'pencere_gecmis') parcalar.push('haftalık limit yenilendi, ölçüm bekleniyor');
       if (satir.hafta.kullanilanYuzde !== null) {
         parcalar.push(`haftalık %${Math.round(satir.hafta.kullanilanYuzde)} kullanıldı (%${Math.round(satir.hafta.kalanYuzde ?? 0)} kaldı)`);
       }
@@ -329,24 +353,59 @@ export class LimitlerKaynagi {
       if (satir.not) parcalar.push(satir.not);
       return `${ad} (${satir.mod}): ${parcalar.length ? parcalar.join(', ') : 'yüzde okunamadı'}`;
     });
-    const sesliOzet = sesliSatirlar.join(' · ') + (eksik || !this.guncelPlan ? '' : ` · Plan: ${this.guncelPlan.bolusum}`);
+    const sesliOzet = sesliSatirlar.join(' · ') + (eksik || !plan ? '' : ` · Plan: ${plan.bolusum}`);
     return {
       yenileme: !yoklama ? 'istenmedi' : Object.values(yoklama.basari).every(Boolean) ? 'tamamlandi'
         : Object.values(yoklama.basari).some(Boolean) ? 'kismen_tamamlandi' : 'basarisiz',
       sorguZamani: yoklama?.okundu ?? new Date(simdi).toISOString(),
       sesliOzet,
       limitler,
-      plan: eksik ? null : this.guncelPlan ?? null,
+      plan: eksik ? null : plan ?? null,
       planNotu: eksik ? 'GPT veya Gemini verisi doğrulanamadığı için şerit planı güncel kabul edilmez.' : null,
     };
   }
 
   limitler(): Partial<Record<Ajan, Limit>> {
-    return this.guncelLimitler;
+    const simdi = Date.now();
+    const sonuc: Partial<Record<Ajan, Limit>> = {};
+    for (const ajan of LIMIT_AJANLARI) {
+      const limit = this.guncelLimitler[ajan];
+      if (limit) sonuc[ajan] = gecmisPencereleriAyikla(limit, simdi);
+    }
+    return sonuc;
   }
 
+  /** Plan kurulduktan sonra bir pencere yenilendiyse o plan eski yüzdelere dayanır. */
   plan(): Plan | undefined {
-    return this.guncelPlan;
+    const simdi = Date.now();
+    return this.sifirAnlari().some((an) => an > this.planZamani && an <= simdi) ? undefined : this.guncelPlan;
+  }
+
+  private sifirAnlari(): number[] {
+    return Object.values(this.guncelLimitler)
+      .flatMap((limit) => [limit.bes, limit.hafta])
+      .map((p) => p.okunamadi ? NaN : Date.parse(p.sifir ?? ''))
+      .filter(Number.isFinite);
+  }
+
+  /** En yakın sıfırlanma anında panel yenilenir ve ölçüm bir kez tekrarlanır. */
+  private sifirlanmayiPlanla(): void {
+    clearTimeout(this.sifirZamanlayici);
+    this.sifirZamanlayici = undefined;
+    if (this.kapali || !this.basladi) return;
+    const simdi = Date.now();
+    const hedef = Math.min(...this.sifirAnlari().filter((an) => an > simdi));
+    if (!Number.isFinite(hedef)) return;
+    this.sifirZamanlayici = setTimeout(() => {
+      const geldi = Date.now() >= hedef;
+      this.degisiklikBildir();
+      if (!geldi) return;
+      if (this.bosta && !this.bosta.aktifMi()) {
+        this.bosta.off('aktif', this.ilkYoklama);
+        this.bosta.once('aktif', this.ilkYoklama);
+      } else this.ilkYoklama();
+    }, Math.min(hedef - simdi, 2_147_483_647));
+    this.sifirZamanlayici.unref();
   }
 
   /** Canlı başkan oturumundan ya da rate_limit_event'ten gelen Claude kullanımını işler. */
@@ -376,6 +435,7 @@ export class LimitlerKaynagi {
 
   async kapat(): Promise<void> {
     this.kapali = true;
+    clearTimeout(this.sifirZamanlayici);
     this.bosta?.off('aktif', this.ilkYoklama);
     this.cocuk?.kill();
     await this.butceCalismasi?.catch(() => {});
@@ -395,7 +455,10 @@ export class LimitlerKaynagi {
 
     const okuma = this.claudeOkuma;
     const args = [this.secenek.budgetScript, '--json', ...(tazeGemini ? ['--fresh'] : [])];
-    if (okuma?.fiveHourPct !== undefined && okuma.weekPct !== undefined) {
+    const simdi = Date.now();
+    const gecti = (sifir?: string) => sifir !== undefined && Date.parse(sifir) <= simdi;
+    if (okuma?.fiveHourPct !== undefined && okuma.weekPct !== undefined
+      && !gecti(okuma.fiveHourResetsAt) && !gecti(okuma.weekResetsAt)) {
       args.push('--claude-5h', String(okuma.fiveHourPct), '--claude-week', String(okuma.weekPct));
       if (okuma.weekResetsAt) args.push('--claude-week-reset', okuma.weekResetsAt);
     }
@@ -418,7 +481,10 @@ export class LimitlerKaynagi {
         ...(cozum.gpt ? { gpt: cozum.gpt } : {}),
         ...(cozum.gemini ? { gemini: cozum.gemini } : {}),
       };
-      if (cozum.plan) this.guncelPlan = cozum.plan;
+      if (cozum.plan) {
+        this.guncelPlan = cozum.plan;
+        this.planZamani = Date.now();
+      }
       this.degisiklikBildir();
       return cozum;
     }).finally(() => {
@@ -429,7 +495,8 @@ export class LimitlerKaynagi {
   }
 
   private degisiklikBildir(): void {
-    const imza = JSON.stringify({ l: this.guncelLimitler, p: this.guncelPlan });
+    this.sifirlanmayiPlanla();
+    const imza = JSON.stringify({ l: this.limitler(), p: this.plan() });
     if (imza !== this.sonImza) {
       this.sonImza = imza;
       this.secenek.onChange();

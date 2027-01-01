@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
+import { geciciKlasor } from './gecici-klasor.ts';
 import path from 'node:path';
 import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { apiKaydet, guvenlikKancasiEkle } from '../src/server/api.ts';
 import { BilgisayarUi } from '../src/server/bilgisayar-ui.ts';
 import { KimlikDeposu } from '../src/server/kimlik.ts';
@@ -12,7 +12,7 @@ import { YerelKomutlar, type KomutCalistir } from '../src/server/yerel-komut.ts'
 // @ts-expect-error public/yerel-komut.js tarayıcı ES modülüdür.
 import { uyandirmaSonrasi, yerelKomutCoz } from '../public/yerel-komut.js';
 
-const gecici = () => mkdtempSync(path.join(tmpdir(), 'yerel-'));
+const gecici = () => geciciKlasor('yerel-');
 
 function sahte() {
   const cagrilar: Array<{ dosya: string; argumanlar: readonly string[] }> = [];
@@ -26,13 +26,13 @@ describe('yerel komut ayrıştırıcı', () => {
     expect(yerelKomutCoz('Sesi kıs')).toEqual({ tur: 'ses', yon: 'asagi', adim: 5 });
     expect(yerelKomutCoz('sesi aç')).toMatchObject({ tur: 'ses', yon: 'yukari' });
     expect(yerelKomutCoz('sessize al')).toEqual({ tur: 'sessiz' });
-    expect(yerelKomutCoz('müziği durdur')).toEqual({ tur: 'medya', eylem: 'oynat' });
+    expect(yerelKomutCoz('müziği durdur')).toEqual({ tur: 'medya', eylem: 'duraklat' });
     expect(yerelKomutCoz('sonraki şarkı')).toEqual({ tur: 'medya', eylem: 'sonraki' });
     expect(yerelKomutCoz('parlaklığı yüzde 40 yap')).toEqual({ tur: 'parlaklik', deger: 40 });
     expect(yerelKomutCoz('bilgisayarı kilitle')).toEqual({ tur: 'kilit' });
     expect(yerelKomutCoz("Spotify'ı aç")).toEqual({ tur: 'uygulama', ad: 'spotify' });
-    expect(yerelKomutCoz("Chrome'da açık olan diziyi durdurmuştum, başlatsana onu")).toEqual({ tur: 'medya', eylem: 'oynat' });
-    expect(yerelKomutCoz("Chrome'da açık dili durdursam")).toEqual({ tur: 'medya', eylem: 'oynat' });
+    expect(yerelKomutCoz("Chrome'da açık olan diziyi durdurmuştum, başlatsana onu")).toEqual({ tur: 'medya', eylem: 'oynat', uygulama: 'chrome' });
+    expect(yerelKomutCoz("Chrome'da açık dili durdursam")).toEqual({ tur: 'medya', eylem: 'duraklat', uygulama: 'chrome' });
     expect(yerelKomutCoz("Chrome'u öne getir")).toEqual({ tur: 'pencere', eylem: 'odakla', hedef: 'chrome' });
     expect(yerelKomutCoz('masaüstünü göster')).toEqual({ tur: 'pencere', eylem: 'masaustu' });
   });
@@ -91,8 +91,8 @@ describe('YerelKomutlar', () => {
     expect(cagrilar[0]?.argumanlar.at(-1)).toContain('[char]174');
     await yerel.yap({ tur: 'kilit' });
     expect(cagrilar[1]).toEqual({ dosya: 'rundll32.exe', argumanlar: ['user32.dll,LockWorkStation'] });
-    await yerel.yap({ tur: 'medya', eylem: 'oynat' });
-    expect(cagrilar[2]?.argumanlar.at(-1)).toContain('keybd_event(179');
+    await yerel.yap({ tur: 'medya', eylem: 'sonraki' });
+    expect(cagrilar[2]?.argumanlar.at(-1)).toContain('keybd_event(176');
     await yerel.yap({ tur: 'pencere', eylem: 'odakla', hedef: 'chrome' });
     expect(cagrilar[3]?.argumanlar.at(-1)).toContain("Get-Process -Name 'chrome'");
   });
@@ -127,6 +127,7 @@ describe('/api/alice/yerel', () => {
       kimlik.kodBelirle('Alex', '4821');
     }
     const { cagrilar, calistir } = sahte();
+    const katalog = vi.fn(async (_istek: Record<string, unknown>) => ({ ok: true, mesaj: 'Tamam.' }));
     const app = Fastify();
     const guard = createGuard(4547);
     const headers = { host: '127.0.0.1:4547', origin: 'http://127.0.0.1:4547', 'x-orkestra-token': guard.token };
@@ -147,6 +148,8 @@ describe('/api/alice/yerel', () => {
         rehberNumara: () => undefined,
         kimlik,
         yerel: new YerelKomutlar({ platform: 'win32', calistir }),
+        // Sahte katalog: test gerçek bilgisayarın sesini değiştirmesin.
+        bilgisayarKatalog: { calistir: katalog } as never,
         bilgisayarUi: new BilgisayarUi({
           platform: 'win32',
           calistir: async (istek) => {
@@ -157,7 +160,7 @@ describe('/api/alice/yerel', () => {
       },
     });
     const gonder = (payload: object) => app.inject({ method: 'POST', url: '/api/alice/yerel', headers, payload });
-    return { app, gonder, cagrilar, kimlik };
+    return { app, gonder, cagrilar, kimlik, katalog };
   }
 
   it('yerel olmayan sözü modele bırakır, sesi hemen kısar ve mutlak ses düzeyini uygular', async () => {
@@ -169,6 +172,17 @@ describe('/api/alice/yerel', () => {
       expect(cagrilar).toHaveLength(1);
       const mutlak = (await gonder({ metin: 'sesi 30 yap' })).json();
       expect(mutlak).toMatchObject({ yerel: true, ok: true, komut: 'Ses %30', seviye: 30 });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('"sesi aç" tuşa değil, sessizden de çıkaran kesin ses ayarına gider', async () => {
+    const { app, gonder, cagrilar, katalog } = kur(false);
+    try {
+      expect((await gonder({ metin: 'sesi aç' })).json()).toMatchObject({ yerel: true, ok: true });
+      expect(katalog).toHaveBeenCalledWith({ eylem: 'ses', yon: 'yukari', adim: 10 });
+      expect(cagrilar).toEqual([]);
     } finally {
       await app.close();
     }

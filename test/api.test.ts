@@ -89,7 +89,7 @@ describe('Sunucu yaşam döngüsü API’si', () => {
     }
   });
 
-  it('bağlantı seçimi önizlenir; yazı, takip mesajı ve karttan onay canlı iş başlatmaz', async()=>{
+  it('bağlantı seçimi önizlenir; riskli bağlantı işi onaysız başlamaz, karttan onaylanınca yetkili ajana gerçekten gider', async()=>{
     const komutBaslat=vi.fn((_p:string,_m:string,_s?:KomutSecenekleri)=>({id:'test'})), mesajGonder=vi.fn();
     const genel=mkdtempSync(path.join(os.tmpdir(),'yonlendir-'));
     geciciKlasorler.push(genel);
@@ -106,14 +106,18 @@ describe('Sunucu yaşam döngüsü API’si', () => {
       for (const url of ['/api/komut','/api/is/1/mesaj']) {
         const r=await app.inject({method:'POST',url,headers,payload:{metin,mod:'bypassPermissions',kaynak:'alice'}});
         expect(r.statusCode).toBe(202);
-        expect(r.json()).toMatchObject({elle:true,mesaj:expect.stringContaining('Onay veriyor musun?')});
+        expect(r.json().elle).toBeUndefined();
         const onayId=r.json().onayId;
         for (const [kaynak,code] of [['ses',400],['kart',200],['kart',409]] as const) {
           const karar=await app.inject({method:'POST',url:'/api/alice/onay',headers,payload:{onayId,karar:'evet',kaynak}});
           expect(karar.statusCode).toBe(code);
-          if(code===200)expect(karar.json()).toMatchObject({elle:true,mesaj:'Karar kaydedildi. İşlem başlatılmadı.'});
+          if(code===200)expect(karar.json().elle).toBeUndefined();
         }
       }
+      expect(komutBaslat).toHaveBeenCalledTimes(1);
+      expect(komutBaslat.mock.calls[0]?.[2]?.ajan).toBe('gpt');
+      expect(komutBaslat.mock.calls[0]?.[2]?.mod).not.toBe('bypassPermissions');
+      expect(mesajGonder).toHaveBeenCalledTimes(1);
       envanter=[{ajan:'claude',kapsam:'genel',ad:'facebook'}];
       const c=await app.inject({method:'POST',url:'/api/komut',headers,payload:{metin,mod:'bypassPermissions'}});
       expect(c.statusCode).toBe(202);
@@ -130,8 +134,8 @@ describe('Sunucu yaşam döngüsü API’si', () => {
         expect(yok.statusCode).toBe(409);
         expect(yok.json().yonlendirme).toEqual({tur:'erisim-yok',baglanti:{id:'meta',ad:'Meta Ads'}});
       }
-      expect(komutBaslat).not.toHaveBeenCalled();
-      expect(mesajGonder).not.toHaveBeenCalled();
+      expect(komutBaslat).toHaveBeenCalledTimes(1);
+      expect(mesajGonder).toHaveBeenCalledTimes(1);
       const projesiz=await app.inject({method:'POST',url:'/api/komut',headers,payload:{metin:'butonu düzelt'}});
       expect(projesiz.statusCode).toBe(200);
       expect(projesiz.json().ekip.proje).toBe('Tüm bilgisayar');
@@ -364,7 +368,7 @@ describe('Sunucu yaşam döngüsü API’si', () => {
       const kabul = await app.inject({ ...istek, payload: { zorla: true } });
       expect(kabul.statusCode).toBe(200);
       expect(kabul.json()).toEqual({ ok: true });
-      expect(kapat.mock.calls).toEqual([['baslayan'], ['calisan']]);
+      expect(kapat.mock.calls).toEqual([['baslayan', true], ['calisan', true]]);
       expect(seritDurdur).toHaveBeenCalledExactlyOnceWith('serit-1');
       expect((await app.inject(istek)).json()).toEqual({ ok: true });
       await vi.advanceTimersByTimeAsync(299);
@@ -602,7 +606,7 @@ describe('API doğrulaması ve güvenlik', () => {
         method: 'POST',
         url: '/api/is/is-1/cevap',
         headers,
-        payload: { cevaplar: { s1: 'Evet' } },
+        payload: { soruId: 's1', cevaplar: { s1: 'Evet' } },
       });
       expect(cevapOk.statusCode).toBe(200);
       expect(cevapOk.json()).toEqual({ ok: true });

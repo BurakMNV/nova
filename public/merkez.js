@@ -55,7 +55,11 @@ function demoBrifing(d,planlar,an=Date.now()){
   ].filter(Boolean);
   const son=(d?.isler||[]).filter(i=>i.bitti&&Date.parse(i.bitti)>=an-gun);
   const biten=son.filter(i=>i.durum==='tamam');
-  const sorun=son.filter(i=>['hata','ihlal','yarida'].includes(i.durum));
+  const sonTur=i=>{for(const o of [...(i.etkinlik||[])].reverse()){if(o.turSonucu)return o.turSonucu;if(o.tur==='operator')return;}};
+  const kararli=new Set((d?.bekleyenler||[]).map(k=>k.isId));
+  const turuBiten=(d?.isler||[]).filter(i=>i.durum==='bekliyor'&&i.tur==='baskan'&&!i.soru&&!kararli.has(i.id)&&Date.parse(i.sonHareket||'')>=an-gun);
+  const tamamTur=turuBiten.filter(i=>sonTur(i)==='tamam');
+  const sorun=[...turuBiten.filter(i=>sonTur(i)==='hata'),...son.filter(i=>['hata','ihlal','yarida','kota'].includes(i.durum))];
   const bugun=new Date(an);
   const bugunPlan=planlar.filter(p=>!p.gunluk&&!p.duraklat&&p.zaman>=an).filter(p=>{
     const t=new Date(p.zaman);
@@ -65,6 +69,7 @@ function demoBrifing(d,planlar,an=Date.now()){
   if(calisan.length)satirlar.push(`Çalışan işler (${calisan.length}): ${liste(calisan.map(i=>i.gorev||i.id))}`);
   if(kararlar.length)satirlar.push(`Bekleyen kararlar (${kararlar.length}): ${liste(kararlar)}`);
   if(biten.length)satirlar.push(`Son 24 saatte bitenler (${biten.length}): ${liste(biten.map(i=>i.gorev||i.id))}`);
+  if(tamamTur.length)satirlar.push(`Son 24 saatte turu biten (${tamamTur.length}): ${liste(tamamTur.map(i=>i.gorev||i.id))}`);
   if(sorun.length)satirlar.push(`Son 24 saatte sorunlu (${sorun.length}): ${liste(sorun.map(i=>i.gorev||i.id))}`);
   if(bugunPlan.length)satirlar.push(`Bugün zamanlanmış (${bugunPlan.length}): ${liste(bugunPlan.map(p=>`${saatYazi(p.zaman)} ${projeAdi(p.proje)} — ${kisa(p.talimat)}`))}`);
   return satirlar.length?satirlar.join('\n'):'Bugün için bekleyen karar, son 24 saatte biten iş veya zamanlanmış görev yok.';
@@ -81,11 +86,13 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
     if(c.eylem==='duraklat'){
       const p=ornek.planlar.find(x=>x.id===c.id);
       if(!p)throw Error('Plan artık beklemiyor.');
-      if(c.duraklat){ p.duraklat=true; }
+      if(c.duraklat){ p.duraklat=true; p.duraklatNeden=''; }
       else{
         if(p.tekrar!=='tek')p.zaman=sonrakiYerel(simdi,p.tekrar,p.saat,p.gunler);
         else if(p.zaman<=simdi)throw Error('Bu görevin zamanı geçti.');
         p.duraklat=false;
+        p.ardisikHata=0;
+        p.duraklatNeden='';
       }
       ornek.planlar.sort((a,b)=>Number(a.duraklat)-Number(b.duraklat)||a.zaman-b.zaman);
     }
@@ -96,7 +103,7 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
       ornek.planlar.push({
         id:crypto.randomUUID(),proje:'',talimat:'',zaman:hedefZaman,gunluk:1,
         tekrar:'hergun',saat:c.saat||saatYazi(hedefZaman),gunler:[],duraklat:false,
-        sonIsId:null,sonZaman:null,sonSonuc:'',
+        sonIsId:null,sonZaman:null,sonSonuc:'',ardisikHata:0,duraklatNeden:'',
       });
       ornek.planlar.sort((a,b)=>Number(a.duraklat)-Number(b.duraklat)||a.zaman-b.zaman);
     }
@@ -120,7 +127,7 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
       ornek.planlar.push({
         id:crypto.randomUUID(),proje:c.proje,talimat:c.talimat,zaman:hedefZaman,gunluk:0,
         tekrar,saat:tekrar==='tek'?'':c.saat,gunler,duraklat:false,
-        sonIsId:null,sonZaman:null,sonSonuc:'',
+        sonIsId:null,sonZaman:null,sonSonuc:'',ardisikHata:0,duraklatNeden:'',
       });
       ornek.planlar.sort((a,b)=>Number(a.duraklat)-Number(b.duraklat)||a.zaman-b.zaman);
     }
@@ -133,9 +140,12 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
     const liste=Array.isArray(icerikler)?icerikler:[icerikler];
     for(const metin of liste){
       if(!metin)continue;
-      for(const parca of String(metin).split('\n')){
+      const oge = typeof metin === 'object' ? metin : { metin };
+      if(!oge.metin)continue;
+      for(const parca of String(oge.metin).split('\n')){
         if(!parca)continue;
         const p=document.createElement('p');
+        if(oge.sinif)p.className=oge.sinif;
         p.textContent=parca;
         el.append(p);
       }
@@ -167,9 +177,12 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
       const sonucSatir=p.sonSonuc
         ? 'Son sonuç: '+p.sonSonuc+(p.sonZaman?' · '+saat.format(p.sonZaman):'')
         : 'Son sonuç: Henüz çalışmadı';
-      const icerik=p.gunluk ? [sonrakiSatir, sonucSatir] : [p.talimat, sonrakiSatir, sonucSatir];
+      const nedenSatir=p.duraklat && p.duraklatNeden ? { metin: p.duraklatNeden, sinif: 'merkez-duraklat-neden' } : null;
+      const icerik=p.gunluk
+        ? [sonrakiSatir, nedenSatir, sonucSatir]
+        : [p.talimat, sonrakiSatir, nedenSatir, sonucSatir];
       satir(plan, baslik, icerik, [
-        [p.duraklat?'Devam et':'Duraklat', ()=>guncelle({eylem:'duraklat',id:p.id,duraklat:!p.duraklat})],
+        [p.duraklat?'Yeniden aç':'Duraklat', ()=>guncelle({eylem:'duraklat',id:p.id,duraklat:!p.duraklat})],
         ['Sil', ()=>guncelle({eylem:'iptal',id:p.id})],
       ]);
     }
@@ -213,7 +226,7 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
       if(dialog.open&&fark)yaz();
       if(!okuma){
         mesaj.textContent=c.eylem==='iptal'?'Plan silindi.'
-          :c.eylem==='duraklat'?(c.duraklat?'Plan duraklatıldı.':'Plan devam ediyor.')
+          :c.eylem==='duraklat'?(c.duraklat?'Plan duraklatıldı.':'Plan yeniden açıldı.')
           :c.eylem==='ozet'?'Özet günlüğe eklendi.'
           :'Plan kaydedildi.';
       }
@@ -290,8 +303,8 @@ export function merkezKur({istek,demo,projeYolu,durumAl,sec}){
     const brifing=veri.kayitlar.find(k=>BRIFING_TURLERI.has(k.tur));
     return {
       demo,sonOkuma,
-      planlar:veri.planlar.map(({zaman,gunluk,tekrar,duraklat,sonSonuc})=>({
-        zaman:duraklat?'Duraklatıldı':saat.format(zaman),gunluk,tekrar,duraklat,sonSonuc,
+      planlar:veri.planlar.map(({zaman,gunluk,tekrar,duraklat,sonSonuc,duraklatNeden,ardisikHata})=>({
+        zaman:duraklat?'Duraklatıldı':saat.format(zaman),gunluk,tekrar,duraklat,sonSonuc,duraklatNeden,ardisikHata,
       })),
       son:veri.kayitlar.slice(0,5).map(({tur,zaman,isId})=>({tur,zaman:saat.format(zaman),isId})),
       sonBrifing:brifing?{zaman:saat.format(brifing.zaman),metin:brifing.metin}:null,

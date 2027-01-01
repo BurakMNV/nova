@@ -14,7 +14,7 @@ import { BAGLI_AJAN_YOK, yedekCalistir, type YedekSurecBaslat } from '../src/ser
 
 const silinecek: string[] = [];
 const gecici = (onek: string) => { const k = mkdtempSync(path.join(os.tmpdir(), onek)); silinecek.push(k); return k; };
-afterEach(() => { for (const k of silinecek.splice(0)) rmSync(k, { recursive: true, force: true }); });
+afterEach(() => { for (const k of silinecek.splice(0)) rmSync(k, { recursive: true, force: true, maxRetries: 10 }); });
 
 /** Bağlantı matrisi: her sağlayıcı bağlı ya da değil (2^3 = 8 durum). */
 function durumYap(bagli: readonly Saglayici[]): EkipDurumu {
@@ -24,6 +24,18 @@ function durumYap(bagli: readonly Saglayici[]): EkipDurumu {
 const tumAltKumeler: Saglayici[][] = [[], ['claude'], ['gpt'], ['gemini'], ['claude', 'gpt'], ['claude', 'gemini'], ['gpt', 'gemini'], ['claude', 'gpt', 'gemini']];
 
 describe('ekip durumu tespiti', () => {
+  it('Windows giriş kontrolü boşluk ve & içeren .cmd yolunda DEP0190 üretmez', async () => {
+    if (process.platform !== 'win32') return;
+    const ev = gecici('ekip & test-');
+    const yol = path.join(ev, 'deneme.cmd');
+    writeFileSync(yol, '@echo off\r\nif "%~1 %~2"=="login status" exit /b 0\r\nexit /b 1\r\n');
+    const uyari = vi.spyOn(process, 'emitWarning');
+    try {
+      const sonuc = await ekipDurumu({ env: {}, ev, araclar: { codex: yol } });
+      expect(sonuc.gpt.giris).toBe(true);
+      expect(JSON.stringify(uyari.mock.calls)).not.toContain('DEP0190');
+    } finally { uyari.mockRestore(); }
+  });
   it('abonelik girişi ya da API anahtarı bağlı sayılır; değer asla dönmez', async () => {
     const ev = gecici('ekip-ev-');
     const hic = await ekipDurumu({ env: {}, ev, araclar: { claude: null, codex: null, gemini: null, agy: null } });
@@ -205,6 +217,13 @@ describe('/api/komut genel ekip alanları', () => {
     guvenlikKancasiEkle(app, guard);
     const komutBaslat = vi.fn((_p: string, _m: string, _s?: KomutSecenekleri) => ({ id: 'yeni' }));
     apiKaydet(app, {
+      modellerOku: async () => ({
+        varsayilan: 'claude', guncellendi: new Date().toISOString(),
+        gruplar: SAGLAYICILAR.map(ajan => ({
+          ajan, ad: ajan === 'claude' ? 'Claude' : ajan === 'gpt' ? 'GPT' : 'Gemini',
+          varsayilan: ajan, modeller: [{ id: ajan, ad: ajan }],
+        })),
+      }),
       durumOku: () => ({ isler: [] }) as unknown as Durum, envanterOku: async () => [], raporOku: () => undefined,
       isVarMi: () => false, komutBaslat, mesajGonder: () => {}, durdur: async () => {}, kapat: () => {}, cevapla: () => {},
       ...bag,
@@ -226,7 +245,7 @@ describe('/api/komut genel ekip alanları', () => {
             expect(yanit.statusCode, `${bagli}|${lider}|${isci}`).toBeGreaterThanOrEqual(400);
             continue;
           }
-          if (yanit.statusCode !== 200) continue; // katalogda o sağlayıcının modeli yoksa (yerel ortam)
+          expect(yanit.statusCode).toBe(200);
           basladi += 1;
           expect(yanit.json().ekip).toMatchObject({ lider, isci: [isci], proje });
           expect(komutBaslat.mock.calls.at(-1)?.[1]).toContain('Ekip: sen lidersin');
@@ -234,8 +253,7 @@ describe('/api/komut genel ekip alanları', () => {
       }
       await app.close();
     }
-    // En az Claude ve GPT liderli bağlı durumlar gerçekten başlar (Gemini, yerel katalog boşsa atlanır).
-    expect(basladi).toBeGreaterThanOrEqual(4);
+    expect(basladi).toBe(12);
   });
 
   it('bağlam bloğu talimata eklenir; gizli dosya reddedilir; paket adıyla okunur', async () => {

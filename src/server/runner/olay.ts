@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { Etkinlik, IsBaglam } from '../../shared/model.ts';
+import type { Etkinlik, IsBaglam, IsBaglamKirilim } from '../../shared/model.ts';
 import {
   aracGirdisi,
   aracIpucu,
@@ -47,6 +47,12 @@ export interface AkisDurumu {
   sonTamamlananYanit?: SonYanitKaydi;
   /** En son assistant API çağrısının bağlam token kullanımı. */
   sonIstekToken?: number;
+  /** En son ana model isteğinin ölçülen kullanım kırılımı. */
+  sonIstekKullanim?: { toplam: number; alanlar: IsBaglamKirilim };
+  /** Bilinen bağlam penceresi (yalnız SDK modelUsage verdiğinde). */
+  pencere?: number;
+  /** Özetleme eşiği (yalnız SDK autoCompactThreshold verdiğinde). */
+  ozetlemeEsigi?: number;
   /** Bilinen model adı (modelUsage penceresini seçmek için). */
   model?: string;
   /** Oturumun çalıştığı efor seviyesi. */
@@ -60,6 +66,7 @@ export interface CeviriSonucu {
   model?: string;
   mod?: string;
   efor?: string;
+  baglam?: IsBaglam;
   bitti?: {
     sureSn: number;
     baglam?: IsBaglam;
@@ -97,22 +104,44 @@ function sayiMi(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
 
-function usageTokenToplami(usage: unknown): number | undefined {
+function usageKirilimiCoz(usage: unknown): { toplam: number; alanlar: IsBaglamKirilim } | undefined {
   if (!usage || typeof usage !== 'object') return undefined;
   const u = usage as Record<string, unknown>;
   const girdi = sayiMi(u.input_tokens) ? u.input_tokens : 0;
-  const onbellekYaz = sayiMi(u.cache_creation_input_tokens) ? u.cache_creation_input_tokens : 0;
-  const onbellekOku = sayiMi(u.cache_read_input_tokens) ? u.cache_read_input_tokens : 0;
+  const onbellekYazma = sayiMi(u.cache_creation_input_tokens) ? u.cache_creation_input_tokens : 0;
+  const onbellekOkuma = sayiMi(u.cache_read_input_tokens) ? u.cache_read_input_tokens : 0;
   const cikti = sayiMi(u.output_tokens) ? u.output_tokens : 0;
-  const toplam = girdi + onbellekYaz + onbellekOku + cikti;
-  return toplam > 0 ? toplam : undefined;
+  const toplam = girdi + onbellekYazma + onbellekOkuma + cikti;
+  if (toplam <= 0) return undefined;
+  const alanlar: IsBaglamKirilim = {};
+  if (girdi > 0) alanlar.girdi = girdi;
+  if (onbellekOkuma > 0) alanlar.onbellekOkuma = onbellekOkuma;
+  if (onbellekYazma > 0) alanlar.onbellekYazma = onbellekYazma;
+  if (cikti > 0) alanlar.cikti = cikti;
+  return { toplam, alanlar };
+}
+
+function autoCompactEsikOku(kaynak: unknown): number | undefined {
+  if (!kaynak || typeof kaynak !== 'object') return undefined;
+  const k = kaynak as Record<string, unknown>;
+  if (sayiMi(k.autoCompactThreshold) && k.autoCompactThreshold > 0) return k.autoCompactThreshold;
+  const ic = k.contextUsage;
+  if (ic && typeof ic === 'object') {
+    const esik = (ic as Record<string, unknown>).autoCompactThreshold;
+    if (sayiMi(esik) && esik > 0) return esik;
+  }
+  return undefined;
 }
 
 function baglamHesapla(
   durum: AkisDurumu,
   usage: unknown,
-  modelUsage: Record<string, { contextWindow?: number; inputTokens?: number; cacheReadInputTokens?: number; cacheCreationInputTokens?: number }> | undefined,
+  modelUsage: Record<string, { contextWindow?: number; inputTokens?: number; outputTokens?: number; cacheReadInputTokens?: number; cacheCreationInputTokens?: number }> | undefined,
+  esikKaynagi?: unknown,
 ): IsBaglam | undefined {
+  const esik = autoCompactEsikOku(esikKaynagi);
+  if (esik !== undefined) durum.ozetlemeEsigi = esik;
+
   let pencere = 0;
   if (modelUsage && typeof modelUsage === 'object') {
     if (durum.model && sayiMi(modelUsage[durum.model]?.contextWindow) && modelUsage[durum.model]!.contextWindow! > 0) {
@@ -125,26 +154,50 @@ function baglamHesapla(
       }
     }
   }
+  if (pencere > 0) durum.pencere = pencere;
+  else if (durum.pencere && durum.pencere > 0) pencere = durum.pencere;
 
-  let kullanilan = durum.sonIstekToken;
-  if (kullanilan === undefined) {
-    kullanilan = usageTokenToplami(usage);
-  }
-  if (kullanilan === undefined && modelUsage) {
-    let toplam = 0;
-    for (const m of Object.values(modelUsage)) {
-      if (!m) continue;
-      toplam += (sayiMi(m.inputTokens) ? m.inputTokens : 0)
-        + (sayiMi(m.cacheCreationInputTokens) ? m.cacheCreationInputTokens : 0)
-        + (sayiMi(m.cacheReadInputTokens) ? m.cacheReadInputTokens : 0);
+  let kullanilan: number | undefined;
+  let alanlar: IsBaglamKirilim | undefined;
+
+  if (durum.sonIstekKullanim) {
+    kullanilan = durum.sonIstekKullanim.toplam;
+    alanlar = { ...durum.sonIstekKullanim.alanlar };
+  } else {
+    const ornek = usageKirilimiCoz(usage);
+    if (ornek) {
+      kullanilan = ornek.toplam;
+      alanlar = ornek.alanlar;
+    } else if (modelUsage) {
+      let girdi = 0;
+      let onbellekOkuma = 0;
+      let onbellekYazma = 0;
+      let cikti = 0;
+      for (const m of Object.values(modelUsage)) {
+        if (!m) continue;
+        if (sayiMi(m.inputTokens)) girdi += m.inputTokens;
+        if (sayiMi(m.cacheReadInputTokens)) onbellekOkuma += m.cacheReadInputTokens;
+        if (sayiMi(m.cacheCreationInputTokens)) onbellekYazma += m.cacheCreationInputTokens;
+        if (sayiMi(m.outputTokens)) cikti += m.outputTokens;
+      }
+      const toplam = girdi + onbellekOkuma + onbellekYazma + cikti;
+      if (toplam > 0) {
+        kullanilan = toplam;
+        alanlar = {};
+        if (girdi > 0) alanlar.girdi = girdi;
+        if (onbellekOkuma > 0) alanlar.onbellekOkuma = onbellekOkuma;
+        if (onbellekYazma > 0) alanlar.onbellekYazma = onbellekYazma;
+        if (cikti > 0) alanlar.cikti = cikti;
+      }
     }
-    if (toplam > 0) kullanilan = toplam;
   }
 
   if (kullanilan === undefined && pencere === 0) return undefined;
   return {
     kullanilan: kullanilan ?? 0,
-    pencere: pencere > 0 ? pencere : 200_000,
+    ...(pencere > 0 ? { pencere } : {}),
+    ...(alanlar && Object.keys(alanlar).length > 0 ? { alanlar } : {}),
+    ...(durum.ozetlemeEsigi ? { ozetlemeEsigi: durum.ozetlemeEsigi } : {}),
   };
 }
 
@@ -161,6 +214,8 @@ export function sdkMesajCevir(
   const sonuc: CeviriSonucu = { olaylar: [], parcalar: [] };
 
   if (msg.type === 'system') {
+    const esik = autoCompactEsikOku(msg);
+    if (esik !== undefined) durum.ozetlemeEsigi = esik;
     if (msg.subtype === 'init') {
       if (msg.session_id) sonuc.sessionId = msg.session_id;
       if (msg.model) {
@@ -232,9 +287,12 @@ export function sdkMesajCevir(
       sonuc.model = message.model;
     }
 
-    const istekToken = usageTokenToplami(message.usage);
-    if (istekToken !== undefined && !msg.parent_tool_use_id) {
-      durum.sonIstekToken = istekToken;
+    const kullanim = usageKirilimiCoz(message.usage);
+    if (kullanim && !msg.parent_tool_use_id) {
+      durum.sonIstekToken = kullanim.toplam;
+      durum.sonIstekKullanim = kullanim;
+      const canliBaglam = baglamHesapla(durum, undefined, undefined, msg);
+      if (canliBaglam) sonuc.baglam = canliBaglam;
     }
 
     const content = message.content;
@@ -426,7 +484,9 @@ export function sdkMesajCevir(
 
   if (msg.type === 'result') {
     const sureSn = Math.max(0, Math.round((msg.duration_ms ?? 0) / 1000));
-    const baglam = baglamHesapla(durum, msg.usage, msg.modelUsage);
+    const baglam = baglamHesapla(durum, msg.usage, msg.modelUsage, msg);
+    durum.sonIstekToken = undefined;
+    durum.sonIstekKullanim = undefined;
     const maliyet = sayiMi(msg.total_cost_usd) ? msg.total_cost_usd : undefined;
     const basarili = msg.subtype === 'success' && !msg.is_error;
     const olay = etkinlikGuncelleVeyaEkle(durum.etkinlik, {

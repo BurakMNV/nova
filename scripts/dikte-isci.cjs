@@ -30,7 +30,8 @@ const DLL_YOK = 0xC0000135;
 
 /** Tek başına söylenen sözün yakın okumaları ("Pinova.", "İn Nova.") da uyandırmadır; "Yeni nova" değildir. */
 function uyandirmaYaz(metin) {
-  return /^(?!yeni)\p{L}{1,4}[ ,]*n?nova[.!?]*$/iu.test(metin) ? 'Hey Nova.' : metin;
+  // Gerçek sözcükler ("Dur Nova", "Evet Nova") yanlış duyulmuş "Hey" değildir.
+  return /^(?!(?:yeni|dur|sus|kapa|kap|çık|git|bak|evet|peki|hadi|olur|iyi|hop|yok|var|sen|ben|bu|şu|o|ve|ile|için|gel|aç|ne|canım|sağ)[ ,])(?!yeni)\p{L}{1,4}[ ,]*n?nova[.!?]*$/iu.test(metin) ? 'Hey Nova.' : metin;
 }
 
 async function indir({ adres, ozet }, hedef, ilerleme = () => {}) {
@@ -152,8 +153,8 @@ function isciKur({ klasor, dikteModeli = 'small-q5_1', sunucuFn = sunucuAc }) {
     if (!kayit.sunucu && !iniyor()) await kayit.soz;
     return kayit;
   }
-  async function coz({ yol, komut, dil }) {
-    const ses = await fs.promises.readFile(yol);
+  async function coz({ sesB64, komut, dil }) {
+    const ses = Buffer.from(sesB64, 'base64');
     if (ses.toString('latin1', 0, 4) !== 'RIFF') throw new Error('Ses WAV biçiminde değil');
     const language = dil === 'en' ? 'en' : 'tr';
     if (!komut) {

@@ -342,6 +342,8 @@ html.inci.kobalt[data-tema] .uygulama #sag {
       box-shadow: none;
       text-align: left;
       align-items: center;
+      /* Başlık kartın parçasıdır; tepkiyi kart verir. */
+      &:enabled:is(:hover, :active) { background: none; scale: none; filter: none; }
       & > * { font: var(--t-alt); color: var(--y-3); font-variant-numeric: tabular-nums; }
       & .is-ajan { color: var(--y-2); gap: 8px; }
       & .is-gorev { min-width: 0; color: var(--y-1); font: var(--t-ana); }
@@ -359,8 +361,9 @@ html.inci.kobalt[data-tema] .uygulama #sag {
       &:has(.is-claudeda:not([hidden])) .is-meta { margin-right: 78px; }
     }
     &[data-durum=tamam] .is-durum { color: var(--r-yesil); }
-    &:is([data-durum=bekliyor], [data-durum=ihlal], [data-durum=durduruldu]) .is-durum { color: var(--r-amber); }
+    &:is([data-durum=bekliyor], [data-durum=kota], [data-durum=ihlal], [data-durum=durduruldu]) .is-durum { color: var(--r-amber); }
     &[data-durum=hata] .is-durum { color: var(--r-kirmizi); }
+    &[data-teslim=true]:has(.is-dugme:hover) { background: var(--m-dolgu); }
     &[data-teslim=false] {
       background: var(--m-dolgu);
       &:has(.is-dugme:hover, .is-hizli-durdur:hover) { background: var(--m-dolgu-2); }
@@ -440,7 +443,6 @@ html.inci.kobalt[data-tema] .uygulama #sag {
       grid-template-areas: "saat gorev gorev gorev durum" ". ajan proje sure dosya";
       gap: 4px 8px;
       align-items: baseline;
-      &:hover { background: var(--m-dolgu); }
       & .is-durum { justify-self: end; text-align: right; max-width: 96px; }
       &:has(.is-dosya-adet[hidden]) {
         grid-template-columns: auto auto minmax(0,1fr) auto;

@@ -1,0 +1,185 @@
+/* Arka plan şerit işi sade ekranı — docs/TASARIM-CAM.md kurallarına uyar.
+   Tek mat cam yüzey (#sohbet) içinde tek --m-dolgu alanı, iç içe kart yok, en az 13px yazı. */
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-serit {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin-bottom: 14px;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-serit[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-yuzey {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-ust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-kim {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-ajan {
+  font-weight: 600;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-efor {
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-efor::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-nokta,
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-durum-nokta {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--k-hap);
+  background: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-nokta[data-ajan="claude"] { background: var(--r-claude); }
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-nokta[data-ajan="gpt"] { background: var(--r-gpt); }
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-nokta[data-ajan="gemini"] { background: var(--r-gemini); }
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-durum-nokta[data-ton="tamam"] { background: var(--r-yesil); }
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-durum-nokta[data-ton="amber"] { background: var(--r-amber); }
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-durum-nokta[data-ton="hata"] { background: var(--r-kirmizi); }
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-durum-nokta[data-ton="calisiyor"] {
+  background: var(--r-mavi);
+  animation: serit-nefes 2.4s ease-in-out infinite;
+}
+
+@keyframes serit-nefes {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.86); }
+}
+
+html.inci.kobalt[data-tema][data-hareket=az] .uygulama #sohbet .serit-durum-nokta[data-ton="calisiyor"] {
+  animation: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-durum {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--t-ana);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-durum[data-ton="amber"] { color: var(--r-amber); }
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-durum[data-ton="tamam"] { color: var(--r-yesil); }
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-durum[data-ton="hata"] { color: var(--r-kirmizi); }
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-bilgi {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--m-cizgi);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-satir {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 4px 14px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-satir dt {
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-satir dd {
+  margin: 0;
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+  overflow-wrap: anywhere;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-rapor {
+  padding-top: 12px;
+  border-top: 1px solid var(--m-cizgi);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-baslik {
+  margin: 0;
+  font: var(--t-alt);
+  font-weight: 600;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-metin {
+  font: 450 15px/1.6 var(--yazi);
+  color: var(--y-1);
+  overflow-wrap: anywhere;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-metin p {
+  margin: 0 0 8px;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-metin p:last-child {
+  margin-bottom: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-ipucu,
+html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-not {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--m-cizgi);
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+@media (max-width: 640px) {
+  html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-yuzey {
+    padding: 16px;
+  }
+
+  html.inci.kobalt[data-tema] .uygulama #sohbet .serit-ozet-satir {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

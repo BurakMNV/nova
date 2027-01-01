@@ -1,15 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Durum } from '../src/shared/model.ts';
 import { apiKaydet, guvenlikKancasiEkle } from '../src/server/api.ts';
-import { DikteServisi } from '../src/server/dikte.ts';
+import { DikteServisi, yetimWavTemizle } from '../src/server/dikte.ts';
 import { createGuard } from '../src/server/security.ts';
 
 const SAHTE_ISCI_KODU = `
-const fs = require('node:fs');
 const readline = require('node:readline');
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -17,7 +16,8 @@ rl.on('line', (satir) => {
   const temiz = satir.trim();
   if (!temiz) return;
   const req = JSON.parse(temiz);
-  const icerik = fs.readFileSync(req.yol, 'utf8');
+  if ('yol' in req) throw new Error('işçiye dosya yolu gönderildi');
+  const icerik = Buffer.from(req.sesB64, 'base64').toString('utf8');
   if (icerik === 'PATLA') {
     process.exit(1);
   }
@@ -29,10 +29,9 @@ rl.on('line', (satir) => {
     // Takılan işçi: hiç yanıt vermez, servis onu kapatmalı.
     return;
   }
-  const uzanti = req.yol.split('.').pop();
   setTimeout(() => {
     process.stdout.write(
-      JSON.stringify({ id: req.id, metin: icerik + ':' + uzanti + (req.komut ? ':' + req.komut : ''), sure: 0.12 }) + '\\n',
+      JSON.stringify({ id: req.id, metin: icerik + (req.komut ? ':' + req.komut : ''), sure: 0.12 }) + '\\n',
     );
   }, 25);
 });
@@ -79,22 +78,25 @@ afterEach(async () => {
 });
 
 describe('DikteServisi', () => {
-  it('işçiyi tembel başlatır, istekleri kuyrukta id ile eşleştirir ve geçici dosyaları siler', async () => {
+  it('işçiyi tembel başlatır, istekleri kuyrukta id ile eşleştirir ve diske ses yazmaz', async () => {
     const dataDir = geciciKlasorAc();
     const servis = sahteServisKur(dataDir);
 
     expect(servis.isciCalisiyorMu()).toBe(false);
 
-    const [s1, s2, s3] = await Promise.all([
+    const bekleyenler = [
       servis.cevir(Buffer.from('birinci-ses', 'utf8'), 'audio/webm;codecs=opus'),
       servis.cevir(Buffer.from('ikinci-ses', 'utf8'), 'audio/ogg; codecs=opus'),
       servis.cevir(Buffer.from('üçüncü-ses', 'utf8'), 'audio/wav'),
-    ]);
+    ];
+    const beklerkenDosyalar = geciciDosyaSayisi(dataDir);
+    const [s1, s2, s3] = await Promise.all(bekleyenler);
+    expect(beklerkenDosyalar).toBe(0);
 
     expect(servis.isciCalisiyorMu()).toBe(true);
-    expect(s1).toEqual({ metin: 'birinci-ses:webm', sure: 0.12 });
-    expect(s2).toEqual({ metin: 'ikinci-ses:ogg', sure: 0.12 });
-    expect(s3).toEqual({ metin: 'üçüncü-ses:wav', sure: 0.12 });
+    expect(s1).toEqual({ metin: 'birinci-ses', sure: 0.12 });
+    expect(s2).toEqual({ metin: 'ikinci-ses', sure: 0.12 });
+    expect(s3).toEqual({ metin: 'üçüncü-ses', sure: 0.12 });
     expect(geciciDosyaSayisi(dataDir)).toBe(0);
   });
 
@@ -111,7 +113,7 @@ describe('DikteServisi', () => {
     expect(geciciDosyaSayisi(dataDir)).toBe(0);
 
     const sonraki = await servis.cevir(Buffer.from('yeniden', 'utf8'), 'audio/wav');
-    expect(sonraki).toEqual({ metin: 'yeniden:wav', sure: 0.12 });
+    expect(sonraki).toEqual({ metin: 'yeniden', sure: 0.12 });
     expect(servis.isciCalisiyorMu()).toBe(true);
     expect(geciciDosyaSayisi(dataDir)).toBe(0);
   });
@@ -127,7 +129,7 @@ describe('DikteServisi', () => {
     expect(geciciDosyaSayisi(dataDir)).toBe(0);
 
     const devam = await servis.cevir(Buffer.from('tamam', 'utf8'), 'audio/ogg');
-    expect(devam).toEqual({ metin: 'tamam:ogg', sure: 0.12 });
+    expect(devam).toEqual({ metin: 'tamam', sure: 0.12 });
   });
 
   it('boşta kalınca işçiyi kapatır ve yeni istekte tekrar başlatır', async () => {
@@ -135,15 +137,56 @@ describe('DikteServisi', () => {
     const servis = sahteServisKur(dataDir, { bostaKapatMs: 100 });
 
     const ilk = await servis.cevir(Buffer.from('merhaba', 'utf8'), 'audio/webm');
-    expect(ilk.metin).toBe('merhaba:webm');
+    expect(ilk.metin).toBe('merhaba');
     expect(servis.isciCalisiyorMu()).toBe(true);
 
     await new Promise((r) => setTimeout(r, 220));
     expect(servis.isciCalisiyorMu()).toBe(false);
 
     const ikinci = await servis.cevir(Buffer.from('tekrar', 'utf8'), 'audio/wav');
-    expect(ikinci.metin).toBe('tekrar:wav');
+    expect(ikinci.metin).toBe('tekrar');
     expect(servis.isciCalisiyorMu()).toBe(true);
+  });
+
+  it('açılışta ve kapanışta yalnız 10 dk\'dan eski data/dikte/<uuid>.wav yetimlerini temizler', async () => {
+    const dataDir = geciciKlasorAc();
+    const dikteDir = path.join(dataDir, 'dikte');
+    mkdirSync(dikteDir, { recursive: true });
+    const eskiUuid = 'fb0b8df4-fa82-4d58-9aaf-9d83caab180f.wav';
+    const yeniUuid = '11111111-2222-4333-8444-555555555555.wav';
+    const kapanisUuid = '22222222-3333-4444-8555-666666666666.wav';
+    const baskaAd = 'kayit.wav';
+    const baskaUzanti = '33333333-4444-5555-6666-777777777777.webm';
+    const eskiZaman = new Date(Date.now() - 15 * 60_000);
+    for (const ad of [eskiUuid, yeniUuid, baskaAd, baskaUzanti]) {
+      writeFileSync(path.join(dikteDir, ad), 'RIFF....');
+    }
+    utimesSync(path.join(dikteDir, eskiUuid), eskiZaman, eskiZaman);
+    utimesSync(path.join(dikteDir, baskaAd), eskiZaman, eskiZaman);
+    utimesSync(path.join(dikteDir, baskaUzanti), eskiZaman, eskiZaman);
+
+    const servis = sahteServisKur(dataDir);
+    expect(readdirSync(dikteDir).sort()).toEqual([baskaUzanti, baskaAd, yeniUuid].sort());
+
+    writeFileSync(path.join(dikteDir, kapanisUuid), 'RIFF....');
+    utimesSync(path.join(dikteDir, kapanisUuid), eskiZaman, eskiZaman);
+    await servis.kapat();
+    expect(readdirSync(dikteDir).sort()).toEqual([baskaUzanti, baskaAd, yeniUuid].sort());
+    expect(yetimWavTemizle(path.join(dataDir, 'olmayan'))).toBe(0);
+  });
+
+  it('yetim temizliği dikte klasörünün junction hedefindeki WAV dosyasına dokunmaz', () => {
+    const dataDir = geciciKlasorAc();
+    const hedef = geciciKlasorAc();
+    const dikteDir = path.join(dataDir, 'dikte');
+    symlinkSync(hedef, dikteDir, 'junction');
+    const wav = path.join(hedef, 'fb0b8df4-fa82-4d58-9aaf-9d83caab180f.wav');
+    writeFileSync(wav, 'RIFF....');
+    const eski = new Date(Date.now() - 15 * 60_000);
+    utimesSync(wav, eski, eski);
+
+    expect(yetimWavTemizle(dikteDir)).toBe(0);
+    expect(existsSync(wav)).toBe(true);
   });
 });
 
@@ -225,7 +268,7 @@ describe('POST /api/dikte', () => {
       expect((await gonder('?komut=alice', 'yanlis')).statusCode).toBe(403);
       expect((await gonder('?komut=alice', guard.token, 'https://example.org')).statusCode).toBe(403);
       const yanitlar = await Promise.all(['', '?komut=alice', '?komut=nova', '?komut=serbest', ''].map(ek => gonder(ek)));
-      expect(yanitlar.map(r => r.json().metin)).toEqual(['ses:wav', 'ses:wav:alice', 'ses:wav:nova', 'ses:wav', 'ses:wav']);
+      expect(yanitlar.map(r => r.json().metin)).toEqual(['ses', 'ses:alice', 'ses:nova', 'ses', 'ses']);
     } finally {
       await app.close();
     }
@@ -245,7 +288,7 @@ describe('POST /api/dikte', () => {
         payload: Buffer.from('orkestra-panel', 'utf8'),
       });
       expect(ok.statusCode).toBe(200);
-      expect(ok.json()).toEqual({ metin: 'orkestra-panel:webm', sure: 0.12 });
+      expect(ok.json()).toEqual({ metin: 'orkestra-panel', sure: 0.12 });
 
       const hata = await app.inject({
         method: 'POST',
@@ -255,6 +298,20 @@ describe('POST /api/dikte', () => {
       });
       expect(hata.statusCode).toBe(500);
       expect(hata.json()).toEqual({ hata: 'sahte çeviri hatası' });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('15 MiB üstündeki sesi işçiye göndermeden 413 döndürür', async () => {
+    const { app, guard } = uygulamaKur(async () => { throw new Error('işçiye ulaşmamalı'); });
+    try {
+      const yanit = await app.inject({
+        method: 'POST', url: '/api/dikte?komut=nova',
+        headers: { host, 'x-orkestra-token': guard.token, 'content-type': 'audio/wav' },
+        payload: Buffer.alloc(15 * 1024 * 1024 + 1),
+      });
+      expect(yanit.statusCode).toBe(413);
     } finally {
       await app.close();
     }

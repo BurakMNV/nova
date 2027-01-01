@@ -13,16 +13,17 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { ROOT, VERI_KOKU } from '../src/server/config.ts';
 import { cleanEnv } from '../src/server/runner/env.ts';
-import { KimlikDeposu, KimlikHatasi, kimlikAnahtariOku, SES_MODELI } from '../src/server/kimlik.ts';
+import { KIMLIK_ANAHTAR_DOSYA_ADI, KimlikDeposu, KimlikHatasi, SES_MODELI, yerelKimlikAnahtariOku } from '../src/server/kimlik.ts';
 
 const depo = new KimlikDeposu(path.join(VERI_KOKU, 'data', 'alice-operatorler.json'));
 const [komut, ad, ...kalan] = process.argv.slice(2);
 const korumaDosyasi = path.join(VERI_KOKU, 'data', 'wake-speaker-required');
+const yerelAnahtarDosyasi = path.join(VERI_KOKU, 'data', KIMLIK_ANAHTAR_DOSYA_ADI);
 const anahtarOku = () => {
   try { process.loadEnvFile(path.join(VERI_KOKU, '.env')); } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
-  return kimlikAnahtariOku();
+  return yerelKimlikAnahtariOku(yerelAnahtarDosyasi);
 };
 
 function gizliSor(soru: string): Promise<string> {
@@ -89,7 +90,7 @@ try {
     case 'anahtar': {
       const envDosyasi = path.join(VERI_KOKU, '.env');
       const mevcut = existsSync(envDosyasi) ? readFileSync(envDosyasi, 'utf8') : '';
-      if (process.env.ALICE_KIMLIK_ANAHTARI || /^\s*ALICE_KIMLIK_ANAHTARI\s*=/m.test(mevcut)) {
+      if (process.env.ALICE_KIMLIK_ANAHTARI || /^\s*ALICE_KIMLIK_ANAHTARI\s*=/m.test(mevcut) || existsSync(yerelAnahtarDosyasi)) {
         console.log('Anahtar zaten var; değiştirilmedi. Değiştirirsen eski şifreli kayıtlar açılmaz.');
         break;
       }

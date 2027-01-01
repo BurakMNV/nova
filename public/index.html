@@ -26,9 +26,16 @@
   <link rel="stylesheet" href="/s/nova-temel.css">
   <link rel="stylesheet" href="/s/nova-isler.css">
   <link rel="stylesheet" href="/s/nova-sohbet.css">
+  <link rel="stylesheet" href="/s/serit-sade.css">
   <link rel="stylesheet" href="/s/nova-pencere.css">
   <link rel="stylesheet" href="/s/nova-pano.css">
+  <link rel="stylesheet" href="/s/kaynaklar.css">
+  <link rel="stylesheet" href="/s/sema.css">
+  <link rel="stylesheet" href="/s/tuketim.css">
+  <link rel="stylesheet" href="/s/arama.css">
   <link rel="stylesheet" href="/s/nova-dugme.css">
+  <link rel="stylesheet" href="/s/iletim.css">
+  <link rel="stylesheet" href="/s/kurtarma.css">
   <script type="module" src="/s/gunes.js"></script>
   <script type="module" src="/s/canli.js"></script>
   <script type="module" src="/s/app.js"></script>
@@ -56,12 +63,11 @@
       <div class="ust-sol">
         <div class="imza alice-marka" draggable="false"><svg width="32" height="32" viewBox="0 0 32 32" stroke="currentColor" stroke-width="3" fill="none" aria-hidden="true"><path d="M2 12v8m6 -13v18M14 2v28M20 7v18M26 12v8"/></svg>Nova</div>
         <p id="sayaclar" class="sayaclar" hidden></p>
-        <p id="sohbet-olcum" class="sohbet-olcum" hidden>
-          <span id="sohbet-baglam" hidden></span>
-          <span id="sohbet-maliyet" hidden></span>
-        </p>
       </div>
       <div class="araclar">
+        <button id="arama-ac" type="button" class="arac" aria-label="Ara (Ctrl+K)" title="Ara (Ctrl+K)" aria-haspopup="dialog" aria-controls="arama-pencere" aria-keyshortcuts="Control+K">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
         <button id="isler-ac" type="button" class="arac" data-pano="sag" aria-label="İşler ve onaylar" aria-controls="sag" title="İşler ve onaylar" aria-expanded="false">
           <svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 1 1 14 0c0 4 2 5 2 6.5H3C3 15 5 14 5 10ZM10 20q2 2 4 0"/></svg><span id="bekleyen-adet" hidden></span>
         </button>
@@ -116,7 +122,14 @@
             <label><input id="alice-arka-dinle" type="checkbox"> Pencere kapalıyken de dinle</label>
             <label><input id="alice-oturumda-dinle" type="checkbox"> Windows oturumu açılınca dinlemeye başla</label>
             <button id="alice-bekle" type="button" class="ust-dugme">Dinlemeyi aç ve tepsiye al</button>
-            <small>Kapalı pencere modu yalnız bu PC’de dinler. Sistem tepsisinden tamamen çıkarsan mikrofon kapanır.</small>
+            <label>Masaüstü küresi
+              <select id="kure-ayar">
+                <option value="calisirken">Çalışırken</option>
+                <option value="her">Her zaman</option>
+                <option value="hic">Hiç</option>
+              </select>
+            </label>
+            <small>“Nova kapan” konuşmayı bitirip pencereyi gizler, tepsideki “Tamamen çık” Nova’yı ve mikrofonu kapatır.</small>
             <p id="alice-arka-bilgi" role="status" aria-live="polite"></p>
           </div>
         </section>
@@ -213,6 +226,10 @@
           <span>Odak</span>
         </button>
       </div>
+      <div id="ben-yokken" hidden>
+        <a id="ben-yokken-ac" href="#ben-yokken-liste"></a>
+        <button type="button" id="ben-yokken-kapat" class="pano-dugme" aria-label="Ben yokken özetini kapat">×</button>
+      </div>
       <div id="cekirdek-panel" class="cekirdek-panel" role="tabpanel" aria-labelledby="sekme-cekirdek">
         <div id="cekirdek" class="cekirdek">
           <div class="pusula" aria-hidden="true"></div>
@@ -242,14 +259,25 @@
         <div id="sohbet-ust" class="sohbet-ust" hidden>
           <div class="sohbet-baslik-kutu">
             <h2 id="sohbet-baslik" class="kes"></h2>
-            <p id="sohbet-ekip" class="sohbet-ekip" aria-label="Bu sohbette cevap veren modeller" hidden></p>
+            <div class="sohbet-alt-satir">
+              <p id="sohbet-ekip" class="sohbet-ekip" aria-label="Bu sohbette cevap veren modeller" hidden></p>
+              <p id="sohbet-olcum" class="sohbet-olcum" hidden>
+                <button id="sohbet-baglam" type="button" aria-expanded="false" aria-controls="baglam-karti" aria-haspopup="dialog" hidden></button>
+                <span id="sohbet-maliyet" hidden></span>
+              </p>
+            </div>
+            <p id="sohbet-sessiz" class="kurtarma-sessiz" role="status" hidden></p>
           </div>
           <span id="sohbet-sira" role="status" hidden></span>
+          <button id="sohbet-ara-ac" class="sohbet-ara-ac" type="button" aria-label="Sohbette ara" title="Sohbette ara (Ctrl+F)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
           <button id="sohbet-ayrinti" type="button" aria-pressed="false" title="Ajan talimatı, araç adımları ve tam raporu göster">Ayrıntılar</button>
+          <button id="sohbet-duzen-kaydet" type="button" hidden title="Bu işin ayarlarından hazır ayar oluştur">Bu düzeni kaydet</button>
           <button id="sohbet-durdur" type="button" hidden>Bu turu durdur</button>
           <button id="sohbet-geri-al" type="button" hidden title="Claude'un son turda dosyalarda yaptığı değişiklikleri geri alır">Son turu geri al</button>
+          <button id="sohbet-diger" class="sohbet-diger" type="button" aria-label="Diğer sohbet işlemleri" title="Diğer işlemler" aria-haspopup="menu" aria-expanded="false" hidden>⋯</button>
           <button id="sohbet-kapat" class="sohbet-kapat" type="button" aria-label="Sohbet panelini kapat" title="Sohbeti kapat (Esc)"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg></button>
         </div>
+        <div id="sohbet-ara-cubuk" class="sohbet-ara-cubuk" role="search" aria-label="Sohbette ara" hidden></div>
         <div id="sohbet-kaydir" class="sohbet-kaydir" role="region" aria-label="Konuşma geçmişi" tabindex="0">
           <div class="sohbet-icerik">
             <details id="sohbet-todo" class="sohbet-todo" open hidden>
@@ -336,6 +364,7 @@
           <button type="button" role="combobox" data-ayar="mod" aria-haspopup="listbox" aria-controls="kutu-liste" aria-expanded="false"></button>
         </div>
         <ul id="kutu-gorseller" class="kutu-gorseller" aria-label="Ekli görseller" hidden></ul>
+        <ul id="kutu-baglamlar" class="kutu-baglamlar" aria-label="Ekli kaynaklar ve paketler" hidden></ul>
       </div>
       <ul id="kutu-liste" class="kutu-liste" role="listbox" aria-label="Öneriler" hidden></ul>
       <ul id="alice-ekler" class="alice-ekler" aria-label="Nova’ya verilen ekler" aria-live="polite" hidden></ul>
@@ -364,7 +393,7 @@
       </div>
       <textarea id="komut-metin" aria-label="Komut" aria-describedby="komut-hata" aria-autocomplete="list" rows="1" placeholder="Ne yapalım?"></textarea>
       <div class="sesli-kontroller">
-        <button id="gorsel-ekle" class="ust-dugme" type="button" aria-label="Görsel ekle" title="Dosya seç veya Ctrl+V · en çok 6 görsel, 5 MB">
+        <button id="gorsel-ekle" class="ust-dugme" type="button" aria-label="Ekle" title="Dosya seç veya Ctrl+V · en çok 6 görsel, 5 MB">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M21 12.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <input id="gorsel-dosya" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
@@ -381,6 +410,8 @@
       <p id="komut-hata" class="hata" role="alert" hidden></p>
     </form>
   </div>
+
+  <div id="baglam-karti" role="dialog" aria-label="Bağlam ayrıntısı" hidden></div>
 
   <dialog id="deneme" aria-labelledby="deneme-baslik">
     <header><h2 id="deneme-baslik">Test rehberi</h2><button type="button" id="deneme-kapat" aria-label="Kapat" autofocus>×</button></header>
@@ -441,6 +472,8 @@
           <button type="submit">Ekle</button>
         </form>
         <ul id="hafiza-notlar" class="hafiza-liste" aria-label="Notlar"></ul>
+        <h3>Kısayollar</h3>
+        <ul id="hafiza-kisayollar" class="hafiza-liste" aria-label="Kısayollar"></ul>
         <h3>Hatırlatmalar</h3>
         <ul id="hafiza-hatirlatmalar" class="hafiza-liste" aria-label="Hatırlatmalar"></ul>
       </section>
@@ -471,6 +504,7 @@
     </header>
     <div id="rapor-metin" class="rapor-metin" tabindex="0" aria-label="Rapor"></div>
   </dialog>
+  <dialog id="arama-pencere" class="arama-pencere" closedby="any" aria-labelledby="arama-baslik"></dialog>
 
   <template id="is-sablon">
     <article class="is">
@@ -483,6 +517,7 @@
         <span class="is-durum"></span>
         <span class="is-dosya-adet"></span>
         <span class="is-meta kes"></span>
+        <span class="is-sessiz" role="status" hidden></span>
         <span class="veri-akisi" aria-hidden="true" hidden>
           <span class="veri-dolgu"></span>
           <span class="veri-noktalar">
@@ -523,6 +558,10 @@
               </div>
               <div class="kontrol" hidden>
                 <button type="button" data-eylem="rapor">Raporu aç</button>
+                <p class="hata" role="alert" hidden></p>
+              </div>
+              <div class="kontrol" hidden>
+                <button type="button" data-eylem="duzen-kaydet">Bu düzeni kaydet</button>
                 <p class="hata" role="alert" hidden></p>
               </div>
             </div>

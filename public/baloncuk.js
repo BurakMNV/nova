@@ -1,7 +1,7 @@
 // Salt okunur görünüm. Eylemler mevcut panel kontrollerine gider.
 import { miknatisla, yerOku } from './yerlesim.js';
 import { hamCiktiMi, hamCiktiOzeti } from './hamcikti.js';
-const sorunlar = new Set(['hata', 'ihlal', 'yarida']);
+import { DURUM_ADLARI, SORUNLU_DURUMLAR, bitenIsler, isDurumu, kararliIsler, sessizHariciOturum, sonTurSonucu } from './is-durumu.js';
 const sayi = new Intl.NumberFormat(globalThis.novaDil?.yerel ?? 'tr-TR', { maximumSignificantDigits: 6 });
 const hedefler = new Set(['isler', 'ayarlar', 'merkez', 'gorevler']);
 const temizYazi = (s, n) => typeof s === 'string' && s.trim() && s.length <= n;
@@ -89,22 +89,15 @@ export function sohbeteEkle(mesajlar, mesaj, sinir = 30) {
   return [...mesajlar, mesaj].slice(-sinir);
 }
 
-// Harici oturum taraması son durumunu önbellekte tutabilir. Eski sinyal çalışan işlem değildir.
-const OTURUM_AKTIF_ESIGI = 2 * 60_000;
-export function sessizHariciOturum(is, an = Date.now()) {
-  if (is.tur !== 'oturum') return false;
-  if (is.durum === 'bosta') return true;
-  if (!['calisiyor', 'bekliyor'].includes(is.durum)) return false;
-  const son = Date.parse(is.sonHareket || is.basladi);
-  return !Number.isFinite(son) || an - son > OTURUM_AKTIF_ESIGI;
-}
-export function gorevAnalizi(isler, an = Date.now()) {
-  const son = isler.filter(i => i.bitti && Date.parse(i.bitti) >= an-86400000 && Date.parse(i.bitti) <= an);
+export function gorevAnalizi(isler, kararlar, an = Date.now()) {
+  const kararlilar = kararliIsler(kararlar);
+  const son = bitenIsler(isler, kararlilar, an - 86400000, an);
+  const turSonucu = (b) => b.durum === 'bosta' && b.is?.tur === 'baskan' ? sonTurSonucu(b.is) : undefined;
   return [
-    {etiket:'Çalışıyor', deger:isler.filter(i=>i.durum==='calisiyor' && !sessizHariciOturum(i, an)).length},
-    {etiket:'Bekliyor', deger:isler.filter(i=>i.durum==='bekliyor' && !sessizHariciOturum(i, an)).length},
-    {etiket:'Biten · 24 sa', deger:son.filter(i=>i.durum==='tamam').length},
-    {etiket:'Sorun · 24 sa', deger:son.filter(i=>sorunlar.has(i.durum)).length},
+    {etiket:'Çalışıyor', deger:isler.filter(i=>isDurumu(i, kararlilar, an)==='calisiyor').length},
+    {etiket:'Karar bekliyor', deger:kararlar.length},
+    {etiket:'Biten · 24 sa', deger:son.filter(b=>b.sonuc==='tamam'||turSonucu(b)==='tamam').length},
+    {etiket:'Sorun · 24 sa', deger:son.filter(b=>b.sonuc==='sorunlu'||turSonucu(b)==='hata').length},
   ];
 }
 
@@ -330,7 +323,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
   const komut = document.getElementById?.('komut');
   for (const olay of ['animationend', 'transitionend']) komut?.addEventListener(olay, (e) => { if (e.target === komut) tasimPlanla(); });
   document.getElementById?.('yer-sifirla')?.addEventListener('click', () => { konumlar = {}; konumKaydet(); ciz(); });
-  let isler=[], sira=0, ilk=true;
+  let isler=[], bekleyenler=[], sira=0, ilk=true;
   const yazi = s => temizle(String(s || ''));
   function eleman(tur, sinif, metin) {
     const el = document.createElement(tur);
@@ -587,7 +580,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
     tasimGuncelle(); // Aynı adımda: yeni kart eklenince taşan yığın hiç çizilmez.
   }
   function analizYaz() {
-    const veriler=gorevAnalizi(isler);
+    const veriler=gorevAnalizi(isler, bekleyenler);
     ekle('grafik',{tip:'grafik', baslik:'Görev analizi', metin:'Paneldeki işler ve son 24 saatin sonuçları',
       veriler,imza:JSON.stringify(veriler),kalici:true,etiket:'Görev merkezi',eylem:()=>hedefAc('merkez')});
   }
@@ -605,7 +598,7 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
   };
   function guncelle(yeni, bekleyen) {
     const eskiSira=sira, eskiAdet=kayitlar.size, baslangic=ilk;
-    isler=yeni;
+    isler=yeni; bekleyenler=bekleyen;
     const ids=new Set(yeni.map(i=>i.id));
     const kararlar=new Set(bekleyen.map(b=>'karar:'+b.id));
     const sorulan=new Set(bekleyen.map(b=>b.isId));
@@ -621,13 +614,13 @@ export function baloncukKur({kutu, temizle, kararAc, isAc, raporAc, hedefAc}) {
       const aktif=is.durum==='calisiyor' && !sessiz;
       if (sorulan.has(is.id) || is.durum==='kapali' || sessiz) {kayitlar.delete(id);continue;}
       if (!aktif && !kayitlar.has(id) && (!eski || eski===is.durum)) continue;
-      const hata=sorunlar.has(is.durum);
+      const hata=SORUNLU_DURUMLAR.has(is.durum);
       const olay=is.etkinlik?.findLast(o=>['metin','operator','hata'].includes(o.tur));
       const yanit=olay && ['metin','hata'].includes(olay.tur) ? (hamCiktiMi(olay.metin) ? hamCiktiOzeti(olay.metin) : olay.metin) : '';
       const metin=(aktif ? is.gorev : yanit || is.gorev) || 'Görev';
       const rapor = !aktif && is.raporVar === true;
       const ajan=({claude:'Claude',gpt:'GPT',gemini:'Gemini'})[is.ajan] || asistanAdi();
-      const durum=aktif?'Çalışıyor':hata?'Kontrol gerekli':yanit?'Yanıt geldi':is.durum==='tamam'?'Tamamlandı':'Bekliyor';
+      const durum=is.durum==='bekliyor'||is.durum==='bosta' ? (yanit?'Yanıt geldi':DURUM_ADLARI.bosta) : DURUM_ADLARI[is.durum] || DURUM_ADLARI.bosta;
       const yeniTeslim = !ilk && eski && eski !== 'tamam' && is.durum === 'tamam';
       if (yeniTeslim) globalThis.window?.dispatchEvent?.(new Event('orkestra:teslim'));
       ekle(id,{ajan:is.ajan,tip:aktif?'is':hata?'hata':'yanit',teslim:is.durum==='tamam'?'tamam':undefined,baslik:ajan+' · '+durum, metin:metin.slice(0,4000),isId:is.id,

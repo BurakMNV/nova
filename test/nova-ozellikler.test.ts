@@ -19,18 +19,19 @@ describe('Nova kimlik, simge, sesli ad ve uyandırma (§1)', () => {
   it('aliceSistemTalimatiOlustur Nova kimliğini üretir ve varsayılan Nova olur', () => {
     const novaTalimat = aliceSistemTalimatiOlustur('Nova');
     expect(novaTalimat).toBe(ALICE_SISTEM_TALIMATI);
+    expect(novaTalimat).not.toMatch(/\bAlice\b/);
     expect(novaTalimat).toContain('Sen Nova (kişisel yapay zekâ asistanı) adlı');
-    expect(novaTalimat).toContain('önceki Sen/Nova turları');
+    expect(novaTalimat).toContain('Konuşmayı kaldığı yerden sürdür');
 
     const { config: novaConfig } = aliceKisitlariOlustur({ asistanAdi: 'Nova', tanimaNotlari: 'Test notu' });
     const metin = JSON.stringify(novaConfig.liveConnectConstraints?.config?.systemInstruction);
     expect(metin).toContain('Sen Nova (kişisel yapay zekâ asistanı) adlı');
-    expect(metin).toContain('Nova doğrudan okur');
+    expect(metin).toContain('Bilgisayardaki işleri Nova kendisi yapar');
 
     const { config: varsayilanConfig } = aliceKisitlariOlustur({ tanimaNotlari: 'Test notu' });
     const varsayilanMetin = JSON.stringify(varsayilanConfig.liveConnectConstraints?.config?.systemInstruction);
     expect(varsayilanMetin).toContain('Sen Nova (kişisel yapay zekâ asistanı) adlı');
-    expect(varsayilanMetin).toContain('Nova doğrudan okur');
+    expect(varsayilanMetin).toContain('Bilgisayardaki işleri Nova kendisi yapar');
   });
 
   it('Nova simge paketi (assets/nova.ico + 64px/SVG favicon) ve Nova Sans fontu hazırdır', () => {

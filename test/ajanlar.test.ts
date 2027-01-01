@@ -28,6 +28,7 @@ interface AjanKartOzeti {
 
 interface AjanOzetiSonuc {
   toplam: number;
+  karar: number;
   bolusum: string | null;
   ajanlar: AjanKartOzeti[];
 }
@@ -79,7 +80,9 @@ describe('ajanOzeti', () => {
     };
 
     const ozet = ajanOzeti(durum, gorunurAktif);
-    expect(ozet.toplam).toBe(4);
+    // Kararı bekleyen dış oturum çalışan değil, karar sayılır (bütün ekranlarda aynı).
+    expect(ozet.toplam).toBe(3);
+    expect(ozet.karar).toBe(3); // Nova onayı dahil
     expect(ozet.bolusum).toBe('dengeli: işleri ikiye böl, kodu GPT ve bağlamı Gemini alsın.');
     expect(ozet.ajanlar.map((a) => a.ajan)).toEqual(['claude', 'gpt', 'gemini']);
 
@@ -89,13 +92,13 @@ describe('ajanOzeti', () => {
       ad: 'CLAUDE',
       rol: 'BAŞKAN',
       mod: 'BOL',
-      sayi: 1,
-      soru: 1,
+      sayi: 0,
+      soru: 2,
       bos: false,
       model: 'Opus 5.5',
       eforlar: [{ efor: 'high', adet: 1 }],
-      agirlik: 0.25,
-      yuzde: 25,
+      agirlik: 0,
+      yuzde: 0,
       serit: null,
       tavan: null,
     });
@@ -109,8 +112,8 @@ describe('ajanOzeti', () => {
       bos: false,
       model: 'sol 6.2',
       eforlar: [{ efor: 'high', adet: 2 }],
-      agirlik: 0.5,
-      yuzde: 50,
+      agirlik: 2 / 3,
+      yuzde: 67,
       serit: 2,
       tavan: 3,
     });
@@ -124,8 +127,8 @@ describe('ajanOzeti', () => {
       bos: false,
       model: 'gemini-4-pro-high',
       eforlar: [{ efor: 'medium', adet: 1 }],
-      agirlik: 0.25,
-      yuzde: 25,
+      agirlik: 1 / 3,
+      yuzde: 33,
       serit: 1,
       tavan: 3,
     });
@@ -195,7 +198,7 @@ describe('ajanOzeti', () => {
         isOlustur({ id: 'g2', ajan: 'gpt', model: 'gpt-6.2-sol', efor: 'low' }),
         isOlustur({ id: 'g3', ajan: 'gpt', model: 'gpt-5.4-codex', efor: 'high' }),
         isOlustur({ id: 'g4', ajan: 'gpt', model: 'gpt-6.2-sol', efor: 'HIGH' }),
-        isOlustur({ id: 'n1', ajan: 'gemini', tur: 'oturum', efor: 'medium' }),
+        isOlustur({ id: 'n1', ajan: 'gemini', tur: 'oturum', efor: 'medium', sonHareket: new Date().toISOString() }),
       ],
       projeler: [],
       projeKartlari: [],

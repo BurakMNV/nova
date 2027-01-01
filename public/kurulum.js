@@ -3,7 +3,7 @@
 const EN = globalThis.novaDil ? globalThis.novaDil.kod === 'en' : !/^tr\b/i.test(navigator.language || 'tr');
 export const t = (tr, en) => (EN ? en : tr);
 const token = document.querySelector('meta[name="orkestra-token"]')?.content || '';
-const demo = new URLSearchParams(location.search).has('demo');
+const demo = Boolean(document.documentElement?.hasAttribute?.('data-demo')) || new URLSearchParams(location.search).has('demo');
 const AD = 'Nova';
 
 async function api(yol, govde) {
@@ -146,17 +146,19 @@ function kapatDugmesi(kapat) {
   return dugme;
 }
 
+const ADIM_KAYDI = 'kurulum-adim';
 let pencere;
 async function sihirbaz() {
   pencere?.remove();
   const baslik = el('h2', { id: 'kurulum-baslik', tabindex: '-1' }, t(`${AD}'yı bağlayalım`, `Let's connect ${AD}`));
   const adimAdlari = [t('Ajanlar', 'Agents'), t('Sesli asistan', 'Voice'), t('Projeler', 'Projects')];
-  let aktifAdim = 0;
+  // Yarıda kapatılan kurulum kaldığı adımdan açılır.
+  let aktifAdim = Math.max(0, Math.min(2, Math.trunc(Number(localStorage.getItem(ADIM_KAYDI))) || 0));
   let sonDurum = {};
   const liste = el('div', { class: 'kurulum-liste' });
   const adimCubuk = el('div', { class: 'kurulum-adimlar', role: 'tablist', 'aria-label': t('Kurulum adımları', 'Setup steps') });
   const geriBtn = el('button', { type: 'button', class: 'kurulum-ikincil', hidden: true, onclick: () => adimaGit(aktifAdim - 1) }, t('‹ Geri', '‹ Back'));
-  const ileriBtn = el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => (aktifAdim < 2 ? adimaGit(aktifAdim + 1) : dlg.close()) }, t('İleri', 'Next'));
+  const ileriBtn = el('button', { type: 'button', class: 'kurulum-birincil', onclick: () => (aktifAdim < 2 ? adimaGit(aktifAdim + 1) : bitir()) }, t('İleri', 'Next'));
   const dlg = el('dialog', { id: 'kurulum', class: 'kurulum', 'aria-labelledby': 'kurulum-baslik', 'aria-modal': 'true', closedby: 'any' },
     el('header', { class: 'kurulum-ust-cubuk' }, baslik, kapatDugmesi(() => dlg.close())),
     el('p', { class: 'kurulum-alt' }, t('Bir bağlı ajanla iş başlatabilirsin. Sesli asistan, istediğin şirketin API anahtarıyla konuşur.',
@@ -168,7 +170,12 @@ async function sihirbaz() {
       el('button', { type: 'button', class: 'kurulum-ikincil', onclick: () => yenile(true) }, t('Tekrar kontrol et', 'Check again')),
       geriBtn,
       ileriBtn));
-  dlg.addEventListener('close', () => { localStorage.setItem('kurulum-goruldu', '1'); dlg.remove(); });
+  const bitir = () => {
+    localStorage.setItem('kurulum-goruldu', '1');
+    localStorage.removeItem(ADIM_KAYDI);
+    dlg.close();
+  };
+  dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
   pencere = dlg;
   dlg.showModal();
@@ -176,7 +183,7 @@ async function sihirbaz() {
   baslik.focus();
 
   const adimDugmeleri = adimAdlari.map((ad, i) => el('button', {
-    type: 'button', role: 'tab', 'aria-selected': String(i === 0), onclick: () => adimaGit(i),
+    type: 'button', role: 'tab', 'aria-selected': String(i === aktifAdim), onclick: () => adimaGit(i),
   }, `${i + 1}. ${ad}`));
   adimCubuk.append(...adimDugmeleri);
 
@@ -203,6 +210,7 @@ async function sihirbaz() {
     if (hedef === aktifAdim) return;
     const yon = hedef > aktifAdim ? 1 : -1;
     aktifAdim = hedef;
+    localStorage.setItem(ADIM_KAYDI, hedef);
     adimCiz(yon);
   }
 
@@ -283,8 +291,11 @@ async function sihirbaz() {
 
 const SES_TARIFI = {
   Sulafat: t('sıcak', 'warm'), Achird: t('samimi', 'friendly'), Vindemiatrix: t('yumuşak', 'gentle'), Zubenelgenubi: t('gündelik', 'casual'),
-  Aoede: t('hafif', 'breezy'), Puck: t('neşeli', 'upbeat'), Charon: t('bilgilendirici', 'informative'), Kore: t('kararlı', 'firm'),
+  Aoede: t('hafif', 'breezy'), Puck: t('neşeli', 'upbeat'), Charon: t('tok, sakin erkek', 'deep, calm male'), Kore: t('kararlı', 'firm'),
   Fenrir: t('hareketli', 'excitable'), Leda: t('genç', 'youthful'), Orus: t('kararlı', 'firm'), Zephyr: t('parlak', 'bright'),
+  Algenib: t('tok, sıcak erkek', 'deep, warm male'), Pulcherrima: t('rahat, samimi erkek', 'relaxed, friendly male'), Umbriel: t('canlı, sıcak erkek', 'lively, warm male'),
+  Alnilam: t('net erkek', 'clear male'), Enceladus: t('çok kalın erkek', 'very deep male'), Iapetus: t('ağır erkek', 'slow, deep male'),
+  Laomedeia: t('akıcı kadın', 'fluent female'), Gacrux: t('olgun, sakin kadın', 'mature, calm female'),
 };
 
 async function asistanAyari() {

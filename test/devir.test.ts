@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Etkinlik } from '../src/shared/model.ts';
-import { devirNotu } from '../src/server/runner/devir.ts';
+import { devirHazirla, devirNotu } from '../src/server/runner/devir.ts';
 
 let n = 0;
 const o = (tur: Etkinlik['tur'], metin: string, ek: Partial<Etkinlik> = {}): Etkinlik => ({ id: String(++n), t: '2026-12-16T10:00:00Z', tur, metin, ...ek });
@@ -40,5 +40,25 @@ describe('başkan devir notu', () => {
     const not = devirNotu(akis, 'b');
     expect(not).not.toContain('eski hata');
     expect(not.length).toBeLessThanOrEqual(3500);
+  });
+  it('taşmada kuyruğa giren son düzeltmeyi ve önceki düzeltmeyi bütçenin başında korur', () => {
+    const ilk = o('operator', 'Asıl görev ' + 'a'.repeat(4000));
+    const duzeltme = o('operator', 'Logoyu değiştirmeyin.');
+    const bekleyen = o('operator', 'Renkleri de koruyun.');
+    const plan = o('plan', 'Plan', { plan: { durum: 'onaylandi', metin: 'p'.repeat(3000), bolumler: [], ozet: 'x' } });
+    const yapilanlar = o('todo', 'Yapılanlar', { todo: Array.from({ length: 16 }, (_, i) => ({ metin: `Test ${i} ` + 'x'.repeat(220), durum: 'bitti' })) });
+    const cevap = o('metin', 'Başkanın cevabı ' + 'z'.repeat(3900));
+    const { not, bolumler } = devirHazirla([ilk, plan, yapilanlar, duzeltme, cevap], duzeltme.metin, [bekleyen]);
+    expect(not.length).toBeLessThanOrEqual(3500);
+    expect(not).toMatch(/^Son düzeltmeler:\n- Renkleri de koruyun\.\n- Logoyu değiştirmeyin\./);
+    expect(bolumler).toContainEqual({ ad: 'Son düzeltmeler', durum: 'aktarildi', kaynaklar: [bekleyen.id, duzeltme.id], aktarilan: 2, toplam: 2 });
+    expect(bolumler.find(({ ad }) => ad === 'Plan')).toMatchObject({ durum: 'kisaltildi', kaynaklar: [plan.id] });
+    expect(bolumler.find(({ ad }) => ad === 'Başkanın son sözü')).toMatchObject({ durum: 'yok', aktarilan: 0, toplam: 1 });
+  });
+  it('toplam bütçe dolmasa da adet sınırını kısaltma olarak kaydeder', () => {
+    const todo = o('todo', 'Yapılanlar', { todo: Array.from({ length: 13 }, (_, i) => ({ metin: `Test ${i}`, durum: 'bitti' })) });
+    const { not, bolumler } = devirHazirla([todo], '');
+    expect(not).not.toContain('Test 12');
+    expect(bolumler).toEqual([{ ad: 'Yapılanlar', durum: 'kisaltildi', kaynaklar: [todo.id], aktarilan: 12, toplam: 13 }]);
   });
 });

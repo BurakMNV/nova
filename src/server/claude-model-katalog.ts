@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { query, type ModelInfo } from '@anthropic-ai/claude-agent-sdk';
-import { cleanEnv, findTools } from './runner/env.ts';
+import { claudeOrtami, findTools } from './runner/env.ts';
 
 /** The user's own Claude Code; on Windows the npm shim (.cmd) cannot be spawned, so return the program behind it. */
 export function kuruluClaude(yol = findTools(undefined, ['claude']).claude): string | undefined {
@@ -20,7 +20,7 @@ async function katalogSor(program?: string): Promise<ModelInfo[]> {
   const session = query({
     prompt,
     options: {
-      abortController: controller, env: cleanEnv(), persistSession: false, tools: [], settingSources: [], maxTurns: 1,
+      abortController: controller, env: claudeOrtami(), persistSession: false, tools: [], settingSources: [], maxTurns: 1,
       ...(program ? { pathToClaudeCodeExecutable: program } : {}),
     },
   });

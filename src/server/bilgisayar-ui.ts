@@ -10,6 +10,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ROOT } from './config.ts';
+import { IsciHatasi, uiIscisi } from './pc-isci.ts';
 // @ts-expect-error Tarayıcı modülündeki saf maskeleme yardımcıları.
 import { bulutMetniMaskele as bulutMetniMaskeleHam, hassasVeriTemizle as hassasTemizleHam } from '../../public/alice.js';
 const bulutMetniMaskele = (m: string): string => bulutMetniMaskeleHam(m) as string;
@@ -81,7 +82,7 @@ const TARAYICI_SURECLERI: ReadonlySet<string> = new Set([
 
 const TARAYICI_BASLIK_RE = /(?<![a-z0-9])(?:chrome|google\s+chrome|edge|microsoft\s+edge|firefox|mozilla|brave|opera|vivaldi|safari|tarayici|browser)(?![a-z0-9])/;
 
-const TEHLIKELI_EYLEM_RE = /(?<![a-z0-9])(?:gonder\w*|sil\w*|kaldir\w*|ode(?:me\w*|yin|y\w*|\b)|satin\s+al\w*|onayla\w*|yayinla\w*|paylas\w*|transfer\w*|send\w*|delete\w*|pay(?:ment\w*|now)?\b|buy\w*|publish\w*|confirm\w*)/;
+const TEHLIKELI_EYLEM_RE = /(?<![a-z0-9])(?:gonder(?!i(?:ler|len|lmis))\w*|sil(?!gi|ah|ik|ver|ent|inen|inmis)\w*|kaldir\w*|ode(?:me\w*|yin|y\w*|\b)|satin\s+al\w*|onayla\w*|yayinla(?!nan|nmis)\w*|paylas(?!ilan|ilmis)\w*|transfer\w*|send\w*|delete\w*|pay(?:ment\w*|now)?\b|buy\w*|publish\w*|confirm\w*)/;
 
 const BANKA_ODEME_RE = /(?<![a-z0-9])(?:banka\w*|bankacilik\w*|internet\s+sube\w*|garanti|is\s*bank\w*|akbank|yapi\s*kredi|ziraat|vakifbank|halkbank|qnb|finansbank|denizbank|enpara|papara|teb\b|ing\s+bank|kuveyt\s+turk|odeabank|odeme\w*|checkout|payment\w*|kredi\s+kart\w*|3d\s*secure|3ds\b|iyzico|stripe|paypal|paytr|havale|eft\b|fatura\s+ode\w*|banking|billing)/;
 
@@ -103,7 +104,7 @@ export class BilgisayarUiHatasi extends Error {
 export type BilgisayarUiIstek =
   | { eylem: 'ses'; seviye?: number }
   | { eylem: 'pencereler' }
-  | { eylem: 'incele'; pencere: string }
+  | { eylem: 'incele'; pencere: string; hedef?: string }
   | { eylem: 'tikla'; pencere: string; hedef: string }
   | { eylem: 'yaz'; pencere: string; hedef?: string; metin: string }
   | { eylem: 'tus'; kisayol: string; pencere?: string };
@@ -146,8 +147,8 @@ export interface BilgisayarUiOnaySonucu {
 export type BilgisayarUiSonuc =
   | { ok: true; seviye: number; sessiz: boolean; mesaj: string }
   | { ok: true; pencereler: UiPencere[] }
-  | { ok: true; pencere: { baslik: string; surec: string; pid: number }; ogeler: UiOge[]; kesildi: boolean }
-  | { ok: true; pencere: string; surec?: string; hedef: string; yontem: string }
+  | { ok: true; pencere: { baslik: string; surec: string; pid: number }; ogeler: UiOge[]; kesildi: boolean; toplam: number }
+  | { ok: true; pencere: string; surec?: string; hedef: string; yontem: string; degisti: boolean; mesaj: string }
   | { ok: true; pencere: string; surec?: string; hedef: string; yontem: string; uzunluk: number }
   | { ok: true; kisayol: string; pencere?: string; surec?: string }
   | { ok: false; kod: 'birden_cok_aday'; hata: string; pencere: string; adaylar: UiOge[] }
@@ -180,8 +181,15 @@ export function kisayolIzinliMi(kisayol: string): boolean {
 
 export function tehlikeliEylemMetniMi(metin: string): boolean {
   if (!metin) return false;
-  return TEHLIKELI_EYLEM_RE.test(sade(metin));
+  const etiket = sade(metin.replace(/(\p{Ll}|\d)(\p{Lu})/gu, '$1 $2'));
+  return TEHLIKELI_EYLEM_RE.test(sade(metin)) || TEHLIKELI_EYLEM_RE.test(etiket)
+    // "Hesap Makinesi", "Siparişlerim" ve "Aboneliklerim" yer adıdır; işlem yapan söz fiiliyle aranır.
+    || /\b(?:abone\s*ol\w*|abonelig\w*\s+(?:baslat|iptal)\w*|uyelig\w*\s+(?:baslat|iptal)\w*|uye\s+ol\w*|(?:un)?subscribe\w*|hesa[bp]\w*\s+(?:kapat|sil|degistir|dondur)\w*|(?:close|deactivate|remove)\s+account|siparis\w*\s+(?:ver|tamamla|olustur)\w*|(?:place|complete)\s+(?:your\s+)?order|order\s+now|submit|checkout|remove\w*|purchase\w*)\b/.test(etiket);
 }
+
+/** Enter'ın yazıyı karşı tarafa gönderdiği pencereler. */
+export const mesajlasmaMi = (...parcalar: readonly string[]): boolean =>
+  /(?<![a-z0-9])(?:whatsapp|telegram|discord|slack|messenger|signal|skype|instagram|ms-teams|teams|gmail|outlook)(?![a-z0-9])/.test(sade(parcalar.join(' ')));
 
 const SIFRE_PENCERESI_RE = /(?<![a-z0-9])(?:sifre|sfre|parola|passw|pasw|keepass|bitwarden|1password|lastpass)/;
 
@@ -267,14 +275,37 @@ function ogeTemizle(ham: unknown): UiOge | undefined {
 
 /** Ekranda süren iş durunca o işin açtığı PowerShell de kapanır; arkada tıklamayı tamamlamaz. */
 export const uiIptali = new AsyncLocalStorage<AbortSignal>();
+/** Çağrı ekran görevinin içinden mi geliyor? Katalog o zaman yeni ekran görevi başlatmaz (özyineleme). */
+export const ekranIci = new AsyncLocalStorage<true>();
+/** Katalogdan geçerken doğrulanmış ekran kimliğini veya beklenen arka plan sürecini koru. */
+export const uiPencere = new AsyncLocalStorage<{ pencereKimligi: string } | { beklenenSurec: string }>();
 
-function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBetikCalistir {
-  return (istek, kontrol) => new Promise((coz, red) => {
-    const payloadB64 = Buffer.from(JSON.stringify({ ...istek, ...kontrol }), 'utf8').toString('base64');
-    const outDosya = path.join(tmpdir(), `orkestra-ui-${process.pid}-${randomUUID()}.json`);
+const isci = uiIscisi(path.join(ROOT, 'scripts', 'ui-otomasyon.ps1'));
+
+function varsayilanBetikCalistir(betikYolu: string | undefined, zamanAsimiMs: number): UiBetikCalistir {
+  return async (istek, kontrol) => {
+    const veri = { ...istek, ...kontrol, ...uiPencere.getStore() };
     const sureMs = istek.eylem === 'ses' ? Math.min(zamanAsimiMs, UI_SES_ZAMAN_ASIMI_MS)
       // Harfler tek tek gider; uzun metne uzun süre.
       : istek.eylem === 'yaz' ? zamanAsimiMs + istek.metin.length * 20 : zamanAsimiMs;
+    if (betikYolu !== undefined) return tekSefer(betikYolu, veri, sureMs, kontrol?.denetle);
+    try {
+      return await isci.calistir(veri, sureMs, uiIptali.getStore());
+    } catch (e) {
+      if (!(e instanceof IsciHatasi)) throw e;
+      if (e.kod === 'iptal') throw new BilgisayarUiHatasi(499, 'UI otomasyonu durduruldu.', e.kod);
+      if (e.kod === 'zaman_asimi') throw new BilgisayarUiHatasi(504, 'UI otomasyonu zaman aşımına uğradı.', e.kod);
+      if (e.kod === 'gecersiz_json') throw new BilgisayarUiHatasi(502, 'UI otomasyonu yanıtı doğrulanamadı.', e.kod);
+      throw new BilgisayarUiHatasi(500, 'UI otomasyonu kesildi. İşlem tekrarlanmadı.', e.kod);
+    }
+  };
+}
+
+// Özel betiklerin mevcut -PayloadBase64 / -OutFile sözleşmesi korunur.
+function tekSefer(betikYolu: string, veri: BilgisayarUiIstek, sureMs: number, denetle?: boolean): Promise<Record<string, unknown>> {
+  return new Promise((coz, red) => {
+    const payloadB64 = Buffer.from(JSON.stringify(veri), 'utf8').toString('base64');
+    const outDosya = path.join(tmpdir(), `orkestra-ui-${process.pid}-${randomUUID()}.json`);
     const temizle = () => {
       try { rmSync(outDosya, { force: true }); } catch { /* geçici dosya */ }
     };
@@ -306,7 +337,7 @@ function varsayilanBetikCalistir(betikYolu: string, zamanAsimiMs: number): UiBet
         try {
           const veri = JSON.parse(metin) as Record<string, unknown>;
           if (!veri || typeof veri !== 'object') throw new Error('bos');
-          if (kontrol?.denetle && veri.ok !== false && veri.denetim !== true) throw new Error('denetim_yok');
+          if (denetle && veri.ok !== false && veri.denetim !== true) throw new Error('denetim_yok');
           coz(veri);
         } catch {
           red(new BilgisayarUiHatasi(502, 'UI otomasyonundan geçersiz JSON yanıt geldi.', 'gecersiz_json'));
@@ -324,9 +355,8 @@ export class BilgisayarUi {
 
   constructor(secenek: BilgisayarUiSecenek = {}) {
     this.platform = secenek.platform ?? process.platform;
-    const betikYolu = secenek.betikYolu ?? path.join(ROOT, 'scripts', 'ui-otomasyon.ps1');
     const zamanAsimiMs = secenek.zamanAsimiMs ?? UI_ZAMAN_ASIMI_MS;
-    this.calistirici = secenek.calistir ?? varsayilanBetikCalistir(betikYolu, zamanAsimiMs);
+    this.calistirici = secenek.calistir ?? varsayilanBetikCalistir(secenek.betikYolu, zamanAsimiMs);
     this.gunlukYaz = secenek.gunlukYaz;
     this.ekKritikKontrol = secenek.ekKritikKontrol;
   }
@@ -409,6 +439,9 @@ export class BilgisayarUi {
       );
     }
 
+    if (istek.eylem === 'tikla' && hassasAlanAdiMi(istek.hedef)) {
+      throw new BilgisayarUiHatasi(403, 'Hassas alana tıklanmadı.', 'parola_reddedildi');
+    }
     if (istek.eylem === 'tikla' && this.kritikMi(istek.hedef, ekKritik)) {
       return this.onaySonucu(
         'tikla',
@@ -420,7 +453,8 @@ export class BilgisayarUi {
     }
 
     if (istek.eylem === 'yaz') {
-      if ((istek.hedef && this.kritikMi(istek.hedef, ekKritik)) || this.kritikMi(istek.metin, ekKritik)) {
+      // Yazılan söz işlem değildir ("süt al, mektubu gönder" notu sorulmaz).
+      if (istek.hedef && this.kritikMi(istek.hedef, ekKritik)) {
         return this.onaySonucu(
           'yaz',
           'kritik_metin',
@@ -445,6 +479,9 @@ export class BilgisayarUi {
           : istek;
       const giris = temizIstek.eylem === 'tus' || temizIstek.eylem === 'yaz';
       ham = await this.calistirici(temizIstek, giris ? { denetle: true } : undefined);
+      // Mesaj uygulamasında Enter ya da satır sonu yazıyı karşı tarafa gönderir: terminal gibi bir kez sorulur.
+      const gonderir = (temizIstek.eylem === 'tus' && /(?:^|\+)enter$/.test(temizIstek.kisayol))
+        || (temizIstek.eylem === 'yaz' && /[\r\n]/.test(temizIstek.metin));
       if (giris && (ham.denetim === true || terminalMi(String(ham.surec ?? ''), String(ham.pencere ?? '')))) {
         const baslik = String(ham.pencere ?? '');
         const surec = String(ham.surec ?? '');
@@ -453,17 +490,18 @@ export class BilgisayarUi {
         if (!kimlik || !surec) throw new BilgisayarUiHatasi(403, 'Hedef pencere doğrulanamadı.');
         const terminal = terminalMi(surec, baslik) || ham.terminal === true;
         const izin = JSON.stringify([kimlik, surec, baslik, ham.pano]);
-        if (terminal && izin !== cagriSecenek?.izin) {
+        const mesaj = gonderir && mesajlasmaMi(surec, baslik);
+        if ((terminal || mesaj) && izin !== cagriSecenek?.izin) {
           const yapistir = temizIstek.eylem === 'tus' && temizIstek.kisayol === 'ctrl+v';
           if (yapistir && (typeof ham.pano !== 'string' || !ham.pano || metinHassasVeriIcerirMi(ham.pano))) {
             throw new BilgisayarUiHatasi(403, 'Pano metni güvenle doğrulanamadı.');
           }
           const ayrinti = temizIstek.eylem === 'yaz' ? JSON.stringify(temizIstek.metin)
             : temizIstek.kisayol + (yapistir ? ' · ' + JSON.stringify(ham.pano) : '');
-          return { ok: false, onayGerekli: true, neden: 'terminal', pencere: baslik, tekrar: {}, izin,
+          return { ok: false, onayGerekli: true, neden: terminal ? 'terminal' : 'mesaj_gonderir', pencere: baslik, tekrar: {}, izin,
             ozet: `${surec} · ${JSON.stringify(baslik)}`, mesaj: `${temizIstek.eylem} · ${ayrinti}` };
         }
-        if (cagriSecenek?.izin && !terminal) throw new BilgisayarUiHatasi(409, 'Hedef pencere değişti. Yeniden deneyin.');
+        if (cagriSecenek?.izin && !terminal && !mesaj) throw new BilgisayarUiHatasi(409, 'Hedef pencere değişti. Yeniden deneyin.');
         ham = await this.calistirici(temizIstek, { kimlik, onayli: terminal });
         if (ham.denetim) throw new BilgisayarUiHatasi(409, 'Pencere veya pano değişti. Yeniden deneyin.');
       }
@@ -556,9 +594,10 @@ export class BilgisayarUi {
         .map(ogeTemizle)
         .filter((o): o is UiOge => Boolean(o))
         .slice(0, UI_AZAMI_OGE);
-      const kesildi = ham.kesildi === true;
+      const toplam = typeof ham.toplam === 'number' ? ham.toplam : Array.isArray(ham.ogeler) ? ham.ogeler.length : 0;
+      const kesildi = ham.kesildi === true || toplam > ogeler.length;
       this.gunlugeKaydet('incele', baslik, `tamam (${ogeler.length} öğe)`);
-      return { ok: true, pencere: { baslik, surec, pid }, ogeler, kesildi };
+      return { ok: true, pencere: { baslik, surec, pid }, ogeler, kesildi, toplam };
     }
 
     if (istek.eylem === 'tikla') {
@@ -571,6 +610,8 @@ export class BilgisayarUi {
         ...(typeof ham.surec === 'string' && ham.surec ? { surec: kisalt(ham.surec, 60) } : {}),
         hedef,
         yontem,
+        degisti: ham.degisti === true,
+        mesaj: ham.degisti === true ? 'Bastım, pencere veya öğe değişti.' : 'Bastım, sonucu doğrulayamadım.',
       };
     }
 

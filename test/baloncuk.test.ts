@@ -24,8 +24,22 @@ describe('Nova kartları', () => {
     const an=Date.parse('2026-12-15T10:00Z');
     const is=(durum:string,saat:number)=>({durum,bitti:new Date(an-saat*3600000).toISOString()});
     const sonuc=gorevAnalizi([{durum:'calisiyor'},{durum:'bekliyor'},is('tamam',24),is('tamam',25),
-      is('hata',-1),is('ihlal',1),is('yarida',4),is('kapali',0)],an);
+      is('hata',-1),is('ihlal',1),is('yarida',4),is('kapali',0)],[{id:'k'}],an);
     expect(sonuc.map((v:{deger:number})=>v.deger)).toEqual([1,1,1,2]);
+  });
+  it('Sabah özetim son 24 saatte turu biten başkan işlerini de biten/sorunlu sayar (bulgu 18c)', () => {
+    const an = Date.parse('2026-12-15T10:00Z');
+    const t = (saat: number) => new Date(an - saat * 3600000).toISOString();
+    const isler = [
+      { id: 'c1', tur: 'baskan', durum: 'bekliyor', sonHareket: t(2), etkinlik: [{ tur: 'operator', metin: 'a' }, { tur: 'sonuc', turSonucu: 'tamam' }] },
+      { id: 'c2', tur: 'baskan', durum: 'bekliyor', sonHareket: t(3), etkinlik: [{ tur: 'operator', metin: 'b' }, { tur: 'sonuc', turSonucu: 'hata' }] },
+      { id: 'c3', tur: 'baskan', durum: 'bekliyor', sonHareket: t(1), etkinlik: [{ tur: 'operator', metin: '1' }, { tur: 'sonuc', turSonucu: 'tamam' }, { tur: 'operator', metin: '2' }, { tur: 'metin', metin: 'Durduruldu.' }] },
+      { id: 'c4', tur: 'baskan', durum: 'bekliyor', sonHareket: t(30), etkinlik: [{ tur: 'sonuc', turSonucu: 'tamam' }] },
+    ];
+    const sonuc = gorevAnalizi(isler, [], an);
+    expect(sonuc.map((v: { etiket: string; deger: number }) => [v.etiket, v.deger])).toEqual([
+      ['Çalışıyor', 0], ['Karar bekliyor', 0], ['Biten · 24 sa', 1], ['Sorun · 24 sa', 1],
+    ]);
   });
   it('düz yanıtlar sohbet başına tek kartta toplanır, kart projeye göre gruplanır',()=>{
     const a=sohbetKimligi({proje:'C:\\work\\kuafor',isId:'is1',baslik:'Randevu sayfası\nayrıntı'});

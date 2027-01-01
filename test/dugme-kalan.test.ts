@@ -141,7 +141,7 @@ describe('1. Analiz sekmesi şerit tavanı neonSerit ile uyumludur', () => {
       gunBasi: (t: number) => t,
       bitis: () => new Date().toISOString(),
       isGorunenDurum: () => 'tamam',
-      sorunlar: new Set(['hata']),
+      haftaKayitlari: () => [],
       birlesikBekleyenler: () => [],
       ajanlar: { claude: 'Claude', gpt: 'GPT', neon: 'Gemini' },
       ajanRenkAnahtari: (a: string) => a,
@@ -452,6 +452,7 @@ describe('6. Electron uyandırma köprüsü doğru kanal ve değerlerle çağrı
       $: (id: string) => elemanlar.get(id) ?? null,
       demo: false,
       masaustuUyandirma,
+      ilkTercih: () => {}, arkaDinle: false,
       tepsiDegisti: () => {},
       window: { close: () => { kapandi++; } },
     });

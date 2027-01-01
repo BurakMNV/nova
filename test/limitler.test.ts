@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { kotaHavuzu } from '../src/server/baskan.ts';
 import { butceCiktisiniCoz, claudeLimitiOlustur, claudeModHesapla, LimitlerKaynagi } from '../src/server/kaynaklar/limitler.ts';
 
 const geciciKlasorler: string[] = [];
@@ -92,7 +93,8 @@ describe('butceCiktisiniCoz', () => {
 
     const cozum = butceCiktisiniCoz(raw);
     expect(cozum.gpt?.mod).toBe('DUR');
-    expect(cozum.gpt?.not).toBe('Codex kotası bitti, 42 dk sonra açılır');
+    // Bilinen yenilenme saati (resetsAt) varken çelişen "42 dk sonra açılır" yazılmaz.
+    expect(cozum.gpt?.not).toBe('GPT kotası doldu');
     expect(cozum.gpt?.bes.kullanilan).toBe(42);
     expect(cozum.gemini?.mod).toBe('BOL');
     expect(cozum.gemini?.hafta.gecen).toBe(10);
@@ -102,10 +104,88 @@ describe('butceCiktisiniCoz', () => {
       bolusum: 'GPT dolu: her şey Gemini\'a',
       baskan: 'yönet, denetle, test et',
     });
+
+    // Yenilenme saati bilinmiyorsa codexBlock bekleme süresi notta görünür.
+    const sifirsiz = butceCiktisiniCoz(JSON.stringify({
+      t: '2026-12-09T19:00:00.000Z',
+      codex: { short: { used: 100 }, week: { used: 40 }, ageMin: 1, mode: 'DUR' },
+      codexBlock: 42,
+    }));
+    expect(sifirsiz.gpt?.not).toBe('GPT kotası bitti, 42 dk sonra açılır');
+  });
+
+  it('bulgu 20(b): ayrintiOku sesli özet ve plan notunda Neon yerine Gemini yazar', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-limit-ad-'));
+    geciciKlasorler.push(dir);
+    const budgetScript = path.join(dir, 'budget-ad.mjs');
+    writeFileSync(budgetScript, `console.log(JSON.stringify({
+      codex: { short: { used: 20 }, week: { used: 10 }, mode: 'BOL' },
+      neon: { short: { used: 30 }, week: { used: 15 }, mode: 'BOL' },
+    }));`);
+    const kaynak = new LimitlerKaynagi({ budgetScript, dataDir: dir, canliClaudeOku: async () => ({ available: true, readAt: new Date().toISOString(), fiveHourPct: 5, weekPct: 5 }), onChange: () => {} });
+    try {
+      const eksik = await kaynak.ayrintiOku({ yenile: false });
+      expect(eksik.sesliOzet).toContain('Gemini:');
+      expect(eksik.sesliOzet).not.toContain('Neon');
+      expect(eksik.planNotu).toContain('Gemini');
+      expect(eksik.planNotu).not.toContain('Neon');
+      await kaynak.yenile();
+      const dolu = await kaynak.ayrintiOku({ yenile: false });
+      expect(dolu.sesliOzet).toContain('Gemini (BOL)');
+      expect(dolu.sesliOzet).not.toContain('Neon');
+    } finally {
+      await kaynak.kapat();
+    }
   });
 });
 
 describe('LimitlerKaynagi bütçe bildirimi', () => {
+  it('Bölüm 5.6: süresi dolan kotayı ses ve iş dağıtımından çıkarır, yeniden ölçer', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-limit-yenilenme-'));
+    geciciKlasorler.push(dir);
+    const an = Date.parse('2026-12-30T12:00:00Z');
+    const sifir = new Date(an + 1000).toISOString();
+    const budgetScript = path.join(dir, 'budget-fake.mjs');
+    writeFileSync(budgetScript, `console.log(JSON.stringify({
+      codex: { short: { used: 100, resetsAt: ${JSON.stringify(sifir)} }, week: { used: 10 }, mode: 'DUR' },
+      neon: { short: { used: 100 }, week: { used: 10 }, mode: 'DUR' },
+      codexBlock: 1,
+      plan: { gptLanes: 0, neonLanes: 2, split: 'GPT dolu', baskan: 'yönet' },
+    }));`);
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(an);
+    const canliClaudeOku = vi.fn(async () => ({
+      readAt: new Date().toISOString(), fiveHourPct: 100, fiveHourResetsAt: sifir, weekPct: 10,
+    }));
+    const kaynak = new LimitlerKaynagi({ budgetScript, dataDir: dir, canliClaudeOku, onChange: () => {} });
+    try {
+      kaynak.baslat();
+      await kaynak.yenile();
+      expect(kotaHavuzu(kaynak.limitler()).map((h) => h.durum)).toEqual(['dolu', 'dolu', 'dolu']);
+      expect(kaynak.plan()?.gptSerit).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      const ayrinti = await kaynak.ayrintiOku({ yenile: false, ajan: 'gpt' });
+      expect(ayrinti.limitler[0]?.besSaat).toMatchObject({ durum: 'pencere_gecmis', kullanilanYuzde: null, kalanYuzde: null });
+      expect(ayrinti.sesliOzet).toContain('yenilendi, ölçüm bekleniyor');
+      expect(ayrinti.sesliOzet).not.toMatch(/%0 kaldı|dolu|\bDUR\b/);
+      expect(kotaHavuzu(kaynak.limitler()).map((h) => h.durum)).toEqual(['uygun', 'uygun', 'dolu']);
+      // Geçmiş saat 'sonraki yenilenme' diye söylenmez.
+      expect(kotaHavuzu(kaynak.limitler()).map((h) => h.yenilenme)).toEqual([undefined, undefined, undefined]);
+      expect(kaynak.plan()).toBeUndefined();
+      expect(canliClaudeOku).toHaveBeenCalledTimes(2);
+      await kaynak.ayrintiOku();
+      expect(canliClaudeOku).toHaveBeenCalledTimes(2);
+      kaynak.claudeOkumaKabul({ readAt: new Date().toISOString(), fiveHourPct: 17,
+        fiveHourResetsAt: new Date(Date.now() + 3600_000).toISOString() }, false);
+      expect(kaynak.limitler().claude?.bes).toMatchObject({ kullanilan: 17 });
+      expect(kaynak.limitler().claude?.bes.okunamadi).toBeUndefined();
+    } finally {
+      await kaynak.kapat();
+      vi.useRealTimers();
+    }
+  });
+
   it('bütçe betiği bitince onChange hemen çağrılır ve limitler güncellenir', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-limit-'));
     geciciKlasorler.push(dir);

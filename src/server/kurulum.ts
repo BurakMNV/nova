@@ -5,6 +5,7 @@ import { configGuncelle, VERI_KOKU, yolAc } from './config.ts';
 import { yolAnahtari } from './proje.ts';
 import { asistanAyarOku, asistanAyarYaz, AsistanAyarSema, LIVE_SESLERI } from './asistan-ayar.ts';
 import { sistemIstemiKur, sonIstemOku } from './alice.ts';
+import { agYoluMu } from './klasor.ts';
 import { adresDuzelt, BulutModelHatasi, SES_SIRKETLERI, sesAnahtariniDene, sesBilgisi, sirketTani } from './bulut-model.ts';
 import {
   ANAHTAR_ADI, anahtarBicimiGecerli, anahtarDogrula, BaglamPaketleri, ekipDurumuOku, envAnahtarYaz, klasorMu, type Saglayici,
@@ -103,6 +104,7 @@ export async function kurulumApi(app: FastifyInstance, secenek: KurulumSecenek =
   app.post('/api/kurulum/proje-koku', async (req, reply) => {
     if (!yerelMi(req.ip)) return reply.code(403).send({ hata: 'Yalnız bu bilgisayardan.' });
     const yol = String((req.body as { yol?: unknown } | undefined)?.yol ?? '').trim();
+    if (agYoluMu(yol)) return reply.code(400).send({ hata: 'Ağ klasörü eklenemez; bu bilgisayardaki bir klasörü seç.' });
     if (!path.isAbsolute(yol) || !klasorMu(yol)) return reply.code(400).send({ hata: 'Var olan bir klasörün tam yolunu yaz.' });
     const dosya = path.join(kok, 'config.json');
     const ayni = (a: string) => yolAnahtari(yolAc(a)) === yolAnahtari(yol);

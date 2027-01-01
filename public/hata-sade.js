@@ -14,7 +14,7 @@ export function hataAcikla(is = {}) {
   if (is.durum === 'ihlal') return { ne: 'İş bitti ama izin verilen klasörün dışında bir dosyaya dokundu.', yap: 'İşi aç, değişen dosyalara bak.' };
   // Özet, ajanın kendi raporu olabilir; içindeki kelimeler hatanın sebebi sayılmaz.
   const metin = String(is.hata || '');
-  if (is.cikis === 9) return { ne: KURALLAR[0][1], yap: KURALLAR[0][2] };
+  if (is.durum === 'kota' || is.cikis === 9) return { ne: KURALLAR[0][1], yap: KURALLAR[0][2] };
   for (const [desen, ne, yap] of KURALLAR) if (desen.test(metin)) return { ne, yap };
   if (is.durum === 'yarida') return { ne: 'İş bitmeden kapandı. Uygulama ya da bilgisayar kapanmış olabilir.', yap: 'Hâlâ gerekiyorsa yeniden gönder.' };
   if (is.raporVar || is.ozet) return { ne: 'İş sonuna kadar gitti ama son kontrolü geçemedi.', yap: 'İşi aç, raporda neyin eksik kaldığına bak.' };

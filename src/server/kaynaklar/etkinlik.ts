@@ -570,6 +570,8 @@ function etkinlikHazirla(yeni: Omit<Etkinlik, 'id'> & { id?: string }): Etkinlik
   if (yeni.arac) hazir.arac = { ...yeni.arac };
   if (yeni.fark !== undefined) hazir.fark = bastanKes(yeni.fark, FARK_SINIRI);
   if (yeni.gorsel !== undefined && yeni.gorsel > 0) hazir.gorsel = yeni.gorsel;
+  if (yeni.gorunen !== undefined) hazir.gorunen = tamMetin(yeni.gorunen, 8000);
+  if (yeni.soruYaniti) hazir.soruYaniti = true;
   if (yeni.todo !== undefined) hazir.todo = yeni.todo.map((t) => ({ ...t }));
   if (yeni.plan) hazir.plan = planBilgisiOlustur(yeni.plan.tamMetin ?? yeni.plan.metin, yeni.plan.durum);
   if (yeni.izin) hazir.izin = { ...yeni.izin };

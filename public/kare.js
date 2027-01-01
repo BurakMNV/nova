@@ -51,3 +51,145 @@ export function sahneKoptu(kur) {
   };
   dene();
 }
+
+// Hareket hep açık kalır: görünür pencere odak dışında donmaz, yalnız yavaşlar (tam örtülünce document.hidden durdurur).
+export const ODAK_DUR_GECIKME_MS = Infinity;
+export const ODAK_YAVASLA_MS = 1200;
+export const ODAK_DISI_AZAMI_FPS = 12;
+const ETKIN_SESLER = new Set(['konusuyor', 'dinliyor', 'dusunuyor', 'calisiyor', 'baglaniyor']);
+
+function gorunurOgeVar(secici) {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return false;
+  for (const el of document.querySelectorAll(secici)) {
+    if (!el.closest?.('[hidden]')) return true;
+  }
+  return false;
+}
+
+/** Konuşma sürüyorsa ya da görünür çalışan iş varsa sahne durmaz; düşük hızda sürer. */
+export function sahneEtkinMi() {
+  if (typeof document === 'undefined') return false;
+  const cekirdek = typeof document.getElementById === 'function' ? document.getElementById('cekirdek') : null;
+  const ses = cekirdek?.dataset?.ses || 'uyku';
+  if (ETKIN_SESLER.has(ses)) return true;
+  return gorunurOgeVar('.profil[data-state="calisiyor"], .ajan-kart[data-calisiyor="true"], .is[data-durum="calisiyor"]');
+}
+
+/**
+ * Pencere odak dışı kaldığında sahneyi yönetir:
+ * - Konuşma veya görünür iş varsa en çok 12 FPS ile sürer.
+ * - İkisi de yoksa 5 sn sonra (son 1,2 sn yumuşak yavaşlayarak) son karede durur.
+ * - Odak dönünce ya da konuşma/iş başlayınca anında sürer.
+ */
+export function odakYoneticisi({
+  etkinMi = sahneEtkinMi,
+  gecikmeMs = ODAK_DUR_GECIKME_MS,
+  yavaslaMs = ODAK_YAVASLA_MS,
+  azamiFps = ODAK_DISI_AZAMI_FPS,
+  signal,
+  onDegisim = () => {},
+} = {}) {
+  let odakli = typeof document !== 'undefined' && typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+  let durdu = false;
+  let beklemeBas = null;
+  let zamanlayici;
+
+  function zamanlayiciTemizle() {
+    if (zamanlayici !== undefined) {
+      clearTimeout(zamanlayici);
+      zamanlayici = undefined;
+    }
+    beklemeBas = null;
+  }
+
+  function durum() {
+    return { odakli, durdu, azamiFps: odakli ? Infinity : azamiFps };
+  }
+
+  function guncelle() {
+    if (signal?.aborted) return;
+    if (odakli || (typeof document !== 'undefined' && document.hidden)) {
+      const eskiDurdu = durdu;
+      durdu = false;
+      zamanlayiciTemizle();
+      if (eskiDurdu) onDegisim(durum());
+      return;
+    }
+    if (etkinMi()) {
+      const eskiDurdu = durdu;
+      durdu = false;
+      zamanlayiciTemizle();
+      if (eskiDurdu) onDegisim(durum());
+      return;
+    }
+    if (durdu || zamanlayici !== undefined || !Number.isFinite(gecikmeMs)) return;
+    beklemeBas = performance.now();
+    zamanlayici = setTimeout(() => {
+      zamanlayici = undefined;
+      beklemeBas = null;
+      if (signal?.aborted || odakli || (typeof document !== 'undefined' && document.hidden) || etkinMi()) return;
+      durdu = true;
+      onDegisim(durum());
+    }, gecikmeMs);
+  }
+
+  function odakAyarla(yeni) {
+    if (odakli === yeni) {
+      guncelle();
+      return;
+    }
+    odakli = yeni;
+    if (odakli) {
+      durdu = false;
+      zamanlayiciTemizle();
+      onDegisim(durum());
+    } else {
+      onDegisim(durum());
+      guncelle();
+    }
+  }
+
+  function hizCarpani(simdi = performance.now()) {
+    if (durdu) return 0;
+    if (odakli || beklemeBas === null) return 1;
+    const kalan = beklemeBas + gecikmeMs - simdi;
+    if (kalan >= yavaslaMs) return 1;
+    if (kalan <= 0) return 0;
+    const oran = kalan / yavaslaMs;
+    return oran * oran;
+  }
+
+  const onBlur = () => odakAyarla(false);
+  const onFocus = () => odakAyarla(true);
+  const onVisibility = () => {
+    if (typeof document !== 'undefined' && !document.hidden && typeof document.hasFocus === 'function') {
+      odakli = document.hasFocus();
+    }
+    guncelle();
+  };
+  const onEtkinlik = () => guncelle();
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('blur', onBlur, { signal });
+    window.addEventListener('focus', onFocus, { signal });
+    window.addEventListener('orkestra:render-sonra', onEtkinlik, { signal });
+    window.addEventListener('orkestra:nabiz', onEtkinlik, { signal });
+    window.addEventListener('orkestra:teslim', onEtkinlik, { signal });
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibility, { signal });
+    document.addEventListener('alice-durum', onEtkinlik, { signal });
+  }
+  signal?.addEventListener('abort', zamanlayiciTemizle, { once: true });
+
+  guncelle();
+
+  return {
+    odakli: () => odakli,
+    durdu: () => durdu,
+    azamiFps: () => (odakli ? Infinity : azamiFps),
+    hizCarpani,
+    tazele: guncelle,
+    kapat: zamanlayiciTemizle,
+  };
+}

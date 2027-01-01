@@ -43,7 +43,7 @@ function geciciKlasor(onek = 'nova-telefon-test-'): string {
 afterEach(() => {
   sorgu.mockReset();
   while (geciciKlasorler.length > 0) {
-    rmSync(geciciKlasorler.pop()!, { recursive: true, force: true });
+    rmSync(geciciKlasorler.pop()!, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -284,6 +284,100 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
     }
   });
 
+  it('G5 · bekleyen kartlarda parola gizlenir, yanıt ajana asıl metinle gider', async () => {
+    const sorular = [{ question: 'Parola: Kirmizi42! ile gireyim mi?', options: [{ label: 'Evet, şifre: Kirmizi42!' }, { label: 'Hayır' }] }];
+    let giden: unknown;
+    const r = telefonPilotKur({ dosya: ':memory:', koken: origin, cihazAdi: 'PC', bag: {
+      ...sahteBag(),
+      bekleyenler: () => [
+        { tur: 'soru', isId: 'is-1', id: 's1', sorular },
+        { tur: 'izin', isId: 'is-1', id: 'i1', arac: 'Bash', tam: 'giris --not "parola: Kirmizi42!"' },
+        { tur: 'plan', isId: 'is-1', id: 'p1', tam: 'Sunucuya gir. Şifre: Kirmizi42!' },
+      ],
+      soruCevapla: (_is, _soru, cevaplar) => { giden = cevaplar; },
+    } });
+    try {
+      const token = await esle(r);
+      const durum = await r.app.inject({ url: '/durum', headers: headers(token) });
+      expect(durum.body).not.toContain('Kirmizi42');
+      const kart = durum.json().isler.find((is: { id: string }) => is.id === 'is-1').bekleyen;
+      expect(kart).toHaveLength(3);
+      const soru = kart[0].sorular[0];
+      const yanit = await r.app.inject({
+        method: 'POST', url: '/islem', headers: headers(token),
+        payload: { id: randomUUID(), islem: 'soru', is: 'is-1', onay: 's1', cevaplar: { [soru.question]: soru.options[0].label } },
+      });
+      expect(yanit.statusCode).toBe(200);
+      expect(giden).toEqual({ [sorular[0]!.question]: sorular[0]!.options[0]!.label });
+    } finally {
+      await r.app.close();
+    }
+  });
+
+  it('G5 · süzülmüş seçenek alt dizge çakışmasında ve serbest yanıtta yanlış sırrı basmaz (tek ve çok seçmeli)', async () => {
+    const tekSoru = {
+      question: 'Hangi yapılandırma?',
+      options: [
+        { label: 'şifre: Alfa1111!' },
+        { label: 'Evet, şifre: Beta2222! kullan' },
+      ],
+    };
+    const cokSoru = {
+      question: 'Hangileri uygulansın?',
+      multiSelect: true,
+      options: [
+        { label: 'şifre: Alfa1111!' },
+        { label: 'Evet, şifre: Beta2222! kullan' },
+      ],
+    };
+    const gidenler: Array<Record<string, string>> = [];
+    const r = telefonPilotKur({ dosya: ':memory:', koken: origin, cihazAdi: 'PC', bag: {
+      ...sahteBag(),
+      bekleyenler: () => [
+        { tur: 'soru', isId: 'is-1', id: 's-tek', sorular: [tekSoru] },
+        { tur: 'soru', isId: 'is-1', id: 's-cok', sorular: [cokSoru] },
+      ],
+      soruCevapla: (_is, _soru, cevaplar) => { gidenler.push(cevaplar); },
+    } });
+    try {
+      const token = await esle(r);
+      const durum = await r.app.inject({ url: '/durum', headers: headers(token) });
+      expect(durum.body).not.toContain('Alfa1111');
+      expect(durum.body).not.toContain('Beta2222');
+      const kartlar = durum.json().isler.find((is: { id: string }) => is.id === 'is-1').bekleyen;
+      const tekG = kartlar[0].sorular[0];
+      const cokG = kartlar[1].sorular[0];
+
+      // 1. Tek seçmeli: ikinci seçenek (ilkinin süzülmüş metnini alt dizge olarak taşır) kendi sırrını almalı.
+      expect((await r.app.inject({
+        method: 'POST', url: '/islem', headers: headers(token),
+        payload: { id: randomUUID(), islem: 'soru', is: 'is-1', onay: 's-tek', cevaplar: { [tekG.question]: tekG.options[1].label } },
+      })).statusCode).toBe(200);
+      expect(gidenler[0]).toEqual({ [tekSoru.question]: 'Evet, şifre: Beta2222! kullan' });
+
+      // 2. Serbest yanıt süzülmüş seçenek metnini içerse bile gizli değer enjekte edilmemeli.
+      expect((await r.app.inject({
+        method: 'POST', url: '/islem', headers: headers(token),
+        payload: { id: randomUUID(), islem: 'soru', is: 'is-1', onay: 's-tek', cevaplar: { [tekG.question]: `${tekG.options[0].label} istemiyorum` } },
+      })).statusCode).toBe(200);
+      expect(gidenler[1]).toEqual({ [tekSoru.question]: `${tekG.options[0].label} istemiyorum` });
+
+      // 3. Çok seçmeli: ikinci seçenek + serbest metin birlikte gelince her parça doğru çözülmeli.
+      expect((await r.app.inject({
+        method: 'POST', url: '/islem', headers: headers(token),
+        payload: {
+          id: randomUUID(), islem: 'soru', is: 'is-1', onay: 's-cok',
+          cevaplar: { [cokG.question]: `${cokG.options[0].label}, ${cokG.options[1].label}, ${cokG.options[0].label} yok` },
+        },
+      })).statusCode).toBe(200);
+      expect(gidenler[2]).toEqual({
+        [cokSoru.question]: `şifre: Alfa1111!, Evet, şifre: Beta2222! kullan, ${cokG.options[0].label} yok`,
+      });
+    } finally {
+      await r.app.close();
+    }
+  });
+
   it('çoklu cihaz: yalnız birinin iptali tüm uçlarda 401, 30 gün kullanılmayan düşer, 10 cihaz sınırı çalışır', async () => {
     let t = 2_000_000_000_000;
     const r = telefonPilotKur({ dosya: ':memory:', koken: origin, cihazAdi: 'PC', bag: sahteBag(), saat: () => t });
@@ -368,7 +462,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
     let r = telefonPilotKur({ dosya, koken: origin, cihazAdi: 'PC', bag, saat: () => t });
     try {
       await r.pinAyarla(GECERLI_PIN);
-      const token = await esle(r, 'Burak Tel');
+      const token = await esle(r, 'Demo Tel');
 
       // PIN hiç gelmezse 403 pin-gerekli ve aynı id tüketilmez
       const ortakId = randomUUID();
@@ -430,7 +524,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       // Cihaz kilitliyken listelemede kilitli:true görünür ve başka bir cihaz etkilenmez
       const digerToken = await esle(r, 'Diğer Tel');
       const kilitliListe = r.depo.cihazListele(t);
-      expect(kilitliListe.find((c) => c.ad === 'Burak Tel')?.kilitli).toBe(true);
+      expect(kilitliListe.find((c) => c.ad === 'Demo Tel')?.kilitli).toBe(true);
       expect(kilitliListe.find((c) => c.ad === 'Diğer Tel')?.kilitli).toBeUndefined();
       const digerBaslat = await r.app.inject({
         method: 'POST',
@@ -644,6 +738,17 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       });
       expect(gptPinli.statusCode).toBe(200);
 
+      // PIN'siz gönderilirken iş GPT'ye geçerse aynı istek PIN ile yeniden gidebilir
+      const gecis = { id: randomUUID(), islem: 'mesaj', is: 'is-claude', metin: 'durumu kontrol et' };
+      const asilIsler = bag.isler;
+      let okuma = 0;
+      bag.isler = () => asilIsler().map((is) => (is.id === 'is-claude' && ++okuma > 1 ? { ...is, ajan: 'gpt' as const } : is));
+      const gecisPinsiz = await r.app.inject({ method: 'POST', url: '/islem', headers: headers(token), payload: gecis });
+      expect(gecisPinsiz.json().kod).toBe('pin-gerekli');
+      const gecisPinli = await r.app.inject({ method: 'POST', url: '/islem', headers: headers(token), payload: { ...gecis, pin: GECERLI_PIN } });
+      expect(gecisPinli.statusCode).toBe(200);
+      bag.isler = asilIsler;
+
       // Claude'da kritikIs() metni PIN ister
       expect(kritikIs('Veritabanını sil')).toBe(true);
       const kritikPinsiz = await r.app.inject({
@@ -740,10 +845,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
 
       // Paralel iki aynı istek
       const ilk = gonder();
-      for (let i = 0; calismaSayisi === 0 && i < 100; i++) {
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-      expect(calismaSayisi).toBe(1);
+      await vi.waitFor(() => expect(calismaSayisi).toBe(1), { interval: 5 });
       const ikinci = gonder();
       birak();
       const [y1, y2] = await Promise.all([ilk, ikinci]);
@@ -814,10 +916,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
         headers: headers(token),
         payload: yarimGovde,
       });
-      for (let i = 0; calismaSayisi === 1 && i < 100; i++) {
-        await new Promise((resolve) => setImmediate(resolve));
-      }
-      expect(calismaSayisi).toBe(2);
+      await vi.waitFor(() => expect(calismaSayisi).toBe(2), { interval: 5 });
       // İkinci bir taze örnek açıp (süreç yeniden başladı varsayımı) aynı dosyada belirsiz gör
       const rYeni = telefonPilotKur({ dosya, koken: origin, cihazAdi: 'PC', bag: bagYarim, saat: () => t });
       try {
@@ -952,7 +1051,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       expect(jobs.get(isId2)?.mod).toBe('plan');
 
       // 2. 4000 karakterden uzun Bash komutu + ekstra alanlar tam görünür, panelin etkinlik sınırı değişmez
-      const uzunKomut = 'echo ' + 'K'.repeat(4500);
+      const uzunKomut = 'echo ' + 'kisa '.repeat(900).trim();
       const ac = new AbortController();
       const izinSoz1 = canUseTool(
         'Bash',
@@ -1007,7 +1106,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       }
 
       // 4. Plan onayında 20.000+ karakterlik plan tamMetin'den kesilmeden gelir; telefon kazanır -> PC 409 alır!
-      const uzunPlanMetni = '# Plan\n' + 'P'.repeat(21_000);
+      const uzunPlanMetni = '# Plan\n' + 'adim '.repeat(4200).trim();
       const planSoz = canUseTool('ExitPlanMode', { plan: uzunPlanMetni }, { toolUseID: 'tu-plan', signal: ac.signal });
       const durumPlan = (await r.app.inject({ url: '/durum', headers: headers(token) })).json();
       const planKart = durumPlan.isler
@@ -1032,7 +1131,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       expect((await planSoz).behavior).toBe('allow');
 
       // 4b. 100.000 karakterden uzun plan: pcden:true, onay 409 pcden, düzelt PIN'siz 200!
-      const devPlan = '# Dev Plan\n' + 'D'.repeat(TELEFON_TAM_SINIR + 200);
+      const devPlan = '# Dev Plan\n' + 'adim '.repeat(TELEFON_TAM_SINIR / 5 + 40).trim();
       const devPlanSoz = canUseTool('ExitPlanMode', { plan: devPlan }, { toolUseID: 'tu-dev-plan', signal: ac.signal });
       const durumDevPlan = (await r.app.inject({ url: '/durum', headers: headers(token) })).json();
       const devPlanKart = durumDevPlan.isler
@@ -1058,7 +1157,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       expect((await devPlanSoz).behavior).toBe('deny');
 
       // 5. 100.000 karakterden uzun komut: pcden:true, onay 409 pcden, red PIN'siz 200!
-      const devKomut = 'X'.repeat(TELEFON_TAM_SINIR + 500);
+      const devKomut = 'kisa '.repeat(TELEFON_TAM_SINIR / 5 + 100).trim();
       const devSoz = canUseTool('Write', { file_path: 'a.txt', content: devKomut }, { toolUseID: 'tu-dev', signal: ac.signal });
       const durumDev = (await r.app.inject({ url: '/durum', headers: headers(token) })).json();
       const devKart = durumDev.isler
@@ -1118,9 +1217,9 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       expect(ikinciCevap.statusCode).toBe(409);
       expect(ikinciCevap.json().kod).toBe('cevaplandi');
 
+    } finally {
       mock.kapat();
       await jobs.shutdown();
-    } finally {
       await pcApp.close();
       await r.app.close();
     }
@@ -1144,7 +1243,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
         method: 'POST',
         url: '/esle',
         headers: headers(),
-        payload: { kod, ad: 'Burak iPhone' },
+        payload: { kod, ad: 'Demo iPhone' },
       });
       const token = esleYanit.json().token as string;
 
@@ -1162,7 +1261,7 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       });
 
       const hamGunluk = readFileSync(gunlukDosyasi, 'utf8');
-      expect(hamGunluk).toContain('Burak iPhone');
+      expect(hamGunluk).toContain('Demo iPhone');
       expect(hamGunluk).not.toContain(GECERLI_PIN);
       expect(hamGunluk).not.toContain('888222');
       expect(hamGunluk).not.toContain(token);
@@ -1272,6 +1371,11 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       expect(iptalYanit.json().cihazlar).toEqual([]);
       expect(iptalYanit.json().gunluk[0].islem).toBe('iptal');
 
+      // G2 · PIN özeti hazırlanırken başka sekme erişimi kapatır.
+      const pinKaydi = anaApp.inject({
+        method: 'POST', url: '/api/telefon/ayar', headers: panelHeaders, payload: { pin: '829541' },
+      }).then(yanit => yanit);
+      await new Promise<void>(resolve => setImmediate(resolve));
       // Kapatma sunucuyu durdurur
       const kapali = await anaApp.inject({
         method: 'POST',
@@ -1282,6 +1386,9 @@ describe('Nova telefondan kontrol — güvenlik ve sözleşme', () => {
       expect(kapali.statusCode).toBe(200);
       expect(kapali.json().acik).toBe(false);
       expect(kapali.json().calisiyor).toBe(false);
+      expect((await pinKaydi).statusCode).toBe(200);
+      expect((await anaApp.inject({ url: '/api/telefon', headers: panelHeaders })).json())
+        .toMatchObject({ acik: false, calisiyor: false, pinVar: true });
 
       // Tüm veri dataDir altında
       expect(existsSync(path.join(dataDir, 'telefon-pilot.sqlite'))).toBe(true);

@@ -1,4 +1,4 @@
-import { kareButcesi, sahneKoptu, tuvaliKoru } from './kare.js';
+import { kareButcesi, odakYoneticisi, sahneEtkinMi, sahneKoptu, tuvaliKoru } from './kare.js';
 import { orbTarget, orbInterpolate } from './orb-state.js';
 
 /* Nova · Personal AI Assistant — Tek Geçişli Yüksek Çözünürlüklü (HD) WebGL2 Sahnesi
@@ -296,6 +296,23 @@ export function startKobaltStage(root, orb, motion) {
   let tx = 0, ty = 0, x = 0, y = 0, quality = 1, slow = 0, fast = 0;
   let lastLevel;
   let orbVisual = orbTarget('uyku'), orbPhase = 0;
+  const odak = odakYoneticisi({
+    signal,
+    etkinMi: () => sahneEtkinMi() || ink > 0.05 || shock > 0.05 || celebrate > 0.05,
+    onDegisim: ({ odakli, durdu }) => {
+      if (durdu) {
+        cancelSchedule();
+        last = 0;
+        butce.sifirla();
+      } else if (odakli) {
+        resetSchedule();
+      } else {
+        last = 0;
+        butce.sifirla();
+        schedule();
+      }
+    },
+  });
 
   function resize() {
     const box = root.getBoundingClientRect();
@@ -321,7 +338,7 @@ export function startKobaltStage(root, orb, motion) {
   }
 
   function schedule(now) {
-    if (frame || timer !== undefined || !ready || !olculdu || document.hidden || (motion.matches && !tekKare)) return;
+    if (frame || timer !== undefined || !ready || !olculdu || document.hidden || (motion.matches && !tekKare) || (odak.durdu() && !tekKare)) return;
     if (now === undefined) frame = requestAnimationFrame(render);
     else timer = butce.sonra(now, () => {
       timer = undefined;
@@ -338,9 +355,10 @@ export function startKobaltStage(root, orb, motion) {
 
   function render(now) {
     frame = 0;
-    if (!ready || document.hidden || (motion.matches && !tekKare)) return;
+    if (!ready || document.hidden || (motion.matches && !tekKare) || (odak.durdu() && !tekKare)) return;
     const state = orb.parentElement?.dataset.ses || 'uyku';
-    const fps = state === 'konusuyor' || state === 'dinliyor' || state === 'dusunuyor' || state === 'calisiyor' || ink > 0.24 || shock > 0.4 || celebrate > 0.2 ? 60 : 18;
+    const tabanFps = state === 'konusuyor' || state === 'dinliyor' || state === 'dusunuyor' || state === 'calisiyor' || ink > 0.24 || shock > 0.4 || celebrate > 0.2 ? 60 : 18;
+    const fps = Math.min(tabanFps, odak.azamiFps());
     if (!butce.hazir(now, fps)) {
       schedule(now);
       return;
@@ -348,15 +366,17 @@ export function startKobaltStage(root, orb, motion) {
 
     const interval = last ? now - last : 1000 / fps;
     last = now;
-    const dt = Math.min(interval, 50) * 0.001;
+    const dt = Math.min(interval, 50) * 0.001 * odak.hizCarpani(now);
     elapsed += dt;
     orbVisual = orbInterpolate(orbVisual, orbTarget(state), dt);
     orbPhase += dt * orbVisual.speed * 3;
 
-    slow = interval > 1000 / fps + 14 ? slow + 1 : Math.max(0, slow - 1);
-    fast = interval < 1000 / fps + 6 ? fast + 1 : 0;
-    if (slow > 24 && quality > 0.85) { quality = Math.max(0.85, quality - 0.1); slow = fast = 0; resize(); }
-    if (fast > 240 && quality < 1) { quality = Math.min(1, quality + 0.1); fast = slow = 0; resize(); }
+    if (odak.odakli()) {
+      slow = interval > 1000 / fps + 14 ? slow + 1 : Math.max(0, slow - 1);
+      fast = interval < 1000 / fps + 6 ? fast + 1 : 0;
+      if (slow > 24 && quality > 0.85) { quality = Math.max(0.85, quality - 0.1); slow = fast = 0; resize(); }
+      if (fast > 240 && quality < 1) { quality = Math.min(1, quality + 0.1); fast = slow = 0; resize(); }
+    }
 
     const playing = state === 'konusuyor';
     const amp = playing ? Math.min(1, window.orkestraSes?.seviye() || 0) : 0;
@@ -393,6 +413,7 @@ export function startKobaltStage(root, orb, motion) {
     if (!layer.classList.contains('ready')) layer.classList.add('ready');
     tuvaliGoster();
     tekKare = false;
+    odak.tazele();
     schedule(now);
   }
 

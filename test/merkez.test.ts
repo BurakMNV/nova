@@ -90,3 +90,17 @@ it('boşta olan oturumu karar saymaz, yeni karar ve teslimi ayrı kaydeder',()=>
   expect(oku().kayitlar.map(k=>k.tur)).toEqual(['Teslim','Karar bekliyor']);
   expect(oku().kayitlar[0]?.metin).toContain('1 dosya bildirildi · Rapor mevcut');
 });
+
+it('boşta değişiklik yokken SQLite yazma işlemi açmaz',()=>{
+  const {m,d}=kur();
+  d.isler=[{id:'sabit-1',gorev:'Sabit',durum:'tamam',basladi:new Date(an-120000).toISOString(),bitti:new Date(an-90000).toISOString()} as Durum['isler'][number]];
+  m.kontrol(an);
+  const db=(m as unknown as { db: { exec: (sql: string) => void } }).db;
+  const execSpy=vi.spyOn(db,'exec');
+  for(let i=1;i<=10;i++) m.kontrol(an+i*15000);
+  expect(execSpy).not.toHaveBeenCalled();
+  // Durum değişince yeniden yazma işlemi açar
+  d.isler[0]!.durum='hata';
+  m.kontrol(an+11*15000);
+  expect(execSpy).toHaveBeenCalledWith('BEGIN IMMEDIATE');
+});

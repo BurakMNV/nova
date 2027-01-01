@@ -37,6 +37,15 @@ test('new Windows profiles keep openAtLogin off by default unless confirmed; sav
   fs.rmdirSync(dir);
  }
 });
+test('Sustur yeni süreçte ve arka plan ayarı değişince de korunur', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-mik-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const f = path.join(dir, 'wake.json');
+  tercihYaz(f, { arka: true, oturum: true, mikrofon: false });
+  assert.equal(ilkWindowsTercihiniKur(f, () => {}).mikrofon, false);
+  tercihYaz(f, komutDogrula({ arka: false }, tercihOku(f)));
+  assert.equal(tercihOku(f).mikrofon, false);
+});
 test('startup registration failure is not shown as enabled',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'alice-wake-test-'));
  const f=path.join(dir,'wake.json');
@@ -51,7 +60,7 @@ test('first paint is stable and native standby does not expose IPC to a new orig
  assert.match(m,/show: false/);
  assert.match(m,/once\('ready-to-show'/);
  assert.match(m,/if \(tepside\) return;/);
- assert.match(m,/const uyandirmaGoster = [^\n]*\n\s*if \(panelIpcYetkiliMi/);
+ assert.match(m,/const uyandirmaGoster = [^\n]*\n\s*if \(!panelIpcYetkiliMi/);
  assert.match(m,/const uyandirmaDurumuYaz = [^\n]*\n\s*if \(!panelIpcYetkiliMi/);
 });
 

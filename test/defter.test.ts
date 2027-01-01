@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -236,6 +236,28 @@ describe('defterKatla', () => {
 });
 
 describe('DefterKaynagi anlık izleme', () => {
+  it('Bölüm 5.3: aynı boyutta değiştirilen defteri yedek taramada baştan okur', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-defter-degisim-'));
+    geciciKlasorler.push(dir);
+    const kaynak = new DefterKaynagi(dir, 48, () => {}, { pidYasiyor: () => false });
+    mkdirSync(path.dirname(kaynak.dosya));
+    const satir = (id: string) => JSON.stringify({ t: new Date().toISOString(), tur: 'basla', id, ajan: 'gpt' }) + '\n';
+    vi.useFakeTimers();
+    try {
+      writeFileSync(kaynak.dosya, satir('eski'));
+      kaynak.baslat();
+      expect(kaynak.isler().map((i) => i.id)).toEqual(['eski']);
+      const yedek = kaynak.dosya + '.yeni';
+      writeFileSync(yedek, satir('yeni'));
+      renameSync(yedek, kaynak.dosya);
+      vi.advanceTimersByTime(5000);
+      expect(kaynak.isler().map((i) => i.id)).toEqual(['yeni']);
+    } finally {
+      kaynak.kapat();
+      vi.useRealTimers();
+    }
+  });
+
   function sonrakiDegisimiBekle(kaynakKur: (onChange: () => void) => DefterKaynagi, islem: () => void): Promise<{ sureMs: number; kaynak: DefterKaynagi }> {
     return new Promise((resolve, reject) => {
       let baslangic = 0;
@@ -330,7 +352,7 @@ describe('DefterKaynagi anlık izleme', () => {
 });
 
 describe('DefterKaynagi ana alanı ve seritDurdur güvenliği', () => {
-  it('basla kaydındaki ana alanını Is üzerine taşır ve bitir durum yarida değerini korur', () => {
+  it('basla kaydındaki ana alanını Is üzerine taşır ve operatörün durdurduğunu durduruldu sayar', () => {
     const isler = defterKatla(
       [
         JSON.stringify({
@@ -359,7 +381,7 @@ describe('DefterKaynagi ana alanı ve seritDurdur güvenliği', () => {
 
     expect(isler).toHaveLength(1);
     expect(isler[0]?.ana).toBe('sess-ana-42');
-    expect(isler[0]?.durum).toBe('yarida');
+    expect(isler[0]?.durum).toBe('durduruldu');
   });
 
   it('sarmalayiciKomutuMu yalnız ilgili ajan sarmalayıcısını kabul eder', () => {
@@ -487,7 +509,7 @@ describe('DefterKaynagi ana alanı ve seritDurdur güvenliği', () => {
     }
   });
 
-  it('geçerli sarmalayıcı PID sürecini sonlandırır, kaydı yarida yapar ve deftere bitir yazar', async () => {
+  it('geçerli sarmalayıcı PID sürecini sonlandırır, işi durduruldu yapar ve deftere bitir yazar', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-defter-durdur-ok-'));
     geciciKlasorler.push(dir);
     mkdirSync(path.join(dir, 'orkestra'), { recursive: true });
@@ -528,11 +550,88 @@ describe('DefterKaynagi ana alanı ve seritDurdur güvenliği', () => {
       expect(oldur).toHaveBeenCalledWith(55512);
       expect(onChange).toHaveBeenCalled();
       const sonIs = kaynak.isler().find((i) => i.id === 'gemini-aktif-1');
-      expect(sonIs?.durum).toBe('yarida');
+      expect(sonIs?.durum).toBe('durduruldu');
       expect(sonIs?.bitti).toBeTruthy();
 
       const satirlar = readFileSync(defterYolu, 'utf8').trim().split(/\r?\n/).map((s) => JSON.parse(s));
       expect(satirlar.at(-1)).toMatchObject({ tur: 'bitir', id: 'gemini-aktif-1', durum: 'yarida' });
+    } finally {
+      kaynak.kapat();
+    }
+  });
+});
+
+describe('Denetim düzeltmesi (6): brief önbelleği sürüm ve sınır', () => {
+  it('6) Aynı yoldaki brief değişince yeni başlığı okur ve görünümden düşen işin önbelleğini atar', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-defter-brief-'));
+    geciciKlasorler.push(dir);
+    mkdirSync(path.join(dir, 'orkestra'), { recursive: true });
+    const defterYolu = path.join(dir, 'orkestra', 'defter.jsonl');
+    const briefYolu = path.join(dir, 'ortak.brief.md');
+    const uzunGovde = 'Ayrıntılı metin satırı. '.repeat(200);
+
+    writeFileSync(briefYolu, `GOAL: İlk başlık hedefi.\n\n${uzunGovde}`, 'utf8');
+    const simdiIso = new Date().toISOString();
+    writeFileSync(
+      defterYolu,
+      JSON.stringify({
+        t: simdiIso,
+        tur: 'basla',
+        id: 'neon-yeniden-1',
+        ajan: 'neon',
+        model: 'gemini-4-neon-high',
+        rol: 'kod',
+        gorev: 'Önce .orkestra/pano.md oku.',
+        proje: dir,
+        brief: briefYolu,
+      }) + '\n' + JSON.stringify({
+        t: simdiIso,
+        tur: 'bitir',
+        id: 'neon-yeniden-1',
+        cikis: 0,
+        durum: 'tamam',
+      }) + '\n',
+      'utf8',
+    );
+
+    const kaynak = new DefterKaynagi(dir, 48, () => {});
+    kaynak.baslat();
+    try {
+      expect(kaynak.isler().find((i) => i.id === 'neon-yeniden-1')?.gorev).toBe('İlk başlık hedefi');
+
+      // Önbellek tam brief metnini saklamamalı (yalnız başlık + sürüm).
+      const onbellek = (kaynak as unknown as { briefOnbellek: Map<string, unknown> }).briefOnbellek;
+      expect(onbellek.size).toBe(1);
+      expect(JSON.stringify([...onbellek.values()])).not.toContain('Ayrıntılı metin satırı.');
+
+      // Aynı brief dosyası yeni hedefle güncellensin (boyut ve içerik değişsin).
+      writeFileSync(briefYolu, 'GOAL: İkinci güncellenmiş başlık hedefi.\n', 'utf8');
+      appendFileSync(
+        defterYolu,
+        JSON.stringify({ t: new Date().toISOString(), tur: 'not', id: 'neon-yeniden-1' }) + '\n',
+        'utf8',
+      );
+      await vi.waitFor(() => {
+        expect(kaynak.isler().find((i) => i.id === 'neon-yeniden-1')?.gorev).toBe('İkinci güncellenmiş başlık hedefi');
+      }, { timeout: 2000 });
+
+      // İş görünür pencerenin (bitenSaat=48) dışına düşünce önbellekten atılmalı.
+      const eskiIso = new Date(Date.now() - 72 * 3_600_000).toISOString();
+      appendFileSync(
+        defterYolu,
+        JSON.stringify({
+          t: eskiIso,
+          tur: 'bitir',
+          id: 'neon-yeniden-1',
+          cikis: 0,
+          durum: 'tamam',
+        }) + '\n',
+        'utf8',
+      );
+      await vi.waitFor(() => {
+        expect(kaynak.isler().find((i) => i.id === 'neon-yeniden-1')).toBeUndefined();
+        expect((kaynak as unknown as { briefOnbellek: Map<string, unknown> }).briefOnbellek.size).toBe(0);
+      }, { timeout: 2000 });
     } finally {
       kaynak.kapat();
     }

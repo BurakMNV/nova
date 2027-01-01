@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 通过 Koffi 调用 Win32 输入和窗口 API。
- * [OUTPUT]: 提供 Windows 桌面输入、窗口标识与焦点采样。
+ * [OUTPUT]: 提供 Windows 桌面输入、窗口标识与焦点采样。 Nova: focusedControl exposes the focused HWND across keystrokes.
  * [POS]: 向 Control 区分空前台和无法识别的窗口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -386,6 +386,7 @@ export function openWindows({ screen }, display, api = user32(), now = () => per
 
   return {
     foreground,
+    focusedControl: () => closed ? null : api.focus(),
     // Use a single native snapshot. Electron can still report the old focus
     // while Windows is dispatching activation messages to the approval panel.
     focusState(panelHandle) {

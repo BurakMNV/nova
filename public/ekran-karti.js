@@ -1,3 +1,5 @@
+export const BAGLANTI_KOPTU = 'Bağlantı koptu, yeniden deneniyor';
+
 // Ekranda süren işin kartı: ne yapıldığını yazar, onayı ve durdurmayı alır.
 // Uygulamada her pencerenin üstündeki küçük pencerede (kapsul.html), tarayıcıda panelin içinde görünür.
 export function ekranKartiKur({ istek, dur, doc = document }) {

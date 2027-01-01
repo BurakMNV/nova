@@ -2,7 +2,8 @@
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$url = 'http://127.0.0.1:4545/api/durum'
+$port = & (Join-Path $PSScriptRoot 'panel-port.ps1') (Join-Path $root 'config.json')
+$url = "http://127.0.0.1:$port/api/durum"
 
 if (-not $SadeceSunucu) {
     $shell = New-Object -ComObject WScript.Shell
@@ -29,10 +30,13 @@ function Test-Server {
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $data = Join-Path $root 'data'
 $errorLog = Join-Path $data 'sunucu.err.log'
-$mutex = New-Object Threading.Mutex($false, 'Local\Nova.Panel.4545')
+$mutex = New-Object Threading.Mutex($false, "Local\Nova.Panel.$port")
 $locked = $false
 try {
     if (Test-Server) { exit 0 }
+    if ($port -ne (& (Join-Path $PSScriptRoot 'panel-port.ps1') (Join-Path $root 'config.json') -YalnizAyar)) {
+        throw 'Onceki sunucu yanit vermiyor. Isleri korumak icin ikinci sunucu acilmadi.'
+    }
     try { $locked = $mutex.WaitOne(19000) }
     catch [Threading.AbandonedMutexException] { $locked = $true }
 

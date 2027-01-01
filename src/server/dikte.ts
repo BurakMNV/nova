@@ -1,7 +1,6 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { cleanEnv } from './runner/env.ts';
-import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, readdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './config.ts';
 
@@ -11,6 +10,33 @@ const VARSAYILAN_ZAMAN_ASIMI_MS = 120_000;
 const VARSAYILAN_BOSTA_KAPAT_MS = 60_000;
 const ISCI_KAPANMA_SURESI_MS = 2_000;
 const ISCI_KAPANMA_AZAMI_MS = 5_000;
+const YETIM_WAV_ESIK_MS = 10 * 60_000;
+const YETIM_WAV_DESEN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.wav$/i;
+
+/** Yalnız `data/dikte/<uuid>.wav` altındaki 10 dk'dan eski yetim ses dosyalarını temizler. */
+export function yetimWavTemizle(dikteDir: string, simdi = Date.now(), esikMs = YETIM_WAV_ESIK_MS): number {
+  let girdiler;
+  try {
+    if (!lstatSync(path.dirname(dikteDir)).isDirectory() || !lstatSync(dikteDir).isDirectory()) return 0;
+    girdiler = readdirSync(dikteDir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let silinen = 0;
+  for (const girdi of girdiler) {
+    if (!YETIM_WAV_DESEN.test(girdi.name)) continue;
+    const yol = path.join(dikteDir, girdi.name);
+    try {
+      const st = lstatSync(yol);
+      if (!st.isFile() || simdi - st.mtimeMs <= esikMs) continue;
+      unlinkSync(yol);
+      silinen++;
+    } catch {
+      // Silinmiş ya da erişilemeyen dosya yoksayılır.
+    }
+  }
+  return silinen;
+}
 
 /** İsteğe bağlı ses izi koruması (npm run kimlik -- ses-koruma ac): açıksa doğrulanamayan ses uyandırmaz. */
 export async function sesIziUygunMu(dataDir: string, ses: Buffer, komut = process.env.ORKESTRA_PYTHON || 'python'): Promise<boolean> {
@@ -45,39 +71,16 @@ export interface DikteSecenekler {
 
 interface BekleyenIs {
   id: string;
-  yol: string;
+  ses: Buffer;
   komut: DikteKomut | undefined;
   dil: 'tr' | 'en';
   resolve: (sonuc: DikteSonuc) => void;
   reject: (hata: Error) => void;
 }
 
-interface AktifIs extends BekleyenIs {
+interface AktifIs extends Omit<BekleyenIs, 'ses'> {
   zamanlayici: ReturnType<typeof setTimeout>;
   baslangicMs: number;
-}
-
-function uzantiSec(contentType?: string): string {
-  const temel = (contentType ?? '').split(';')[0]?.trim().toLowerCase();
-  switch (temel) {
-    case 'audio/ogg':
-      return 'ogg';
-    case 'audio/wav':
-    case 'audio/wave':
-    case 'audio/x-wav':
-      return 'wav';
-    case 'audio/webm':
-    default:
-      return 'webm';
-  }
-}
-
-function dosyaSil(yol: string): void {
-  try {
-    unlinkSync(yol);
-  } catch {
-    // Geçici dosya zaten silinmişse yoksay.
-  }
 }
 
 function objeMi(v: unknown): v is Record<string, unknown> {
@@ -125,6 +128,7 @@ export class DikteServisi {
     this.zamanAsimiMs = secenekler.zamanAsimiMs ?? VARSAYILAN_ZAMAN_ASIMI_MS;
     this.bostaKapatMs = secenekler.bostaKapatMs ?? VARSAYILAN_BOSTA_KAPAT_MS;
     this.log = secenekler.log ?? ((satir) => console.warn('[dikte]', satir));
+    yetimWavTemizle(this.dikteDir);
   }
 
   isciCalisiyorMu(): boolean {
@@ -138,7 +142,7 @@ export class DikteServisi {
     this.bostaZamanlayiciKur();
   }
 
-  cevir(ses: Buffer, contentType?: string, komut?: DikteKomut, dil: 'tr' | 'en' = 'tr'): Promise<DikteSonuc> {
+  cevir(ses: Buffer, _contentType?: string, komut?: DikteKomut, dil: 'tr' | 'en' = 'tr'): Promise<DikteSonuc> {
     if (this.kapali) {
       return Promise.reject(new Error('dikte servisi kapalı'));
     }
@@ -146,14 +150,9 @@ export class DikteServisi {
       return Promise.reject(new Error('ses boş'));
     }
 
-    mkdirSync(this.dikteDir, { recursive: true });
-    const uzanti = uzantiSec(contentType);
-    const yol = path.join(this.dikteDir, `${randomUUID()}.${uzanti}`);
-    writeFileSync(yol, ses);
-
     return new Promise<DikteSonuc>((resolve, reject) => {
       const id = String(++this.sonId);
-      this.kuyruk.push({ id, yol, komut, dil, resolve, reject });
+      this.kuyruk.push({ id, ses: Buffer.from(ses), komut, dil, resolve, reject });
       this.sonrakiIsiCalistir();
     });
   }
@@ -163,6 +162,7 @@ export class DikteServisi {
     this.kapali = true;
     this.bostaZamanlayiciTemizle();
     this.bekleyenleriReddet(new Error('dikte servisi kapatıldı'));
+    yetimWavTemizle(this.dikteDir);
     if (this.isci) this.isciOldur(this.isci);
     this.kapanis = Promise.all(this.isciler.values()).then(() => {});
     return this.kapanis;
@@ -291,11 +291,12 @@ export class DikteServisi {
 
   private sonrakiIsiCalistir(): void {
     if (this.kapali || this.aktif || this.isciKapanisi) return;
-    const siradaki = this.kuyruk.shift();
-    if (!siradaki) {
+    const is = this.kuyruk.shift();
+    if (!is) {
       this.bostaZamanlayiciKur();
       return;
     }
+    const { ses, ...siradaki } = is;
 
     this.bostaZamanlayiciTemizle();
 
@@ -303,7 +304,6 @@ export class DikteServisi {
     try {
       proc = this.isciBaslat();
     } catch {
-      dosyaSil(siradaki.yol);
       siradaki.reject(new Error('dikte işçisi başlatılamadı'));
       this.bekleyenleriReddet(new Error('dikte işçisi başlatılamadı'));
       return;
@@ -313,7 +313,6 @@ export class DikteServisi {
       if (this.aktif?.id !== siradaki.id) return;
       const suresiniDolduran = this.aktif;
       this.aktif = undefined;
-      dosyaSil(suresiniDolduran.yol);
       suresiniDolduran.reject(new Error('dikte zaman aşımına uğradı'));
       this.isciOldur(proc);
       this.sonrakiIsiCalistir();
@@ -326,16 +325,15 @@ export class DikteServisi {
       baslangicMs: Date.now(),
     };
 
-    const satir = `${JSON.stringify({ id: siradaki.id, yol: siradaki.yol, komut: siradaki.komut, dil: siradaki.dil })}\n`;
     if (!proc.stdin || proc.stdin.destroyed) {
       clearTimeout(zamanlayici);
       this.aktif = undefined;
-      dosyaSil(siradaki.yol);
       siradaki.reject(new Error('dikte işçisi yanıt vermiyor'));
       this.isciOldur(proc);
       this.bekleyenleriReddet(new Error('dikte işçisi yanıt vermiyor'));
       return;
     }
+    const satir = `${JSON.stringify({ id: siradaki.id, sesB64: ses.toString('base64'), komut: siradaki.komut, dil: siradaki.dil })}\n`;
     proc.stdin.write(satir, 'utf8');
   }
 
@@ -363,7 +361,6 @@ export class DikteServisi {
       const tamamlanan = this.aktif;
       this.aktif = undefined;
       clearTimeout(tamamlanan.zamanlayici);
-      dosyaSil(tamamlanan.yol);
 
       if (typeof veri.hata === 'string' && veri.hata.trim().length > 0) {
         tamamlanan.reject(new Error(veri.hata.trim()));
@@ -395,12 +392,10 @@ export class DikteServisi {
       const aktif = this.aktif;
       this.aktif = undefined;
       clearTimeout(aktif.zamanlayici);
-      dosyaSil(aktif.yol);
       aktif.reject(hata);
     }
     while (this.kuyruk.length > 0) {
       const is = this.kuyruk.shift()!;
-      dosyaSil(is.yol);
       is.reject(hata);
     }
   }

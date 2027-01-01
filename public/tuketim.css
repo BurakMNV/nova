@@ -1,0 +1,1193 @@
+/* Analiz ekranı: Kullanım, Tüketim ve Kazanç yüzeyleri.
+   Kurallar: docs/TASARIM-CAM.md · Tek cam yüzey (#orkestra-sekme-panel) içinde nötr dolgu, iç içe kart yok.
+   En az 13px (--t-alt), sayılarda tabular-nums, hareket azaltma yalnız data-hareket=az ile. */
+
+html.inci.kobalt[data-tema] {
+  /* Bu dosyada tanımlanan anlam belirteçleri */
+  --tuketim-bar-ray: var(--m-dolgu-2);
+  --tuketim-bar-notr: rgba(255, 255, 255, .48);
+  --tuketim-bar-yeni: rgba(255, 255, 255, .82);
+  --tuketim-bar-onbellek: rgba(142, 174, 224, .34);
+  --tuketim-bar-onbellek-cizgi: rgba(196, 218, 255, .28);
+  --tuketim-bar-gercek: rgba(142, 174, 224, .48);
+  --tuketim-tempo-cizgi: rgba(255, 255, 255, .92);
+  --tuketim-grafik-secili: rgba(255, 255, 255, .07);
+  --tuketim-grafik-bos: rgba(255, 255, 255, .18);
+}
+
+/* Ana kap */
+html.inci.kobalt[data-tema] .tuketim-kok {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bolum {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bolum-bas {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 0 4px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bolum-bas h3 {
+  margin: 0;
+  font: var(--t-bolum);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-secim {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kapsam {
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-3);
+}
+
+/* Tek nötr dolgu yüzeyi: kenar yok, gölge yok, blur yok; içeride yalnızca ince ayraç (--m-cizgi) */
+html.inci.kobalt[data-tema] .tuketim-yuzey {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  min-width: 0;
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] .tuketim-not {
+  margin: 0;
+  padding: 0 4px;
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-not[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bos-satir,
+html.inci.kobalt[data-tema] .tuketim-bos-ic {
+  margin: 0;
+  padding: 18px 20px;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-bos-ic {
+  padding: 10px 0 2px;
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-kes {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Ajan kimlik noktası: 8px, yalnızca panelin mevcut sağlayıcı renkleri */
+html.inci.kobalt[data-tema] .tuketim-nokta {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--k-hap);
+  background: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-nokta[data-saglayici=claude] { background: var(--r-claude); }
+html.inci.kobalt[data-tema] .tuketim-nokta[data-saglayici=gpt] { background: var(--r-gpt); }
+html.inci.kobalt[data-tema] .tuketim-nokta[data-saglayici=gemini] { background: var(--r-gemini); }
+
+/* ==========================================================================
+   1. KULLANIM: 5 SAAT + HAFTALIK BARLAR, TEMPO ÇİZGİSİ, YENİLENME PROVASI
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .tuketim-saglayici {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-saglayici + .tuketim-saglayici::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 1px;
+  background: var(--m-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-saglayici-bas {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-saglayici-ad {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-saglayici-ad strong {
+  font-weight: 600;
+}
+
+html.inci.kobalt[data-tema] .tuketim-saglayici-not {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-pencere-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-satir {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr) 164px;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-satir.kazanc {
+  grid-template-columns: 164px minmax(0, 1fr) 104px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-etiket {
+  font: var(--t-alt);
+  color: var(--y-2);
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-ray {
+  position: relative;
+  height: 7px;
+  border-radius: var(--k-hap);
+  background: var(--tuketim-bar-ray);
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-dolgu {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tuketim-bar-notr);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--oran, 0));
+  transition: transform var(--h-uzun) var(--h-yumusak), background-color var(--h-orta) ease;
+}
+
+/* Tempo çizgisini belirgin aşan haftalık dolgu: yalnızca amber */
+html.inci.kobalt[data-tema] .tuketim-bar-dolgu[data-amber=true] {
+  background: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-dolgu[data-kazanc=toplam] {
+  background: var(--tuketim-bar-yeni);
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-dolgu[data-kazanc=gercek] {
+  background: var(--tuketim-bar-gercek);
+}
+
+/* Haftalık barda geçen zamanı gösteren ince dik tempo çizgisi */
+html.inci.kobalt[data-tema] .tuketim-tempo-cizgi {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--tuketim-tempo-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-tempo-cizgi[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-deger {
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .tuketim-bar-deger[data-amber=true] {
+  color: var(--r-amber);
+}
+
+/* ==========================================================================
+   2. TÜKETİM: TARAMA, ÖZET, İKİ TON AYRIMI, SVG GRAFİK, PROJELER, KIRILIM
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .tuketim-tarama {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: var(--k-kontrol);
+  background: var(--m-dolgu);
+}
+
+html.inci.kobalt[data-tema] .tuketim-tarama[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-tarama-metin {
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-tarama-ray {
+  display: block;
+  height: 3px;
+  border-radius: var(--k-hap);
+  background: var(--tuketim-bar-ray);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] .tuketim-tarama-dolgu {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tuketim-bar-notr);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--oran, 0));
+  transition: transform var(--h-orta) var(--h-yumusak);
+}
+
+html.inci.kobalt[data-tema] .tuketim-hata-kutu,
+html.inci.kobalt[data-tema] .tuketim-uyari-satir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 16px 20px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-uyari-satir {
+  border-bottom: 1px solid var(--m-cizgi);
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-hata-metin {
+  margin: 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-ozet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 20px 18px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-toplam-satir {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-toplam-sol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-etiket {
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-buyuk {
+  font: var(--t-metrik);
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+}
+
+/* Yeni işlenen ile önbellekten okunan görsel ayrımı */
+html.inci.kobalt[data-tema] .tuketim-ton-ozet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-kalem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-bas {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-deger {
+  font: var(--t-alt);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-ikinci {
+  font: var(--t-bolum);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-toplam-kucuk {
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-arac {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-not-liste {
+  margin: 0;
+  padding: 6px 6px 4px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-iz {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 3px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-iz[data-ton=yeni] {
+  background: var(--tuketim-bar-yeni);
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-iz[data-ton=onbellek] {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--tuketim-bar-onbellek),
+    var(--tuketim-bar-onbellek) 3px,
+    var(--tuketim-bar-onbellek-cizgi) 3px,
+    var(--tuketim-bar-onbellek-cizgi) 5px
+  );
+}
+
+html.inci.kobalt[data-tema] .tuketim-iki-ton-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: var(--k-hap);
+  background: var(--tuketim-bar-ray);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] .tuketim-iki-ton-bar.buyuk {
+  height: 7px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-parca {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: 2px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-parca[data-ton=yeni] {
+  background: var(--tuketim-bar-yeni);
+}
+
+html.inci.kobalt[data-tema] .tuketim-ton-parca[data-ton=onbellek] {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--tuketim-bar-onbellek),
+    var(--tuketim-bar-onbellek) 4px,
+    var(--tuketim-bar-onbellek-cizgi) 4px,
+    var(--tuketim-bar-onbellek-cizgi) 7px
+  );
+}
+
+/* Sağlayıcı pay barı ve 3 sütun */
+html.inci.kobalt[data-tema] .tuketim-pay-ray {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: var(--k-hap);
+  background: var(--tuketim-bar-ray);
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] .tuketim-pay-dilim {
+  display: block;
+  height: 100%;
+}
+
+html.inci.kobalt[data-tema] .tuketim-pay-dilim[data-saglayici=claude] { background: var(--r-claude); }
+html.inci.kobalt[data-tema] .tuketim-pay-dilim[data-saglayici=gpt] { background: var(--r-gpt); }
+html.inci.kobalt[data-tema] .tuketim-pay-dilim[data-saglayici=gemini] { background: var(--r-gemini); }
+
+html.inci.kobalt[data-tema] .tuketim-saglayici-paylar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding-top: 2px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-pay-kalem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-pay-ad {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-pay-sayi {
+  font: var(--t-ana);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-pay-kalem[data-bos=true] .tuketim-pay-sayi {
+  font-weight: 500;
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-pay-alt {
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-3);
+}
+
+/* Günlük SVG grafik */
+html.inci.kobalt[data-tema] .tuketim-grafik-bolum,
+html.inci.kobalt[data-tema] .tuketim-alt-bolum {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-bolum::before,
+html.inci.kobalt[data-tema] .tuketim-alt-bolum::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 1px;
+  background: var(--m-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-ust {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-ust h4,
+html.inci.kobalt[data-tema] .tuketim-alt-bolum > h4 {
+  margin: 0;
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-lejant {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-lejant span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-ayrinti {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  min-height: 22px;
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-tarih {
+  font-weight: 600;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-toplam {
+  font-weight: 600;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-saglayicilar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-kalem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-ipucu {
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-grafik-kutu {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] .tuketim-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+html.inci.kobalt[data-tema] .tuketim-eksen-taban {
+  stroke: var(--m-cizgi);
+  stroke-width: 1;
+}
+
+html.inci.kobalt[data-tema] .tuketim-eksen-cizgi {
+  stroke: var(--m-cizgi);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+html.inci.kobalt[data-tema] .tuketim-eksen-yazi {
+  fill: var(--y-3);
+  font-family: var(--yazi);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] .tuketim-eksen-yazi.bugun {
+  fill: var(--y-1);
+  font-weight: 600;
+}
+
+html.inci.kobalt[data-tema] .tuketim-gun-sutun {
+  cursor: pointer;
+  outline: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-gun-sutun:focus-visible .tuketim-gun-arka {
+  fill: var(--tuketim-grafik-secili);
+  stroke: var(--r-mavi);
+  stroke-width: 2;
+}
+
+html.inci.kobalt[data-tema] .tuketim-gun-arka {
+  fill: transparent;
+  transition: fill var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] .tuketim-gun-arka[data-secili=true] {
+  fill: var(--tuketim-grafik-secili);
+}
+
+html.inci.kobalt[data-tema] .tuketim-gun-bar[data-saglayici=claude] { fill: var(--r-claude); }
+html.inci.kobalt[data-tema] .tuketim-gun-bar[data-saglayici=gpt] { fill: var(--r-gpt); }
+html.inci.kobalt[data-tema] .tuketim-gun-bar[data-saglayici=gemini] { fill: var(--r-gemini); }
+
+html.inci.kobalt[data-tema] .tuketim-gun-bos-iz {
+  fill: var(--tuketim-grafik-bos);
+}
+
+/* Proje listesi (yatay barlar) */
+html.inci.kobalt[data-tema] .tuketim-proje-liste {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-oge {
+  position: relative;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-oge + .tuketim-proje-oge::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--m-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-satir {
+  width: 100%;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: minmax(120px, 230px) minmax(0, 1fr) 104px;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: transparent;
+  color: var(--y-1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-satir:hover {
+  background: var(--m-dolgu);
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-ad {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: var(--t-alt);
+  font-weight: 500;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-ok {
+  display: inline-block;
+  flex: none;
+  font-size: 13px;
+  color: var(--y-3);
+  transition: transform var(--h-orta) var(--h-yumusak);
+}
+
+html.inci.kobalt[data-tema] [aria-expanded=true] .tuketim-ok {
+  transform: rotate(90deg);
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-ray {
+  display: block;
+  height: 7px;
+  border-radius: var(--k-hap);
+  background: var(--tuketim-bar-ray);
+  overflow: hidden;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-dolgu {
+  display: flex;
+  gap: 1px;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  transform-origin: 0 50%;
+  transform: scaleX(var(--oran, 0));
+  transition: transform var(--h-uzun) var(--h-yumusak);
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-dilim {
+  display: block;
+  height: 100%;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-dilim[data-saglayici=claude] { background: var(--r-claude); }
+html.inci.kobalt[data-tema] .tuketim-proje-dilim[data-saglayici=gpt] { background: var(--r-gpt); }
+html.inci.kobalt[data-tema] .tuketim-proje-dilim[data-saglayici=gemini] { background: var(--r-gemini); }
+
+html.inci.kobalt[data-tema] .tuketim-proje-sayi {
+  font: var(--t-alt);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Açılır ayrıntı: grid-template-rows: 0fr -> 1fr */
+html.inci.kobalt[data-tema] .tuketim-acilir {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--h-orta) var(--h-yumusak), opacity var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] .tuketim-acilir[data-acik=true] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+html.inci.kobalt[data-tema] .tuketim-acilir-ic {
+  overflow: hidden;
+  min-height: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-detay {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 2px 6px 12px 24px;
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-detay-kalem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .tuketim-proje-tip-satir {
+  flex-basis: 100%;
+  color: var(--y-3);
+}
+
+/* Açılır tetik satırı (kırılım & kazanç iş listesi) */
+html.inci.kobalt[data-tema] .tuketim-acilir-tetik {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  background: transparent;
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] .tuketim-acilir-tetik:hover {
+  background: var(--m-dolgu);
+}
+
+html.inci.kobalt[data-tema] .tuketim-tetik-sol {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-tetik-sag {
+  flex: none;
+  font: var(--t-alt);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-3);
+  white-space: nowrap;
+}
+
+/* 4'lü token kırılımı + modeller */
+html.inci.kobalt[data-tema] .tuketim-kirilim-ic {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 10px 6px 4px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-dortlu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kirilim-kalem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--m-cizgi);
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kirilim-ad {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: var(--t-alt);
+  color: var(--y-2);
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kirilim-deger {
+  font: var(--t-alt);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .tuketim-alt-baslik {
+  margin: 0;
+  font: var(--t-alt);
+  font-weight: 600;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-model-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-model-satir {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-model-ust {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-model-ad {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: var(--t-alt);
+  font-weight: 600;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-model-toplam {
+  flex: none;
+  font: var(--t-alt);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .tuketim-model-alt {
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-3);
+}
+
+/* ==========================================================================
+   3. KAZANÇ: ÖRTÜŞEN SÜRE, İKİ İNCE BAR, ARKA AJAN TOKEN, İŞ LİSTESİ
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .tuketim-kazanc {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-ust {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px 20px 14px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-aciklama {
+  margin: 2px 0 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-barlar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 20px 18px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-arka {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-arka::before,
+html.inci.kobalt[data-tema] .tuketim-kazanc-isler-bolum::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 1px;
+  background: var(--m-cizgi);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-arka-sol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-arka-ad {
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-arka-alt {
+  font: var(--t-alt);
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-arka-deger {
+  flex: none;
+  font: var(--t-bolum);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .tuketim-kazanc-isler-bolum {
+  position: relative;
+  padding: 8px 14px 12px;
+}
+
+html.inci.kobalt[data-tema] .tuketim-is-liste {
+  list-style: none;
+  margin: 0;
+  padding: 4px 6px 2px;
+  display: flex;
+  flex-direction: column;
+}
+
+html.inci.kobalt[data-tema] .tuketim-is-satir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 9px 0;
+  min-width: 0;
+  border-top: 1px solid var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] .tuketim-is-satir:first-child {
+  border-top: 0;
+}
+
+html.inci.kobalt[data-tema] .tuketim-is-sol {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font: var(--t-alt);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .tuketim-is-sure {
+  flex: none;
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-3);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   HAREKET AZALTMA (YALNIZ data-hareket=az)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema][data-hareket=az] .tuketim-kok,
+html.inci.kobalt[data-tema][data-hareket=az] .tuketim-kok * {
+  transition: none !important;
+}
+
+/* ==========================================================================
+   DUYARLI YERLEŞİM (390px, 1024px, 1440px, 1920px)
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  html.inci.kobalt[data-tema] .tuketim-saglayici,
+  html.inci.kobalt[data-tema] .tuketim-ozet,
+  html.inci.kobalt[data-tema] .tuketim-grafik-bolum,
+  html.inci.kobalt[data-tema] .tuketim-alt-bolum,
+  html.inci.kobalt[data-tema] .tuketim-kazanc-ust,
+  html.inci.kobalt[data-tema] .tuketim-kazanc-arka {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-kazanc-barlar {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-kazanc-isler-bolum {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-saglayici + .tuketim-saglayici::before,
+  html.inci.kobalt[data-tema] .tuketim-grafik-bolum::before,
+  html.inci.kobalt[data-tema] .tuketim-alt-bolum::before,
+  html.inci.kobalt[data-tema] .tuketim-kazanc-arka::before,
+  html.inci.kobalt[data-tema] .tuketim-kazanc-isler-bolum::before {
+    left: 16px;
+    right: 16px;
+  }
+
+  /* Dar ekranda bar satırları iki satıra oturur: taşma ve sıkışma olmaz */
+  html.inci.kobalt[data-tema] .tuketim-bar-satir,
+  html.inci.kobalt[data-tema] .tuketim-bar-satir.kazanc {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 10px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-bar-satir .tuketim-bar-etiket {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-bar-satir .tuketim-bar-deger {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-bar-satir .tuketim-bar-ray {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-saglayici-paylar {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-pay-kalem {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-pay-alt {
+    text-align: right;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-proje-satir {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-proje-ad {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-proje-sayi {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-proje-ray {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-dortlu {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  html.inci.kobalt[data-tema] .tuketim-is-satir {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+}

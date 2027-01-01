@@ -1,5 +1,5 @@
 import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { cleanEnv } from './env.ts';
+import { claudeOrtami } from './env.ts';
 import { AsyncQueue } from './queue.ts';
 
 export interface UsageReading {
@@ -19,7 +19,7 @@ export async function readClaudeUsage(cwd: string): Promise<UsageReading | undef
   const input = new AsyncQueue<SDKUserMessage>();
   const q = query({
     prompt: input,
-    options: { cwd, env: cleanEnv(), settingSources: [], persistSession: false, permissionMode: 'dontAsk' },
+    options: { cwd, env: claudeOrtami(), settingSources: [], persistSession: false, permissionMode: 'dontAsk' },
   });
   try {
     const u = await withTimeout(

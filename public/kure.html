@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="tr" class="kapsul inci kobalt" data-tema="koyu">
+<head>
+  <meta charset="utf-8">
+  <meta name="orkestra-token" content="__ORKESTRA_TOKEN__">
+  <title>Nova · Masaüstü küresi</title>
+  <link rel="stylesheet" href="/s/nova-temel.css">
+  <link rel="stylesheet" href="/s/nova-dugme.css">
+  <link rel="stylesheet" href="/s/kapsul.css">
+  <link rel="stylesheet" href="/s/kure.css">
+  <script src="/s/dil-en.js"></script>
+  <script src="/s/dil.js"></script>
+  <script type="module" src="/s/kure.js"></script>
+</head>
+<body>
+  <div id="kure" hidden>
+    <i class="hale" aria-hidden="true"></i>
+    <i class="halka" aria-hidden="true"></i>
+    <button id="ses" type="button" aria-label="Konuşmayı başlat veya bitir">
+      <canvas id="yuz" width="84" height="84" aria-hidden="true"></canvas>
+    </button>
+    <span id="rozet" aria-hidden="true" hidden>?</span>
+    <button class="arac" id="ac" type="button" aria-label="Nova’yı aç" title="Nova’yı aç">
+      <span class="dugme-ic"><svg viewBox="0 0 20 20"><path d="M5 15 15 5M5 5h10v10"/></svg></span>
+    </button>
+    <button class="arac" id="gizle" type="button" aria-label="Küreyi gizle" title="Küreyi gizle">
+      <span class="dugme-ic"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></span>
+    </button>
+  </div>
+  <div id="soz" class="soz-karti" role="status" aria-live="polite" hidden>
+    <small id="soz-kim" hidden></small>
+    <p id="soz-metin"></p>
+  </div>
+  <div id="onay-karti" class="ekran-karti onay-karti" role="dialog" aria-live="polite" hidden>
+    <div class="ekran-karti-yazi">
+      <strong id="onay-baslik"></strong>
+      <small id="onay-ozet"></small>
+    </div>
+    <button id="onay-evet" type="button" class="onayla">Onayla</button>
+    <button id="onay-hayir" type="button">Vazgeç</button>
+  </div>
+</body>
+</html>

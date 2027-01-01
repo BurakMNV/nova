@@ -17,10 +17,12 @@ import {
   BilgisayarKatalogServisi,
   CALISTIRILABILIR_UZANTILAR,
   IZINLI_KATALOG_KISAYOLLAR,
+  MEDYA_ISLEMLERI,
   aracGunluguneYaz,
   ayarSayfasiCoz,
   bilgisayarAracTanimiOlustur,
   kisayolAdiCoz,
+  urlDogrula,
   yerelDosyaAra,
   type PsBetikCalistir,
 } from '../src/server/bilgisayar-katalog.ts';
@@ -115,6 +117,7 @@ export const GUNLUK_KOMUTLAR: readonly GunlukKomutSenaryo[] = [
   { komut: 'sekmeyi kapat', hedef: 'katalog', eylem: 'kisayol', parametreler: { ad: 'sekmeyi_kapat' }, risk: 'yok' },
 
   // Sistem bilgisi (5)
+  { komut: 'internet gitti', hedef: 'katalog', eylem: 'internet_onar', parametreler: {}, risk: 'yok' },
   { komut: 'pil kaç', hedef: 'katalog', eylem: 'sistem_bilgi', parametreler: { konu: 'pil' }, risk: 'yok' },
   { komut: 'diskte ne kadar yer var', hedef: 'katalog', eylem: 'sistem_bilgi', parametreler: { konu: 'disk' }, risk: 'yok' },
   { komut: 'wifi adı ne', hedef: 'katalog', eylem: 'sistem_bilgi', parametreler: { konu: 'ag' }, risk: 'yok' },
@@ -165,12 +168,12 @@ describe('tek kaynaklı bilgisayar eylem kataloğu ve 65 komut ölçümü', () =
     }
   });
 
-  it('araç tanımı katalogdan üretilir, açıklaması <=600 karakterdir ve en az 25 ayar sayfası vardır', () => {
+  it('araç tanımı katalogdan üretilir, açıklaması <=1400 karakterdir ve en az 25 ayar sayfası vardır', () => {
     const tanim = bilgisayarAracTanimiOlustur();
-    expect(tanim.description!.length).toBeLessThanOrEqual(600);
+    expect(tanim.description!.length).toBeLessThanOrEqual(1400);
     expect(tanim.parameters?.properties?.eylem?.enum).toEqual([...BILGISAYAR_KATALOG_ADLARI]);
-    const arac = ALICE_ARACLARI.find((a) => a.name === 'bilgisayar');
-    expect(arac).toEqual(tanim);
+    // Bu tanım beynindir; ses modeline gitmez.
+    expect(ALICE_ARACLARI.find((a) => a.name === 'bilgisayar')).toBeUndefined();
     const benzersizUri = new Set(Object.values(AYAR_SAYFALARI));
     expect(benzersizUri.size).toBeGreaterThanOrEqual(25);
     expect(ayarSayfasiCoz('ses ayarları')?.uri).toBe('ms-settings:sound');
@@ -181,16 +184,24 @@ describe('tek kaynaklı bilgisayar eylem kataloğu ve 65 komut ölçümü', () =
     expect(kisayolAdiCoz('win+r')).toBeUndefined();
   });
 
-  it('sistem talimatı dürüstlük, az konuşma ve bilgisayar önceliği kurallarını bütçe içinde taşır', () => {
+  it('talimat dürüstlüğü, araç açıklaması kartsız açmayı ve dosya aramayı bütçe içinde taşır', () => {
     for (const talimat of [ALICE_SISTEM_TALIMATI, aliceSistemTalimatiOlustur('Nova')]) {
-      expect(talimat).toContain('HER istek önce `bilgisayar` aracıyla denenir');
-      expect(talimat).toContain("gerçek `isId` ve başlık içermiyorsa 'ilettim/devrettim' ASLA deme");
-      expect(talimat).toContain('yalnız "Dinliyorum" deyip sus');
-      expect(talimat).toContain('en çok 20 kelime');
-      expect(talimat).toContain('dosya_bul');
-      expect(talimat).toContain("Bluetooth'u kapattım");
+      expect(talimat).toContain('Araç çağırmadan “yaptım”');
+      expect(talimat).toContain('Başlayan işe “bitti” deme');
       const karakter = talimat.length + JSON.stringify(ALICE_ARACLARI).length;
       expect(Math.round(karakter / 3.2)).toBeLessThan(6000);
+    }
+    const aciklama = bilgisayarAracTanimiOlustur().description!;
+    expect(aciklama).toMatch(/kart göstermeden.*Yolu tahmin etme, ara/);
+    // Açıklamada adı geçen medya işlemleri gerçekten var olmalı.
+    for (const islem of ['oynat', 'git', 'duraklat', 'durdur', 'sonraki', 'onceki']) expect(MEDYA_ISLEMLERI).toContain(islem);
+  });
+
+  it('protokolsüz site adını tamamlar, dosya adını ve tehlikeli hedefi site saymaz', () => {
+    expect(urlDogrula('ornekajans.com')).toBe('https://ornekajans.com/');
+    expect(urlDogrula('www.ornekajans.com.tr/iletisim')).toBe('https://www.ornekajans.com.tr/iletisim');
+    for (const degil of ['rapor.pdf', 'notlar.txt', 'kur.exe', 'ornekajans', 'javascript:alert(1)', 'a.com & calc', 'C:\\a.com']) {
+      expect(urlDogrula(degil), degil).toBeUndefined();
     }
   });
 });
@@ -263,6 +274,9 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
         cagrilar.push(p);
         if (p.eylem === 'uygulama_kapat' && !p.zorla) {
           return { ok: false, onayGerekli: true, kod: 'kaydedilmemis_is_olabilir', neden: 'zorla_kapat', hata: 'Kaydedilmemiş iş olabilir.' };
+        }
+        if (p.eylem === 'ayar_degistir') {
+          return { ok: true, dogrulandi: true, onceki: 'acik', yeni: p.deger };
         }
         return { ok: true };
       },
@@ -512,6 +526,7 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
     const yerelSonucuGoster = vi.fn();
     const araciCalistir = runInNewContext(aracKodu + '\naraciCalistir', {
       tarayici, document: { createElement: () => new Oge() }, istek, yerelSonucuGoster,
+      yerelOnay: false, kureYaz: vi.fn(),
     });
     const tur = { iptal: { signal: new AbortController().signal }, hedef: {} };
     const arguman = { ...tekrar, onay: true, kaynak: 'kart' };
@@ -720,6 +735,36 @@ describe('katalog güvenliği, doğrulama, dosya bul-aç ve zamanlayıcı', () =
     expect(bul.ok).toBe(true);
     expect((bul.bulunanlar as Array<{ ad: string }>).map((d) => d.ad)).toEqual(['sadece-kurulum.exe']);
   });
+
+  it.runIf(process.platform === 'win32')('boş eşleşme ilk pencereyi veya uygulamayı seçmez, takma adda gerçek süreç önceliklidir', () => {
+    // Yalnız seçicileri yükle. Pencere listesi, Başlat menüsü ve başlatıcı sahtedir.
+    const kod = `
+      $ErrorActionPreference = 'Stop'
+      function Start-Process($FilePath) { $script:acilan = $FilePath }
+      function Get-StartApps { [pscustomobject]@{ Name = 'Paint'; AppID = 'Paint' } }
+      Add-Type -TypeDefinition @'
+namespace Orkestra {
+  public class Diz {
+    public static object Oku() {
+      return new System.Collections.Hashtable { { "pencereler", new[] {
+        new System.Collections.Hashtable { {"id", 1}, {"surec", "notepad"}, {"baslik", "Edge"} },
+        new System.Collections.Hashtable { {"id", 2}, {"surec", "msedge"}, {"baslik", "Arama"} }
+      } } };
+    }
+  }
+}
+'@
+      $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/bilgisayar-katalog.ps1), [ref]$null, [ref]$null)
+      foreach ($f in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in @('Find-TargetWindow','Normalize-Tr','Handle-UygulamaAc','TerminalMi')}, $true)) {
+        . ([scriptblock]::Create($f.Extent.Text))
+      }
+      [long](Find-TargetWindow '...')
+      [long](Find-TargetWindow 'Edge')
+      (Handle-UygulamaAc @{ad='...'}).ok
+    `;
+    const cikti = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', kod], { encoding: 'utf8', windowsHide: true });
+    expect(cikti.trim().split(/\s+/)).toEqual(['0', '2', 'False']);
+  }, 15_000);
 
   it.skipIf(process.platform !== 'win32')('bilgisayar-katalog.ps1 ac dalı .bat dosyasını doğrudan reddeder', () => {
     const klasor = gecici();

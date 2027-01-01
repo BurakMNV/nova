@@ -33,7 +33,7 @@ export interface YerelModelDurum {
 
 const YEREL_SISTEM = 'Sen Nova\'sın: kullanıcının dilinde konuşan yapay zekâ iş asistanı. Şu an internet yok, bilgisayardaki küçük modelle çalışıyorsun. '
   + 'Kısa, sıcak ve net cevap ver; en çok üç cümle. Bilmediğin şeyi uydurma, internet gelince bakabileceğini söyle. '
-  + 'Kod çalıştıramaz, mesaj gönderemez, ekibe iş veremezsin; böyle bir istek gelirse internet gelince yapacağını söyle.';
+  + 'Kod çalıştıramaz, mesaj gönderemez, ekibe iş veremezsin; böyle bir istek gelirse şu an yapamadığını söyle ve internet gelince yeniden istemesini rica et; sonradan yapacağına söz verme.';
 
 /** Ortam değişkenlerinden ayar: sesli asistan dosyası, sesli asistan dosyası, sesli asistan dosyası */
 export function yerelModelAyariOku(ortam: NodeJS.ProcessEnv = process.env): YerelModelAyar {

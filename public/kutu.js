@@ -62,22 +62,23 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
   const cipler = form.querySelector('#kutu-cipler');
   const liste = form.querySelector('#kutu-liste');
   const ekler = form.querySelector('#kutu-gorseller');
-  const gorselDugmesi = form.querySelector('#gorsel-ekle');
+  const baglamListesi = form.querySelector('#kutu-baglamlar');
   const gorselDosya = form.querySelector('#gorsel-dosya');
-  const dugmeler = [...cipler.querySelectorAll('button')];
+  const dugmeler = [...cipler.querySelectorAll('button[data-ayar]')];
   const taslakAyar = {};
   let yetenekler;
   let yetenekProjesi;
   let yetenekIstegi = 0;
   let isAyarlari;
   let ekli = [];
+  let baglamli = [];
   let acik;
   let secili = 0;
   let arama = 0;
   let bekleme;
 
   function ustuYaz() {
-    ust.hidden = cipler.hidden && ekler.hidden;
+    ust.hidden = cipler.hidden && ekler.hidden && (!baglamListesi || baglamListesi.hidden);
   }
 
   function secenekler(ayar) {
@@ -332,6 +333,48 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     ekleriYaz();
   }
 
+  function baglamAnahtari(oge) {
+    return oge.tur === 'paket' ? 'paket:' + oge.ad : 'kaynak:' + (oge.yol || oge.id || oge.ad);
+  }
+
+  function baglamlariYaz() {
+    if (!baglamListesi) return;
+    baglamListesi.replaceChildren(...baglamli.map((oge) => {
+      const li = document.createElement('li');
+      const ad = document.createElement('span');
+      ad.textContent = oge.tur === 'paket' ? 'Paket · ' + oge.ad : oge.ad;
+      ad.title = oge.yol || oge.ad;
+      const sil = document.createElement('button');
+      sil.type = 'button';
+      sil.textContent = '×';
+      sil.setAttribute('aria-label', (oge.ad || 'Bağlam') + ' kaldır');
+      sil.addEventListener('click', () => {
+        baglamli = baglamli.filter((x) => x !== oge);
+        baglamlariYaz();
+        onEkDegisti?.([...ekli]);
+      });
+      li.append(ad, sil);
+      return li;
+    }));
+    baglamListesi.hidden = !baglamli.length;
+    ustuYaz();
+  }
+
+  function baglamEkle(oge) {
+    if (!oge) return;
+    const anahtar = baglamAnahtari(oge);
+    if (baglamli.some((x) => baglamAnahtari(x) === anahtar)) return;
+    if (baglamli.length >= 20) return;
+    baglamli.push({ ...oge });
+    baglamlariYaz();
+    onEkDegisti?.([...ekli]);
+  }
+
+  function baglamlariAyarla(yeniListe) {
+    baglamli = Array.isArray(yeniListe) ? yeniListe.map((x) => ({ ...x })) : [];
+    baglamlariYaz();
+  }
+
   function gorselEkle(dosyalar) {
     if (!dosyalar.length) return;
     const { kabul, hata } = gorselSuz(dosyalar, ekli.length);
@@ -342,7 +385,6 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     onEkDegisti?.([...ekli]);
   }
 
-  gorselDugmesi.addEventListener('click', () => gorselDosya.click());
   // Nova'yla sesli konuşma sürerken her tür dosya ona gider (ekYonlendir true döner); yoksa görsel iş ekidir.
   gorselDosya.addEventListener('change', () => {
     const dosyalar = [...gorselDosya.files];
@@ -436,14 +478,25 @@ export function kutuKur({ form, giris, istek, projeYolu, ayarDegistir, hataGoste
     ayarlariYaz(ayarlar) { isAyarlari = ayarlar; cipleriYaz(); },
     modeller: () => secenekler('model'),
     ayarlar() {
-      return Object.fromEntries(Object.keys(AYARLAR).flatMap((ayar) => {
+      const sonuc = Object.fromEntries(Object.keys(AYARLAR).flatMap((ayar) => {
         const oge = secim(ayar);
         return oge ? [[ayar, oge.id]] : [];
       }));
+      if (taslakAyar.efor) sonuc.efor = taslakAyar.efor;
+      return sonuc;
     },
     ekler: () => [...ekli],
     ekleriSil,
     ekleriAyarla,
+    baglamlar: () => baglamli.map((x) => ({ ...x })),
+    baglamEkle,
+    baglamlariAyarla,
+    baglamlariTemizle: () => baglamlariAyarla([]),
+    taslakAyarSec(ayar, deger) {
+      if (deger) taslakAyar[ayar] = deger;
+      else delete taslakAyar[ayar];
+      cipleriYaz();
+    },
     gorseller(ekler) { return Promise.all(ekler.map(({ dosya }) => dosyayiKodla(dosya))); },
   };
 }

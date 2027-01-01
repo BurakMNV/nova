@@ -1,18 +1,34 @@
 import { denemeKur } from './deneme.js';
-import { baloncukKur, gorevAnalizi, sessizHariciOturum, kartKaldir } from './baloncuk.js';
+import { semaKur } from './sema.js';
+import { baloncukKur, gorevAnalizi, kartKaldir } from './baloncuk.js';
+import {
+  DURUM_ADLARI as durumAdlari, SORUNLU_DURUMLAR as sorunlar, bitenIsler, bitisBildirimi, isBitisi, isDurumu, kararListesi, kararliIsler,
+  kritikPencere, sessizHariciOturum,
+} from './is-durumu.js';
 import { merkezKur } from './merkez.js';
 import { hafizaKur } from './hafiza.js';
 import { modelSor, sonrakiAdim } from './rehber.js';
+import { sessizIsDurumu, soruCevabiOzeti, unutulanOnayTakipcisi } from './kurtarma.js';
 import { cekirdekKur, yorungeDurumu } from './cekirdek.js';
 import { MODEL_AJANLARI, ajanOzeti, ajanRenkAnahtari, ajanlariYaz, modelAdi as ajanModelAdi } from './ajanlar.js';
 import { isAdi, raporOzeti, sadeBaslik, sohbetKur, tanilamaOzeti } from './sohbet.js';
+import { seritBaslikTemizle, seritSonAdimiOzetle } from './serit-sade.js';
 import { eforAdi } from './sohbet-tur.js';
 import { hataAcikla } from './hata-sade.js';
 import { kutuKur } from './kutu.js';
 import { oturumlarKur } from './oturumlar.js';
 import { solBolumleriKur } from './solbolum.js';
-import { aliceKur, gizliDesenleriTemizle, wavYap } from './alice.js';
+import { aliceKur, gizliDesenleriTemizle, hassasVeriTemizle, wavYap } from './alice.js';
 import { hamCiktiMi, hamCiktiOzeti } from './hamcikti.js';
+import { benYokkenKur } from './ben-yokken.js';
+import { acilirMenuKur } from './acilir-menu.js';
+import { kaynaklarKur } from './kaynaklar.js';
+import { hazirAyarKur } from './hazir-ayar.js';
+import { tuketimKur } from './tuketim.js';
+import { aramaKaynagiEkle, aramaKur } from './arama.js';
+import { sohbetAraKur } from './sohbet-ara.js';
+import { TaslakDeposu } from './taslak-depo.js';
+import { kaliciHassasTemizle } from './kalici-temiz.js';
 
 const $ = (id) => document.getElementById(id);
 const isKisayollari = document.createElement('div');
@@ -43,14 +59,8 @@ const solAyrinti = solBolumleriKur($('sol'), {
 const ajanlar = { claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' };
 const isAjanlari = { ...ajanlar, gemini: MODEL_AJANLARI.gemini };
 const TESLIM_SINIR = 8;
-const durumAdlari = {
-  calisiyor: 'Çalışıyor', bekliyor: 'Karar bekliyor', bosta: 'Boşta', tamam: 'Tamam', hata: 'Hata',
-  ihlal: 'Yetki alanı dışına yazdı', yarida: 'Yarıda kaldı', durduruldu: 'Durduruldu', kapali: 'Kapalı',
-};
-const teslimDurumlari = new Set(['tamam', 'hata', 'ihlal', 'yarida']);
+const teslimDurumlari = new Set(['tamam', 'kota', 'hata', 'ihlal', 'yarida', 'durduruldu']);
 const filtreAdlari = { hepsi: 'Hepsi', claude: 'Claude', gpt: 'GPT', gemini: 'Gemini', sorunlu: 'Sorunlu' };
-const sorunlar = new Set(['hata', 'ihlal', 'yarida']);
-const bildirimDurumlari = new Set(['tamam', ...sorunlar]);
 const bekleyenSimgeleri = { soru: '?', izin: '⚑', plan: '☰', harici: '◷', alice: '✦' };
 const UYARI_GIZLI = 'orkestra.uyariGizli';
 const UYARI_SURESI = 2 * 60 * 60000;
@@ -155,6 +165,7 @@ async function baskanAyariOku() {
   } catch { /* Sunucu yoksa yerel kopya görünür kalır. */ }
 }
 dagit.addEventListener('change', () => {
+  if (komutuGonder.hazirAyar) komutuGonder.hazirAyar.calismaModu = undefined; // Son seçim operatörün elle yaptığıdır.
   calismaModunuGoster(dagit.value);
   baskanAyariGonder({ mod: dagit.value });
 });
@@ -184,7 +195,10 @@ let limitAni = sureAni;
 let detayNo = 0;
 let sohbetSecimi;
 let yeniIsModu = false;
-const taslaklar = new Map();
+const taslaklar = new TaslakDeposu({
+  depo: tarayiciDeposu(),
+  hassasMi: (yazi) => hassasVeriTemizle(yazi) !== yazi || kaliciHassasTemizle(yazi) !== yazi || /(?:anahtar|api[_ -]?key|token|secret)\s*[:=]\s*\S{6,}/iu.test(yazi),
+});
 const taslakModelleri = new Map();
 let aktifTaslakAnahtari = '';
 let sohbetDurdurOnay = false;
@@ -200,6 +214,10 @@ try {
 } catch { /* Geçersiz veya kapalı depolama. */ }
 const onayIstekleri = new Set();
 const kararaBaglananOnaylar = new Map();
+
+function tarayiciDeposu() {
+  try { return demo ? undefined : localStorage; } catch { return undefined; }
+}
 
 function oku(anahtar) {
   try { return localStorage.getItem('orkestra-' + anahtar); } catch { return null; }
@@ -300,24 +318,28 @@ function sessizOturum(is, an = sureAni) {
 }
 
 function gorunurAktif(is, an = sureAni) {
-  return aktif(is) && !sessizOturum(is, an);
+  return (aktif(is) && !sessizOturum(is, an)) || kararBekliyorMu(is);
 }
 
 function kararBekliyorMu(is, kaynakDurum = durum) {
-  if (!is) return false;
-  if (is.soru?.sorular?.length) return true;
-  if (Array.isArray(is.etkinlik) && is.etkinlik.some((o) => o?.plan?.durum === 'bekliyor' || o?.izin?.durum === 'bekliyor')) {
-    return true;
+  return isGorunenDurum(is, kaynakDurum) === 'bekliyor';
+}
+
+// Her satır için listeyi baştan kurmamak üzere; her yeni durumda sıfırlanır.
+let kararBellegi;
+function kararIsleri(kaynakDurum = durum) {
+  if (kararBellegi?.kaynak !== kaynakDurum) {
+    kararBellegi = { kaynak: kaynakDurum, isler: kararliIsler(kararListesi(kaynakDurum)) };
   }
-  return is.durum === 'bekliyor' && Boolean(kaynakDurum?.bekleyenler?.some((b) => b.isId === is.id && b.tur !== 'harici'));
+  return kararBellegi.isler;
 }
 
 function isGorunenDurum(is, kaynakDurum = durum, an = sureAni) {
-  if (kararBekliyorMu(is, kaynakDurum)) return 'bekliyor';
-  if (sessizOturum(is, an)) return 'bosta';
-  if (is.durum === 'bekliyor') return 'bosta';
-  if (is.durum === 'yarida' && /durduruldu/i.test(is.ozet || '')) return 'durduruldu';
-  return is.durum;
+  return isDurumu(is, kararIsleri(kaynakDurum), an);
+}
+
+function bugunBitenler() {
+  return bitenIsler(durum?.isler ?? [], kararIsleri(), gunBasi(sureAni), sureAni);
 }
 
 function teslimMi(is) {
@@ -330,6 +352,7 @@ function bitis(is) {
 
 function baglanti(bagli) {
   bagliMi = bagli;
+  if (aktifOrkestraSekme === 'ajanlar') orkestraAjanlariYaz();
   if (durum) adimiYaz();
   const el = $('baglanti');
   if (el) {
@@ -392,6 +415,15 @@ function projeleriGuncelle({ projeKartlari: kartlar, projeler = [], projeGruplar
     projeEtiketleri.set(yol, deger);
   }
   if (secimGorunuyor) projeEtiketYaz(projeEtiketleri.get(seciliProje) ?? seciliProje);
+  // localStorage'da kalan eski/silinmiş bir çalışma klasörü /api/oturumlar 403 vermesin.
+  if (seciliProje && !projeListesi.includes(seciliProje)) {
+    seciliProje = '';
+    yaz('proje', '');
+    projeEtiketYaz('');
+    oturumlar.proje('');
+  } else if (seciliProje) {
+    oturumlar.proje(seciliProje);
+  }
   projeYoluGoster();
   if (!projePaneli.hidden) projePaneliniYaz();
   orkestraAktifPanoGuncelle();
@@ -555,26 +587,36 @@ function projeOkTusuylaGez(yon) {
   projeSatiriniVurgula(satirlar[Math.max(0, Math.min(sonraki, satirlar.length - 1))], true);
 }
 
-async function istek(yol, govde, { signal, aliceAraci = false } = {}) {
+async function istek(yol, govde, { signal, aliceAraci = false, method } = {}) {
+  const mesajId = govde && /^\/api\/is\/[^/]+\/mesaj$/.test(yol) ? mesajKimligi(yol, govde) : undefined;
+  if (mesajId) govde = { ...govde, mesajId };
   if (demo) {
     if (!demoIstek) await demoHazirSoz; // demo.js yüklenmeden gelen istek beklesin
-    return demoIstek(yol, govde);
+    const veri = await demoIstek(yol, govde, method);
+    if (mesajId) mesajKimliginiUnut(mesajId);
+    return veri;
   }
   const hamSes = govde instanceof Blob;
+  const yontem = method || (govde === undefined ? 'GET' : 'POST');
   // Token her istekte başlıkta gider: okuma uçları da artık token ister (adres satırına konmaz).
-  const ayarlar = govde === undefined ? { headers: { 'x-orkestra-token': token } } : {
-    method: 'POST',
-    headers: { 'Content-Type': hamSes ? govde.type : 'application/json', 'x-orkestra-token': token },
-    body: hamSes ? govde : JSON.stringify(govde),
-  };
+  const ayarlar = govde === undefined
+    ? { ...(method ? { method } : {}), headers: { 'x-orkestra-token': token } }
+    : {
+      method: yontem,
+      headers: { 'Content-Type': hamSes ? govde.type : 'application/json', 'x-orkestra-token': token },
+      body: hamSes ? govde : JSON.stringify(govde),
+    };
   const yanit = await fetch(yol, { ...ayarlar, signal });
   const veri = await yanit.json().catch(() => null);
   if (!yanit.ok || veri === null || veri?.hata) {
     throw Object.assign(new Error(veri?.hata || 'İstek tamamlanamadı.'), {
       status: yanit.status, adaylar: veri?.adaylar, oneriler: veri?.oneriler,
+      ...(veri && 'eslesti' in veri ? { eslesti: veri.eslesti } : {}),
+      ...(veri?.kod ? { kod: veri.kod } : {}),
       ...(aliceAraci ? { oneri: veri?.oneri, izinli: veri?.izinli, ust: veri?.ust } : {}),
     });
   }
+  if (mesajId) mesajKimliginiUnut(mesajId);
   return veri;
 }
 
@@ -827,14 +869,44 @@ function isYolu(satir, eylem) {
   return '/api/is/' + encodeURIComponent(satir.veri.id) + '/' + eylem;
 }
 
+const cevaplananSorular = new Map();
+
+function cevaplananSoruKarti(ozet) {
+  const detay = dugum('details', 'sohbet-kart-katli');
+  detay.dataset.kararTur = 'soru';
+  detay.dataset.ton = ozet.ton;
+  const baslik = dugum('summary', 'sohbet-kart-ozet');
+  const nokta = dugum('i', 'sohbet-kart-nokta');
+  nokta.setAttribute('aria-hidden', 'true');
+  const yazi = dugum('span', 'sohbet-kart-ozet-yazi', ozet.tekSatir);
+  yazi.title = ozet.tekSatir;
+  baslik.append(nokta, yazi);
+  const govde = dugum('div', 'sohbet-kart-govde');
+  const liste = dugum('dl', 'sohbet-soru-cevap-liste');
+  for (const madde of ozet.maddeler) {
+    liste.append(dugum('dt', '', madde.soru), dugum('dd', '', madde.yanit));
+  }
+  if (!ozet.maddeler.length) govde.append(dugum('p', 'soluk', ozet.tekSatir));
+  else govde.append(liste);
+  detay.append(baslik, govde);
+  return detay;
+}
+
 function soruYamala(satir, bekleyen) {
   const kutu = satir.soru;
-  const anahtar = bekleyen?.id;
+  const isId = satir.veri?.id;
+  const anahtar = bekleyen?.id || (isId && cevaplananSorular.has(isId) ? 'cevap:' + cevaplananSorular.get(isId).id : undefined);
   if (satir.soruId === anahtar) return;
   satir.soruId = anahtar;
   kutu.replaceChildren();
-  gorunur(kutu, bekleyen?.sorular.length);
-  if (!bekleyen?.sorular.length) return;
+  if (!bekleyen?.sorular.length) {
+    const cevaplanan = isId ? cevaplananSorular.get(isId) : undefined;
+    gorunur(kutu, Boolean(cevaplanan));
+    if (cevaplanan) kutu.append(cevaplananSoruKarti(cevaplanan.ozet));
+    return;
+  }
+  if (isId) cevaplananSorular.delete(isId);
+  gorunur(kutu, true);
 
   const form = dugum('form', 'soru');
   const hata = dugum('p', 'hata');
@@ -852,7 +924,13 @@ function soruYamala(satir, bekleyen) {
       soru.options.map(({ label }) => label).filter((label) => degerler.has(label)).join(', '),
     ]));
     bekliyor = true;
-    islem(dugme, hata, () => istek(isYolu(satir, 'cevap'), { cevaplar })).finally(() => { bekliyor = false; });
+    islem(dugme, hata, () => istek(isYolu(satir, 'cevap'), { soruId: bekleyen.id, cevaplar }), () => {
+      if (isId) {
+        cevaplananSorular.set(isId, { id: bekleyen.id, ozet: soruCevabiOzeti(bekleyen, cevaplar) });
+        if (cevaplananSorular.size > 40) cevaplananSorular.delete(cevaplananSorular.keys().next().value);
+        soruYamala(satir, undefined);
+      }
+    }).finally(() => { bekliyor = false; });
   }
   for (const soru of bekleyen.sorular) {
     const grup = dugum('fieldset');
@@ -997,7 +1075,7 @@ function satirOlustur(is) {
   const satir = {
     el, veri: is, dugme: sec('is-dugme'), detay: sec('detay'), ajan: sec('is-ajan'),
     gorev: sec('is-gorev'), proje: sec('is-proje'), sure: sec('is-sure'), durum: sec('is-durum'),
-    saat: sec('is-saat'), dosyaAdet: sec('is-dosya-adet'), meta: sec('is-meta'),
+    saat: sec('is-saat'), dosyaAdet: sec('is-dosya-adet'), meta: sec('is-meta'), sessiz: sec('is-sessiz'),
     soru: sec('soru-kutusu'), akis: sec('akis'), gunluk: sec('gunluk'), oturumNotu: sec('oturum-notu'),
     ozet: sec('ozet'), hata: sec('is-hata'), dosyalar: sec('dosyalar'), mesaj: sec('mesaj'),
     kontroller: sec('kontroller'), hizliDurdur, claudeda, hizliHata,
@@ -1031,8 +1109,10 @@ function satirOlustur(is) {
     const yol = seritMi
       ? '/api/serit/' + encodeURIComponent(satir.veri.id) + '/durdur'
       : isYolu(satir, 'durdur');
-    islem(hizliDurdur, hizliHata, () => istek(yol, {}), () => {
+    const { id } = satir.veri;
+    islem(hizliDurdur, hizliHata, () => istek(yol, {}), (yanit) => {
       metin($('duyuru'), seritMi ? 'Şerit durduruldu' : 'Tur durduruldu · Oturum açık');
+      siradakileriGeriKoy(id, yanit?.geriDonen);
     });
   });
   hizliDurdur.addEventListener('keydown', (olay) => {
@@ -1056,8 +1136,14 @@ function satirOlustur(is) {
     if (!taslak.trim() || !satir.veri.mesajAlir) return;
     const anahtar = hedefAnahtari({ isId: satir.veri.id });
     const model = taslakModelleri.get(anahtar);
-    const govde = { metin: taslak.trim(), ...(model ? { model } : {}) };
-    islem(mesajGonder, mesajHata, () => istek(isYolu(satir, 'mesaj'), govde), () => {
+    const metin = taslak.trim();
+    const govde = { metin, ...(model ? { model } : {}) };
+    islem(mesajGonder, mesajHata, () => istek(isYolu(satir, 'mesaj'), govde), function gonderildi(yanit) {
+      if (yanit?.onayId) {
+        (komutuGonder.onayBekleyen ??= new Map()).set(yanit.onayId, () => gonderildi({}));
+        aliceOnayKartinaGit(yanit.onayId);
+        return;
+      }
       taslakModeliniTemizle(anahtar, model);
       if (mesajMetin.value === taslak) mesajMetin.value = '';
     });
@@ -1069,7 +1155,9 @@ function satirOlustur(is) {
     const hata = dugme.nextElementSibling;
     satir.eylemler[ad] = dugme.parentElement;
     hataBagla(dugme, hata);
-    if (ad === 'durdur') {
+    if (ad === 'durdur' || ad === 'kapat') {
+      const kapat = ad === 'kapat';
+      const yazi = kapat ? dugme.textContent : 'Bu turu durdur';
       let onay = false;
       let zamanlayici;
       const sifirla = () => {
@@ -1077,21 +1165,24 @@ function satirOlustur(is) {
         zamanlayici = undefined;
         onay = false;
         delete dugme.dataset.onay;
-        metin(dugme, 'Bu turu durdur');
+        metin(dugme, yazi);
       };
-      satir.detayDurdurSifirla = sifirla;
+      if (!kapat) satir.detayDurdurSifirla = sifirla;
       dugme.addEventListener('click', () => {
         if (istekler.has(dugme)) return;
-        if (!onay) {
+        // Duran iş sorulmadan kapanır; çalışan iş yarıda kesileceği için önce sorulur.
+        if (!onay && (!kapat || (gorunurAktif(satir.veri) && isGorunenDurum(satir.veri) !== 'bosta'))) {
           onay = true;
           dugme.dataset.onay = 'true';
-          metin(dugme, 'Emin misin? (3 sn)');
+          metin(dugme, kapat ? 'Çalışıyor, kapatılsın mı? (3 sn)' : 'Emin misin? (3 sn)');
           zamanlayici = setTimeout(sifirla, DURDUR_ONAY_MS);
           return;
         }
         sifirla();
-        islem(dugme, hata, () => istek(isYolu(satir, ad), {}), () => {
-          metin($('duyuru'), 'Tur durduruldu · Oturum açık');
+        const { id } = satir.veri;
+        islem(dugme, hata, () => istek(isYolu(satir, ad), {}), (yanit) => {
+          metin($('duyuru'), kapat ? 'Oturum kapatıldı' : 'Tur durduruldu · Oturum açık');
+          siradakileriGeriKoy(id, yanit?.geriDonen);
         });
       });
       dugme.addEventListener('keydown', (olay) => {
@@ -1106,6 +1197,8 @@ function satirOlustur(is) {
     dugme.addEventListener('click', () => {
       if (ad === 'rapor') {
         raporuIste(satir.veri, dugme, hata);
+      } else if (ad === 'duzen-kaydet') {
+        hazirAyarPencere.istenAc(satir.veri, dugme);
       } else {
         islem(dugme, hata, () => istek(isYolu(satir, ad), {}));
       }
@@ -1114,6 +1207,8 @@ function satirOlustur(is) {
   return satir;
 }
 
+const sonCanliOlay = new Map();
+
 function satirZamani(satir) {
   const is = satir.veri;
   const teslim = !gorunurAktif(is);
@@ -1121,6 +1216,18 @@ function satirZamani(satir) {
   metin(satir.sure, sureMetni);
   const metaParcalari = [modelAdi(is.model, is.ajan), eforAdi(is.efor), is.proje && klasor(is.proje)].filter(Boolean);
   metin(satir.meta, metaParcalari.join(' · '), true);
+  if (satir.sessiz) {
+    const sessizBilgi = !teslim ? sessizIsDurumu(is, sureAni, { sonOlayMs: sonCanliOlay.get(is.id) }) : null;
+    gorunur(satir.sessiz, Boolean(sessizBilgi));
+    metin(satir.sessiz, sessizBilgi?.metin || '');
+    if (sessizBilgi) {
+      satir.sessiz.dataset.tur = sessizBilgi.tur;
+      satir.sessiz.title = sessizBilgi.aracOzet || '';
+    } else {
+      delete satir.sessiz.dataset.tur;
+      satir.sessiz.title = '';
+    }
+  }
 }
 
 function satirYamala(satir, is) {
@@ -1135,8 +1242,9 @@ function satirYamala(satir, is) {
   satir.el.dataset.durum = gorunenDurum;
   satir.el.dataset.teslim = String(teslim);
   metin(satir.ajan, isAjanlari[is.ajan]);
-  metin(satir.gorev, is.gorev, true);
-  satir.dugme.title = is.gorev;
+  const gorunenGorev = is.tur === 'serit' ? seritBaslikTemizle(is.gorev, is.id) : is.gorev;
+  metin(satir.gorev, gorunenGorev, true);
+  satir.dugme.title = gorunenGorev;
   metin(satir.proje, klasor(is.proje));
   satir.proje.title = is.proje;
   metin(satir.durum, durumAdlari[gorunenDurum] || gorunenDurum);
@@ -1166,14 +1274,15 @@ function satirYamala(satir, is) {
   soruBaglantisiYamala(satir, baskan && !teslim ? is.soru : undefined);
   gorunur(satir.akis, (baskan || oturum) && is.etkinlik?.length);
   gorunur(satir.oturumNotu, oturum);
-  gorunur(satir.gunluk, is.tur === 'serit' && is.sonSatirlar?.length);
+  const seritSonAdim = is.tur === 'serit' ? seritSonAdimiOzetle(is.sonSatirlar) : '';
+  gorunur(satir.gunluk, is.tur === 'serit' && Boolean(seritSonAdim));
   gorunur(satir.ozet, is.ozet);
   gorunur(satir.dosyalar, is.degisen?.length);
   metin(satir.ozet, is.ozet);
   // İş listesi ham ajan çıktısını değil sade satırı gösterir; veri değişmez, ham metin sohbetin "Ham çıktı"sında kalır.
   hataGoster(satir.hata, sadeHata(is.hata));
   listeyiYamala(satir.akis, is.etkinlik || [], ({ t, tur, metin }) => JSON.stringify([t, tur, metin]), etkinlikSatiri, true);
-  listeyiYamala(satir.gunluk, is.sonSatirlar?.slice(-200) || [], (satir) => satir, (satir) => dugum('div', '', satir), true);
+  listeyiYamala(satir.gunluk, seritSonAdim ? [seritSonAdim] : [], (satir) => satir, (satir) => dugum('div', '', satir), true);
   listeyiYamala(satir.dosyalar, is.degisen || [], (yol) => yol, dosyaSatiri);
   gorunur(satir.mesaj, baskan);
   satir.mesajGonder.dataset.iletilebilir = String(Boolean(is.mesajAlir));
@@ -1181,6 +1290,7 @@ function satirYamala(satir, is) {
   gorunur(satir.eylemler.durdur, baskan && is.durum === 'calisiyor');
   gorunur(satir.eylemler.kapat, baskan && !teslim);
   gorunur(satir.eylemler.rapor, is.raporVar);
+  gorunur(satir.eylemler['duzen-kaydet'], teslim);
   gorunur(satir.kontroller, Object.values(satir.eylemler).some((kontrol) => !kontrol.hidden));
 }
 
@@ -1284,24 +1394,8 @@ function bekleyenSatiriOlustur() {
   return satir;
 }
 
-function aktifAliceOnaylari(kaynakDurum = durum) {
-  return (kaynakDurum?.aliceOnaylari ?? []).filter(({ durum: d }) => d === 'bekliyor' || d === 'iletiliyor');
-}
-
 function birlesikBekleyenler(kaynakDurum = durum) {
-  const diger = kaynakDurum?.bekleyenler ?? [];
-  const aliceSatirlari = aktifAliceOnaylari(kaynakDurum).map((onay) => {
-    const is = kaynakDurum?.isler?.find(({ id }) => id === onay.hedef?.isId);
-    return {
-      id: 'alice:' + onay.onayId,
-      onayId: onay.onayId,
-      tur: 'alice',
-      baslik: `${ASISTAN_ADI} onayı · ` + onay.islem,
-      proje: onay.hedef?.proje || is?.proje || '',
-      ilkT: onay.t,
-    };
-  });
-  return [...diger, ...aliceSatirlari];
+  return kararListesi(kaynakDurum);
 }
 
 function bekleyenleriYaz(bekleyenler = birlesikBekleyenler()) {
@@ -1477,6 +1571,9 @@ async function onayiGonder(kart, karar) {
   try {
     const { isId, mesaj } = await istek('/api/alice/onay', { onayId, karar, kaynak: 'kart' });
     metin(bilgi, mesaj || '');
+    // Kartı açan yazı kutuda bekliyordu; iş gerçekten gittiyse temizlenir.
+    if (karar === 'evet' && isId) komutuGonder.onayBekleyen?.get(onayId)?.({ id: isId });
+    komutuGonder.onayBekleyen?.delete(onayId);
     if (karar === 'evet' && isId) bekleyeniAc(isId, { proje: veri.hedef?.proje, baslik: veri.talimat.split('\n')[0] });
   } catch (sorun) {
     if (kart.onay.veri.durum === 'iletiliyor') return;
@@ -1514,7 +1611,7 @@ function onayKartlariniYaz() {
     const oncekiDurum = kart.veri.durum;
     kart.veri = veri;
     const is = durum?.isler.find(({ id }) => id === veri.hedef?.isId);
-    metin(hedef, veri.elle ? 'Yalnızca inceleme. Dış işlem veya ajan başlatılmaz.' : veri.hedef?.isId ? 'İş: ' + (is?.gorev || veri.hedef.isId) : 'Proje: ' + klasor(veri.hedef?.proje || ''));
+    metin(hedef, veri.hedef?.isId ? 'İş: ' + (is?.gorev || veri.hedef.isId) : veri.hedef?.proje ? 'Proje: ' + klasor(veri.hedef.proje) : 'Nova kaydı');
     const iletiliyor = veri.durum === 'iletiliyor' || onayIstekleri.has(veri.onayId);
     const kararaBaglandi = kararaBaglananOnaylar.has(veri.onayId);
     dugmeler.forEach((dugme) => { dugme.disabled = kararaBaglandi || iletiliyor; });
@@ -1587,27 +1684,44 @@ bildirim.addEventListener('click', async () => {
   } else if (bildirimAcik) bildirimGonder('deneme', 'Nova', 'Bildirimler açık. İş bitince buradan haber veririm.');
 });
 
-function bildirimGonder(id, baslik, body) {
-  if (!bildirimAcik || Bildirim?.permission !== 'granted') return;
+function bildirimGonder(id, baslik, body, secenek = {}) {
+  if (!bildirimAcik || Bildirim?.permission !== 'granted') return false;
   try {
-    const uyari = new Bildirim(baslik, { body, icon: '/s/ikon.svg' });
+    const uyari = new Bildirim(baslik, { body, icon: '/s/ikon.svg', ...(secenek.tag ? { tag: secenek.tag } : {}) });
     uyari.onclick = () => {
       window.focus();
-      const satir = satirlar.get(id);
-      if (satir?.el.hidden) {
-        filtre = 'hepsi';
-        tumTeslimler = true;
-        yaz('filtre', filtre);
-        filtreyiUygula();
+      if (secenek.bekleyen?.tur === 'alice') {
+        aliceOnayKartinaGit(secenek.bekleyen.onayId);
+      } else if (secenek.bekleyen?.tur === 'harici') {
+        window.dispatchEvent(new Event('orkestra:onay'));
+      } else {
+        const satir = satirlar.get(id);
+        if (satir?.el.hidden) {
+          filtre = 'hepsi';
+          tumTeslimler = true;
+          yaz('filtre', filtre);
+          filtreyiUygula();
+        }
+        bekleyeniAc(id);
       }
-      bekleyeniAc(id);
       uyari.close();
     };
-  } catch { /* Sistem bildirimi bu tarayıcıda gösterilemeyebilir. */ }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-function ilkSoru(is) {
-  return is.tur === 'baskan' && aktif(is) ? is.soru?.sorular[0] : undefined;
+const unutulanOnay = unutulanOnayTakipcisi({
+  depo: (() => { try { return window.localStorage; } catch { return undefined; } })(),
+  gonder: (bekleyen, bilgi) => bildirimGonder(bekleyen.isId || bekleyen.id, bilgi.baslik, bilgi.govde, { tag: bilgi.tag, bekleyen }),
+});
+
+function bitisiBildir(onceki, is) {
+  const baslik = bitisBildirimi(onceki, is, isGorunenDurum(is));
+  // Sohbet yanıtı zaten ekrandadır; yalnız operatör başka yerdeyken haber ver.
+  if (!baslik || (is.tur === 'baskan' && document.hasFocus())) return;
+  bildirimGonder(is.id, isAjanlari[is.ajan] + ' · ' + baslik, is.gorev + ' — ' + klasor(is.proje), { tag: `bitti:${is.id}:${isBitisi(is)}` });
 }
 
 function odagiKoru() {
@@ -1635,7 +1749,10 @@ function durumYamala(yeni) {
   if (durum !== yeni) sonVeri = Date.now();
   for (const is of yeni?.isler ?? []) is.gorev = isAdi(is.gorev, (isAjanlari[is.ajan] || 'Ajan') + ' işi');
   durum = yeni;
+  kararBellegi = undefined;
+  benYokken.durumAl(yoklukVerisi(yeni));
   adimiYaz();
+  if (!demo) unutulanOnay.kontrol(birlesikBekleyenler(), sureAni);
   alice.durumAl(yeni);
   const ajanOzet = ajanOzeti(yeni, gorunurAktif, modelAdi);
   sayaclariYaz(Object.fromEntries(ajanOzet.ajanlar.map(({ ajan, sayi }) => [ajan, sayi])));
@@ -1645,6 +1762,7 @@ function durumYamala(yeni) {
   cekirdekIsleriniYaz();
   ajanlariYaz(yeni, gorunurAktif, modelAdi);
   projeleriGuncelle(yeni);
+  hizliArama.guncelle();
   const seciliIs = sohbetSecimi && yeni.isler.find((is) => is.id === sohbetSecimi.isId);
   if (seciliIs) {
     if (seciliIs.sessionId && seciliIs.sessionId !== sohbetSecimi.sessionId) {
@@ -1658,7 +1776,8 @@ function durumYamala(yeni) {
     if (mesajHedefi()) kutu.ayarlariYaz(isAyarlari());
     kutuHedefiniYaz();
   }
-  oturumlar.durum(yeni.isler, sohbetSecimi, yeni.bekleyenler);
+  if (ilk && !demo) acikSohbetiGeriYukle();
+  oturumlar.durum(yeni.isler, sohbetSecimi, birlesikBekleyenler());
   const BAGIMSIZ_GRUP = '__bagimsiz__';
   const anaHaritasi = new Map();
   for (const is of yeni.isler) {
@@ -1688,14 +1807,7 @@ function durumYamala(yeni) {
     if (!ilk && !simdiAktif && is.durum !== 'bosta' && !sessizOturum(is) && (!satir || gorunurAktif(satir.veri))) {
       duyuru.push(is.gorev);
     }
-    if (!ilk && yeni.bekleyenler === undefined && yeni.uyarilar === undefined) {
-      const onceki = satir?.veri;
-      if (onceki && onceki.durum !== is.durum && bildirimDurumlari.has(is.durum)) {
-        bildirimGonder(is.id, isAjanlari[is.ajan] + ' · ' + durumAdlari[is.durum], is.gorev + ' — ' + klasor(is.proje));
-      }
-      const soru = ilkSoru(is);
-      if (soru && onceki?.soru?.id !== is.soru.id) bildirimGonder(is.id, 'Asistan soru soruyor', soru.question);
-    }
+    if (!ilk) bitisiBildir(satir?.veri, is);
     if (!satir) {
       satir = satirOlustur(is);
       satirlar.set(is.id, satir);
@@ -1926,7 +2038,8 @@ function limitleriGuncelle() {
     limitOlcumuYamala(blok.hafta, hafta, blok.kadran, true);
     gorunur(blok.ozet, Boolean(bes || hafta));
     gorunur(blok.ayrac1, Boolean(bes && hafta));
-    const sifirIso = bes?.sifir || hafta?.sifir;
+    // İki limit de doluysa iş geç açılanı bekler.
+    const sifirIso = kritikPencere(limit).dolu?.sifir || bes?.sifir || hafta?.sifir;
     const sifirMs = Date.parse(sifirIso);
     const sifirVar = Number.isFinite(sifirMs);
     gorunur(blok.ayrac2, Boolean((bes || hafta) && sifirVar));
@@ -1934,7 +2047,7 @@ function limitleriGuncelle() {
     if (sifirVar) {
       metin(blok.sifir, sure(Math.ceil((sifirMs - limitAni) / 60000)));
       blok.sifir.dateTime = sifirIso;
-      blok.sifir.title = 'sıfırlanma ' + saatBicimi.format(sifirMs);
+      blok.sifir.title = 'sıfırlanma ' + sifirMetni(sifirIso);
     } else {
       metin(blok.sifir, '');
       blok.sifir.removeAttribute('datetime');
@@ -1954,7 +2067,7 @@ function limitleriGuncelle() {
       const pencere = anahtar === 'bes' ? bes : hafta;
       gorunur(el, Boolean(limit));
       const kullanilan = Number.isFinite(pencere?.kullanilan) ? Math.round(yuzdeSinirla(pencere.kullanilan)) : null;
-      metin(deger, kullanilan === null ? 'Okunamadı' : `Kullanılan %${kullanilan} · Kalan %${100 - kullanilan}`);
+      metin(deger, limit?.[anahtar]?.yenilendi ? 'Yenilendi, ölçüm bekleniyor' : kullanilan === null ? 'Okunamadı' : `Kullanılan %${kullanilan} · Kalan %${100 - kullanilan}`);
       const tarih = Date.parse(pencere?.sifir);
       const biliniyor = Number.isFinite(tarih);
       gorunur(sifir, biliniyor);
@@ -2238,6 +2351,66 @@ function hataMesaji(sorun, bulunamadi) {
 const sohbet = sohbetKur({
   $, istek, bicimle: raporBicimle, soruYaz: soruYamala, hataMesaji,
   katalogAdi: (model) => modelKatalogKaydi(model)?.ad,
+  limitlerAl: () => durum?.limitler,
+  iletimIsAdi: (id) => durum?.isler.find((is) => is.id === id)?.gorev,
+  iletimTaslagi(isId, metin) {
+    if (sohbetSecimi?.isId !== isId) return;
+    if (yeniIsModu) {
+      yeniIsModu = false;
+      taslakHedefiniGecir();
+    }
+    const onceki = komutMetin.value.trim();
+    const ek = `Düzeltme: ${metin}`;
+    if (!onceki.split('\n\n').includes(ek)) komutMetin.value = [onceki, ek].filter(Boolean).join('\n\n');
+    komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
+    komutMetin.focus();
+    komutMetin.setSelectionRange(komutMetin.value.length, komutMetin.value.length);
+  },
+});
+
+let yoklukListesi;
+function yoklukVerisi(kaynak) {
+  return { isler: kaynak.isler ?? [], kararlar: birlesikBekleyenler(kaynak) };
+}
+
+const benYokken = benYokkenKur({
+  alan: $('ben-yokken'), ac: $('ben-yokken-ac'), kapat: $('ben-yokken-kapat'),
+  oku: async () => yoklukVerisi(await istek('/api/durum')),
+  git: (ozet) => {
+    yoklukListesi = ozet;
+    orkestraSekmeAc('ajanlar');
+    const liste = $('ben-yokken-liste');
+    if (liste) {
+      liste.dataset.kodOdak = '1';
+      liste.addEventListener('blur', () => { delete liste.dataset.kodOdak; }, { once: true });
+      liste.scrollIntoView({ block: 'start' });
+      liste.focus({ preventScroll: true });
+    }
+  },
+  degisti(ozet) {
+    if (!yoklukListesi) return;
+    yoklukListesi = ozet;
+    if (!ozet) {
+      $('ben-yokken-liste')?.remove();
+      if (aktifOrkestraSekme === 'ajanlar') orkestraAjanlariYaz();
+    }
+  },
+});
+aramaKaynagiEkle('İletim ve devir', () => sohbet.iletimAramaSonuclari(() => orkestraSekmeAc('sohbet')));
+aramaKaynagiEkle('Ben yokken', () => $('ben-yokken').hidden ? [] : [{
+  id: 'ben-yokken', baslik: 'Ben yokken', etiket: 'Ajanlar',
+  anahtarlar: 'biten işler kararlar hatalar', ac: () => $('ben-yokken-ac').click(),
+}]);
+const sohbetAra = sohbetAraKur({
+  panel: $('sohbet'),
+  kaydir: $('sohbet-kaydir'),
+  icerik: $('sohbet-olaylar'),
+  serit: $('sohbet-serit'),
+  gunluk: $('sohbet-gunluk'),
+  todo: $('sohbet-todo-liste'),
+  cubuk: $('sohbet-ara-cubuk'),
+  tetik: $('sohbet-ara-ac'),
+  acikMi: () => !$('sohbet').hidden,
 });
 const oturumlar = oturumlarKur({
   liste: $('oturumlar-liste'), bilgi: $('oturumlar-bilgi'), sayac: $('oturumlar-baslik').querySelector('.oturum-sayac'),
@@ -2329,7 +2502,7 @@ const alice = aliceKur({
   gunlukOzet: () => {
     if (!durum || !bagliMi) return 'Güncel görev verisine ulaşamıyorum.';
     balonlar.analizAc();
-    const [aktif,,biten,sorun] = gorevAnalizi(durum.isler);
+    const [aktif,,biten,sorun] = gorevAnalizi(durum.isler, birlesikBekleyenler());
     return aktif.deger+' iş çalışıyor. '+birlesikBekleyenler().length+' karar bekliyor. Son 24 saatte '+
       biten.deger+' iş tamamlandı, '+sorun.deger+' işte sorun çıktı.';
   },
@@ -2346,10 +2519,29 @@ const alice = aliceKur({
   soruBul: (id) => durum?.isler.find((is) => is.id === id)?.soru,
   mikrofonuBirak: dikteDurdur,
 });
+if (!demo) void alice.ekranIsiniDevral?.();
 dikteBagla(komut, komutMetin, komutHata);
 document.addEventListener('alice-durum', () => kutuHedefiniYaz());
 
 function sohbetAcik() { return !$('sohbet').hidden; }
+
+let bekleyenMesaj;
+function mesajKimligi(yol, govde) {
+  const onceki = bekleyenMesaj;
+  if (govde.mesajId) return govde.mesajId;
+  if (onceki?.yol === yol && onceki.govde.metin === govde.metin && onceki.govde.model === govde.model) {
+    const ekler = govde.gorseller ?? [];
+    const oncekiEkler = onceki.govde.gorseller ?? [];
+    if (ekler.length === oncekiEkler.length &&
+        ekler.every(({ tip, veri }, i) => tip === oncekiEkler[i].tip && veri === oncekiEkler[i].veri)) return onceki.id;
+  }
+  bekleyenMesaj = { id: crypto.randomUUID(), yol, govde };
+  return bekleyenMesaj.id;
+}
+
+function mesajKimliginiUnut(mesajId) {
+  if (bekleyenMesaj?.id === mesajId) bekleyenMesaj = undefined;
+}
 
 // Yazılan mesaj yalnız ekranda açık sohbete gider. Sohbet kapalıysa eski (ör. test) bir
 // işe "selam" gitmez; yeni iş başlar.
@@ -2372,17 +2564,30 @@ function taslagiKaydet(anahtar = aktifTaslakAnahtari || hedefAnahtari()) {
   if (!anahtar) return;
   const metinDegeri = komutMetin.value;
   const ekler = kutu.ekler();
-  if (metinDegeri || ekler.length) {
-    taslaklar.set(anahtar, { metin: metinDegeri, ekler, hedef: mesajHedefi(), proje: projeYolu() });
+  const baglamlar = kutu.baglamlar?.() || [];
+  if (metinDegeri || ekler.length || baglamlar.length) {
+    taslaklar.set(anahtar, { metin: metinDegeri, ekler, baglamlar, hedef: mesajHedefi(), proje: projeYolu() });
   } else {
     taslaklar.delete(anahtar);
   }
+}
+
+function hazirAyariSifirla() {
+  const hazirAyar = komutuGonder?.hazirAyar;
+  if (!hazirAyar) return;
+  komutuGonder.hazirAyar = undefined;
+  if (hazirAyar.oncekiMod && kutu.ayarlar().mod === hazirAyar.mod) kutu.taslakAyarSec('mod', hazirAyar.oncekiMod);
 }
 
 function taslakHedefiniGecir() {
   const yeniAnahtar = hedefAnahtari();
   if (!aktifTaslakAnahtari) {
     aktifTaslakAnahtari = yeniAnahtar;
+    const kayitli = !komutMetin.value && taslaklar.get(yeniAnahtar)?.metin;
+    if (kayitli) {
+      komutMetin.value = kayitli;
+      komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     kutuHedefiniYaz();
     return;
   }
@@ -2390,12 +2595,30 @@ function taslakHedefiniGecir() {
     kutuHedefiniYaz();
     return;
   }
-  taslagiKaydet(aktifTaslakAnahtari);
+  if (aktifTaslakAnahtari) taslagiKaydet(aktifTaslakAnahtari);
+  hazirAyariSifirla();
   aktifTaslakAnahtari = yeniAnahtar;
   const kayit = taslaklar.get(yeniAnahtar);
   komutMetin.value = kayit?.metin || '';
   kutu.ekleriAyarla(kayit?.ekler || []);
+  kutu.baglamlariAyarla?.(kayit?.baglamlar || []);
   kutuHedefiniYaz();
+}
+
+/** Durdurulan işin sırada bekleyen, gitmemiş mesajları kaybolmaz: o işin kutusuna (doluysa altına) döner. */
+function siradakileriGeriKoy(isId, metinler) {
+  if (!metinler?.length) return;
+  const anahtar = 'is:' + isId;
+  const altina = (yazi) => [yazi?.trimEnd(), ...metinler].filter(Boolean).join('\n\n');
+  if (aktifTaslakAnahtari === anahtar) {
+    komutMetin.value = altina(komutMetin.value);
+    komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
+  } else {
+    const kayit = taslaklar.get(anahtar);
+    taslaklar.set(anahtar, { ...kayit, metin: altina(kayit?.metin) });
+  }
+  if (sohbetSecimi?.isId === isId) sohbet.yenile();
+  metin($('duyuru'), 'Tur durduruldu · Sıradaki mesaj kutuya geri kondu');
 }
 
 function aliceBasligi(metin) {
@@ -2574,13 +2797,13 @@ function alicePanelDurumu() {
       ...(aliceMesajHedefiMi(is) ? { isId: is.id } : {}), proje: klasor(is.proje),
       baslik: aliceBasligi(gizliDesenleriTemizle(is.gorev)),
       model: modelAdi(is.model, is.ajan),
-      durum: durumAdlari[is.durum], sonEtkinlikDk: beklemeDakikasi(sonEtkinlik(is)),
+      durum: durumAdlari[isGorunenDurum(is)], sonEtkinlikDk: beklemeDakikasi(sonEtkinlik(is)),
     }));
   const seritler = aktifSeritler.slice(0, 12).map((is) => ({
     isId: is.id, ajan: isAjanlari[is.ajan] || is.ajan, proje: klasor(is.proje || ''),
     baslik: aliceBasligi(gizliDesenleriTemizle(is.gorev)), durum: durumAdlari[is.durum] || is.durum,
   }));
-  const teslimSeti = new Set(['tamam', 'hata', 'ihlal', 'yarida']);
+  const teslimSeti = new Set(['tamam', 'kota', 'hata', 'ihlal', 'yarida', 'durduruldu']);
   const kisa = (metin) => gizliDesenleriTemizle(String(metin)).replace(/\s+/g, ' ').slice(0, 110);
   const teslimler = durum.isler.filter((is) => teslimSeti.has(is.durum)).slice(0, 10).map((is) => ({
     isId: is.id, ajan: isAjanlari[is.ajan] || is.ajan, proje: klasor(is.proje || ''),
@@ -2589,7 +2812,7 @@ function alicePanelDurumu() {
     ...(is.degisen?.length ? { dosyaAdet: is.degisen.length } : {}),
   }));
   const limitKayitlari = Object.entries(durum.limitler ?? {}).filter(([, limit]) => limit);
-  const limitYuzdesi = (pencere) => pencere ? Math.round(Math.max(0, Math.min(100, pencere.kullanilan))) : null;
+  const limitYuzdesi = (pencere) => pencere && !pencere.okunamadi ? Math.round(Math.max(0, Math.min(100, pencere.kullanilan))) : null;
   const saatYazisi = (iso) => {
     const ms = Date.parse(iso);
     if (!Number.isFinite(ms)) return '';
@@ -2609,7 +2832,7 @@ function alicePanelDurumu() {
   const plan = durum.plan ?? null;
   const sayac = durum.sayac ?? null;
   const ozet = (liste) => liste.slice(0, 5).map((is) =>
-    `${isAjanlari[is.ajan]} · ${kisa(is.gorev)} (${durumAdlari[is.durum]})`).join('; ') + (liste.length > 5 ? ` ve ${liste.length - 5} iş` : '');
+    `${isAjanlari[is.ajan]} · ${kisa(is.gorev)} (${durumAdlari[isGorunenDurum(is)]})`).join('; ') + (liste.length > 5 ? ` ve ${liste.length - 5} iş` : '');
   const limitOzeti = limitKayitlari.map(([ajan, limit]) => {
     const pencereler = [['5 saat', limit.bes], ['hafta', limit.hafta]].filter(([, pencere]) => pencere)
       .map(([ad, pencere]) => `${ad} %${limitYuzdesi(pencere)}`);
@@ -2723,13 +2946,8 @@ function kutuHedefiniYaz() {
   if (!sesliCanli) sesliYeniIs = false;
   const aliceye = sesliCanli && !sesliYeniIs;
   komut.dataset.alice = String(aliceye);
-  const ekDugme = $('gorsel-ekle');
   const ekDosya = $('gorsel-dosya');
-  if (ekDugme && ekDosya) {
-    ekDosya.accept = aliceye ? '' : 'image/png,image/jpeg,image/webp,image/gif';
-    ekDugme.setAttribute('aria-label', aliceye ? `${ASISTANA_YON} dosya ekle` : 'Görsel ekle');
-    ekDugme.title = aliceye ? 'Dosya, video, görsel, belge · Ctrl+V veya sürükle bırak' : 'Dosya seç veya Ctrl+V · en çok 6 görsel, 5 MB';
-  }
+  if (ekDosya) ekDosya.accept = aliceye ? '' : 'image/png,image/jpeg,image/webp,image/gif';
   const sesliHedefAd = "Nova'ya";
   if (aliceye) {
     if (!aktifDikte) komutMetin.placeholder = `${ASISTANA_YON} yaz; dosya, video veya bağlantı ekle`;
@@ -2796,6 +3014,7 @@ function kutuHedefiniYaz() {
 }
 
 const orkestraSekmePanel = $('orkestra-sekme-panel');
+const tuketimPaneli = tuketimKur({ istek, simdiAl: () => Date.now() });
 const ORKESTRA_SEKMELER = ['orkestra', 'ajanlar', 'projeler', 'analiz', 'sohbet'];
 const ORKESTRA_SEKME_DUGME = {
   orkestra: 'sekme-cekirdek',
@@ -2825,10 +3044,15 @@ const panoGunAdi = new Intl.DateTimeFormat(globalThis.novaDil?.yerel ?? 'tr-TR',
 function panoYaz(pano, parca) {
   const odak = pano.contains(document.activeElement) ? document.activeElement : null;
   const anahtar = odak?.dataset.odak;
+  const kodOdak = odak?.dataset.kodOdak;
   const secim = odak?.tagName === 'INPUT' ? [odak.selectionStart, odak.selectionEnd] : null;
   pano.replaceChildren(parca);
   if (!anahtar) return;
   const yeni = pano.querySelector(`[data-odak="${CSS.escape(anahtar)}"]`);
+  if (yeni && kodOdak) {
+    yeni.dataset.kodOdak = kodOdak;
+    yeni.addEventListener('blur', () => { delete yeni.dataset.kodOdak; }, { once: true });
+  }
   yeni?.focus({ preventScroll: true });
   if (secim && yeni?.setSelectionRange) yeni.setSelectionRange(...secim);
 }
@@ -2901,22 +3125,17 @@ function ilkSatir(yazi) {
 function limitDurumu(ajan) {
   const limit = durum?.limitler?.[ajan];
   if (!limit) return { seviye: 'bilinmiyor', yazi: durum ? 'limit okunamadı' : 'limit bekleniyor', oran: 0, detay: '' };
-  const pencereler = [['5 saat', limit.bes], ['haftalık', limit.hafta]]
-    .filter(([, p]) => p && !p.okunamadi && Number.isFinite(p.kullanilan))
-    .map(([ad, p]) => ({ ad, yuzde: Math.round(yuzdeSinirla(p.kullanilan)), sifir: p.sifir }));
-  const enDolu = pencereler.reduce((a, b) => (!a || b.yuzde > a.yuzde ? b : a), null);
-  const yuzde = enDolu?.yuzde ?? null;
-  const seviye = limit.mod === 'DUR' || yuzde >= 95 ? 'dolu' : yuzde === null ? 'bilinmiyor' : yuzde >= 80 ? 'dikkat' : 'rahat';
-  const zaman = enDolu?.sifir ? sifirMetni(enDolu.sifir) : '';
+  const { pencereler, secilen, seviye } = kritikPencere(limit);
+  const zaman = secilen?.sifir ? sifirMetni(secilen.sifir) : '';
   const ad = seviye === 'bilinmiyor' ? 'limit okunamadı' : seviye;
   const yazi = zaman ? `${ad} · ${seviye === 'dolu' ? 'açılış' : 'yenilenme'} ${zaman}` : ad;
   const detay = pencereler.map(({ ad: p, yuzde: y }) => `${p} %${y}`).join(' · ');
-  return { seviye, yazi, oran: (yuzde ?? 0) / 100, detay: [detay, limit.not].filter(Boolean).join(' · ') };
+  return { seviye, yazi, oran: (secilen?.yuzde ?? 0) / 100, detay: [detay, limit.not].filter(Boolean).join(' · ') };
 }
 
 function isSatiri(is, { alt, altHata = false, ipucu, sag, sagHata = false, sakin = false } = {}) {
   const proje = is.proje ? klasor(is.proje) : '';
-  const baslik = sadeBaslik(is.gorev) || 'Oturum';
+  const baslik = is.tur === 'serit' ? seritBaslikTemizle(is.gorev, is.id) : sadeBaslik(is.gorev) || 'Oturum';
   const satir = dugum('button', 'pano-satir' + (sakin ? ' sakin' : ''));
   satir.type = 'button';
   satir.dataset.odak = 'is:' + is.id;
@@ -2926,7 +3145,8 @@ function isSatiri(is, { alt, altHata = false, ipucu, sag, sagHata = false, sakin
   if (alt) icerik.append(dugum('span', 'pano-satir-alt' + (altHata ? ' hata' : ''), alt));
   if (ipucu) icerik.append(dugum('span', 'pano-satir-ipucu', ipucu));
   satir.append(panoNokta(is.ajan), icerik, dugum('span', 'pano-satir-proje', proje), dugum('span', 'pano-satir-sure' + (sagHata ? ' hata' : ''), sag));
-  satir.addEventListener('click', () => bekleyeniAc(is.id));
+  // Panel listesinden düşmüş eski iş, başlığı ve klasörüyle kayıttan açılır.
+  satir.addEventListener('click', () => bekleyeniAc(is.id, { proje: is.proje, baslik }));
   return satir;
 }
 
@@ -2940,7 +3160,7 @@ function kararSatiri(bekleyen) {
   icerik.append(dugum('span', 'pano-satir-alt', kim));
   satir.append(panoNokta(bekleyen.ajan), icerik);
   if (bekleyen.tur === 'alice') {
-    satir.append(panoDugme('Onayla', 'pano-dugme karar', 'karar:' + bekleyen.id, () => {
+    satir.append(panoDugme('İncele', 'pano-dugme karar', 'karar:' + bekleyen.id, () => {
       orkestraSekmeAc('orkestra');
       aliceOnayKartinaGit(bekleyen.onayId);
     }));
@@ -2951,35 +3171,59 @@ function kararSatiri(bekleyen) {
   return satir;
 }
 
+const sema = semaKur({
+  oku, yaz, dugum, metin, svg, panoUst, panoNokta, panoDugme, listeyiYamala,
+  yenile: orkestraAjanlariYaz, ac: bekleyeniAc, rapor: raporuIste,
+  temizle: gizliDesenleriTemizle, sadeBaslik, klasor, gorunum: isGorunenDurum, bugunBiten: bugunBitenler,
+  karar(b) {
+    if (b.tur === 'alice') {
+      orkestraSekmeAc('orkestra');
+      aliceOnayKartinaGit(b.onayId);
+    } else if (b.tur === 'harici') {
+      orkestraSekmeAc('orkestra');
+      window.dispatchEvent(new Event('orkestra:onay'));
+      const satir = [...$('bekleyen-liste').children].find((el) => el.bekleyen?.id === b.id);
+      const dugme = satir?.querySelector('button');
+      if (dugme?.getAttribute('aria-expanded') !== 'true') dugme?.click();
+      dugme?.focus();
+    } else bekleyeniAc(b.isId, b, { odakTur: b.tur, olayId: b.id });
+  },
+});
+
+function benYokkenBolumu() {
+  if (!yoklukListesi) return null;
+  const liste = panoBolum('Ben yokken', '');
+  liste.id = 'ben-yokken-liste';
+  liste.tabIndex = -1;
+  liste.dataset.odak = 'ben-yokken-liste';
+  liste.setAttribute('aria-label', 'Ben yokken');
+  for (const is of yoklukListesi.biten) liste.append(isSatiri(is, { sag: 'Bitti', sakin: true }));
+  for (const karar of yoklukListesi.karar) liste.append(kararSatiri(karar));
+  for (const is of yoklukListesi.hata) liste.append(isSatiri(is, { sag: 'Hata', sagHata: true, sakin: true }));
+  return liste;
+}
+
 function orkestraAjanlariYaz() {
   const pano = $('orkestra-pano-ajanlar');
   if (!pano) return;
+  if (sema.goster(pano, durum, birlesikBekleyenler(), bagliMi, sohbetSecimi?.isId ?? sohbetSecimi?.is?.id, benYokkenBolumu())) return;
   const isler = Array.isArray(durum?.isler) ? durum.isler : [];
   const ozet = ajanOzeti(durum, gorunurAktif, modelAdi);
   const suz = (ajan) => panoAjanFiltre === 'hepsi' || ajanRenkAnahtari(ajan) === panoAjanFiltre;
-  const bugun = gunBasi(sureAni);
 
-  const kararlar = birlesikBekleyenler();
-  const kararIsleri = new Set(kararlar.map((b) => b.isId).filter(Boolean));
+  const bitenler = bugunBitenler().filter(({ is }) => suz(is.ajan)).map(({ is }) => is);
+  const bugunBiten = new Set(bitenler);
   const calisanlar = [];
-  const bitenler = [];
   const eskiler = [];
   for (const is of isler) {
-    if (kararIsleri.has(is.id)) continue;
+    if (!suz(is.ajan) || bugunBiten.has(is)) continue;
     const d = isGorunenDurum(is);
-    if (d === 'bekliyor') {
-      kararlar.push({ id: 'is:' + is.id, isId: is.id, tur: 'soru', baslik: sadeBaslik(is.gorev) || 'Oturum', proje: is.proje, ajan: is.ajan, ilkT: is.sonHareket || is.basladi });
-      continue;
-    }
-    if (!suz(is.ajan)) continue;
     if (d === 'calisiyor') calisanlar.push(is);
-    else if (Date.parse(bitis(is)) >= bugun) bitenler.push(is);
-    else eskiler.push(is);
+    else if (d !== 'bekliyor') eskiler.push(is);
   }
-  const gorunenKararlar = kararlar.filter((b) => suz(b.ajan));
+  const gorunenKararlar = birlesikBekleyenler().filter((b) => suz(b.ajan));
   const yeniden = (a, b) => Date.parse(bitis(b)) - Date.parse(bitis(a));
   calisanlar.sort(yeniden);
-  bitenler.sort(yeniden);
   eskiler.sort(yeniden);
 
   const parca = document.createDocumentFragment();
@@ -2988,7 +3232,9 @@ function orkestraAjanlariYaz() {
   const sag = filtreAd
     ? panoDugme(`Filtreyi temizle (${filtreAd})`, 'pano-filtre', 'temizle', () => { panoAjanFiltre = 'hepsi'; orkestraAjanlariYaz(); })
     : dugum('span', 'pano-ipucu', 'Ajan adına tıklayarak süz');
-  ray.append(panoUst('Ajanlar', `${calisanlar.length} çalışan · ${gorunenKararlar.length} karar bekliyor · ${bitenler.length} bugün biten`, sag));
+  ray.append(panoUst('Ajanlar', `${calisanlar.length} çalışan · ${gorunenKararlar.length} karar bekliyor · ${bitenler.length} bugün biten`, sema.secim(sag)));
+  const yokluk = benYokkenBolumu();
+  if (yokluk) ray.append(yokluk);
 
   const serit = dugum('div', 'pano-ajan-serit');
   serit.setAttribute('role', 'group');
@@ -3022,9 +3268,9 @@ function orkestraAjanlariYaz() {
   const calisan = panoBolum('Şimdi çalışıyor', `${calisanlar.length} iş`);
   if (!calisanlar.length) calisan.append(panoBos(isler.length ? 'Şu an çalışan iş yok.' : 'Henüz oturum yok. Nova sekmesinden komut gönderebilirsin.'));
   for (const is of calisanlar) {
-    // Son adım: şeritte günlüğün son satırı, oturumda ajanın son cümlesi (araç adları okunmaz, atlanır).
+    // Son adım: şeritte günlük dille sade özet, oturumda ajanın son cümlesi (ham kod farkı gösterilmez).
     const sonCumle = ilkSatir(is.etkinlik?.findLast((o) => o?.tur === 'metin')?.metin).replace(/[*`#>]+/g, '');
-    const alt = ilkSatir(is.sonSatirlar?.at(-1)) || sonCumle || modelAdi(is.model, is.ajan);
+    const alt = (is.tur === 'serit' ? seritSonAdimiOzetle(is.sonSatirlar) : '') || sonCumle || modelAdi(is.model, is.ajan);
     calisan.append(isSatiri(is, { alt, sag: gecen(is.basladi) }));
   }
   ray.append(calisan);
@@ -3071,7 +3317,7 @@ function orkestraProjeleriYaz() {
     if (!is?.proje) continue;
     const kayit = projeBilgi.get(is.proje) || { aktif: 0, sonMs: 0, sonIs: '' };
     // Cevabını verip bekleyen sohbet "aktif" değil, boştadır.
-    if (gorunurAktif(is) && isGorunenDurum(is) !== 'bosta') kayit.aktif += 1;
+    if (['calisiyor', 'bekliyor'].includes(isGorunenDurum(is))) kayit.aktif += 1;
     const t = Date.parse(is.sonHareket || is.bitti || is.basladi);
     if (Number.isFinite(t) && t > kayit.sonMs) {
       kayit.sonMs = t;
@@ -3087,10 +3333,16 @@ function orkestraProjeleriYaz() {
     return { ...kart, sira, aktif: bilgi.aktif, sonIs: bilgi.sonIs, sonMs };
   }).sort((a, b) => b.aktif - a.aktif || b.sonMs - a.sonMs || a.sira - b.sira);
 
-  // Grup düğmeleri veriden gelir; bilinen grupların adı projeGruplari'ndan, bilinmeyenin adı kendisi.
+  // Grup düğmeleri veriden gelir; bilinen grupların görünen adı projeGruplari veya varsayılan eşlemeden alınır.
+  const VARSAYILAN_GRUP_ADLARI = { kendi: 'Kendi işlerimiz', musteri: 'Müşteri siteleri', video: 'Video ve görsel', diger: 'Diğer', arsiv: 'Arşiv' };
   const grupAdlari = new Map(projeGruplari.map(({ id, ad }) => [id, ad]));
   const gruplar = [...new Set(kartlar.map((k) => k.grup).filter(Boolean))]
     .sort((a, b) => (projeGruplari.findIndex(({ id }) => id === a) + 1 || 99) - (projeGruplari.findIndex(({ id }) => id === b) + 1 || 99));
+  const grupGorunenAd = (g) => {
+    const ad = grupAdlari.get(g);
+    if (ad && !(g === 'diger' && ad === 'Tüm projeler' && gruplar.length > 1)) return ad;
+    return VARSAYILAN_GRUP_ADLARI[g] || ad || g;
+  };
   if (panoProjeGrup !== 'hepsi' && !gruplar.includes(panoProjeGrup)) panoProjeGrup = 'hepsi';
   const aranan = panoProjeArama.trim().toLocaleLowerCase('tr-TR');
   const suzulen = kartlar.filter((k) => (panoProjeGrup === 'hepsi' || k.grup === panoProjeGrup)
@@ -3098,7 +3350,15 @@ function orkestraProjeleriYaz() {
 
   const parca = document.createDocumentFragment();
   const ray = dugum('div', 'pano-ray');
-  ray.append(panoUst('Projeler', `${kartlar.length} proje · Son etkinliğe göre sıralı, tıklayınca komut kutusunda seçilir`));
+  const projeEylemler = dugum('div', 'pano-proje-eylemler');
+  const kaynakAcBtn = panoDugme('Kaynaklar', 'pano-dugme', 'kaynaklar', (olay) => kaynaklarPencere.ac(olay.currentTarget, { projeFiltre: Boolean(seciliProje) }));
+  kaynakAcBtn.id = 'projeler-kaynaklar-ac';
+  kaynakAcBtn.setAttribute('aria-haspopup', 'dialog');
+  const hazirAyarBtn = panoDugme('Hazır ayarlar', 'pano-dugme', 'hazir-ayarlar', (olay) => hazirAyarPencere.ac(olay.currentTarget));
+  hazirAyarBtn.id = 'projeler-hazir-ayar-ac';
+  hazirAyarBtn.setAttribute('aria-haspopup', 'dialog');
+  projeEylemler.append(kaynakAcBtn, hazirAyarBtn);
+  ray.append(panoUst('Projeler', `${kartlar.length} proje · Son etkinliğe göre sıralı, tıklayınca komut kutusunda seçilir`, projeEylemler));
 
   const arac = dugum('div', 'pano-arama');
   const ara = dugum('label', 'pano-ara');
@@ -3116,7 +3376,7 @@ function orkestraProjeleriYaz() {
     const grup = dugum('div', 'pano-filtre-grup');
     grup.setAttribute('role', 'group');
     grup.setAttribute('aria-label', 'Proje grubu');
-    for (const [anahtar, ad] of [['hepsi', 'Tümü'], ...gruplar.map((g) => [g, grupAdlari.get(g) || g])]) {
+    for (const [anahtar, ad] of [['hepsi', 'Tümü'], ...gruplar.map((g) => [g, grupGorunenAd(g)])]) {
       const dugme = panoDugme(ad, 'pano-filtre', 'grup:' + anahtar, () => { panoProjeGrup = anahtar; orkestraProjeleriYaz(); });
       dugme.setAttribute('aria-pressed', String(panoProjeGrup === anahtar));
       grup.append(dugme);
@@ -3187,26 +3447,42 @@ function yediGunGrafigi(gunler, genislik) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Son 7 günde ajan başına biten iş: ${gunler.map((g) => `${g.ad} ${g.claude + g.gpt + g.gemini}`).join(', ')}">${svg}</svg>`;
 }
 
+// Son 7 günün bütün bitişleri: paneldeki işler tek tek, listeden düşenler sunucunun günlük toplamıyla.
+function haftaKayitlari(kaynak, kararlar, haftaBasi) {
+  return [
+    ...bitenIsler(kaynak?.isler ?? [], kararliIsler(kararlar), haftaBasi, sureAni)
+      .map(({ is, sonuc, t }) => ({ is, gun: gunBasi(t), ajan: ajanRenkAnahtari(is.ajan), sonuc, adet: 1 })),
+    ...(kaynak?.hafta?.gunler ?? [])
+      .map(({ gun, ajan, sonuc, adet }) => ({ gun: new Date(gun + 'T00:00').getTime(), ajan: ajanRenkAnahtari(ajan), sonuc, adet }))
+      .filter(({ gun }) => gun >= haftaBasi),
+  ];
+}
+
 function orkestraAnaliziYaz() {
   const pano = $('orkestra-pano-analiz');
   if (!pano) return;
   const isler = Array.isArray(durum?.isler) ? durum.isler : [];
   const bugun = gunBasi(sureAni);
   const haftaBasi = new Date(bugun).setDate(new Date(bugun).getDate() - 6);
+  const kararlar = birlesikBekleyenler();
   // Ajanlar sekmesiyle aynı tanım: çalışmayan ve karar beklemeyen iş, bittiği/durduğu güne yazılır.
-  const bitti = (is) => Date.parse(bitis(is));
-  const haftaBiten = isler.filter((is) => !['calisiyor', 'bekliyor'].includes(isGorunenDurum(is)) && bitti(is) >= haftaBasi && bitti(is) <= sureAni);
-  const bugunBiten = haftaBiten.filter((is) => bitti(is) >= bugun);
-  const basarisiz = haftaBiten.filter((is) => sorunlar.has(is.durum)).sort((a, b) => bitti(b) - bitti(a));
-  const bugunSorun = bugunBiten.filter((is) => sorunlar.has(is.durum)).length;
-  const bugunTamam = bugunBiten.filter((is) => is.durum === 'tamam').length;
-  const bugunDiger = bugunBiten.length - bugunTamam - bugunSorun;
+  const haftaBiten = haftaKayitlari(durum, kararlar, haftaBasi);
+  const say = (uygun) => haftaBiten.reduce((toplam, k) => uygun(k) ? toplam + k.adet : toplam, 0);
+  const bugunSonuc = (sonuc) => say((k) => k.gun >= bugun && k.sonuc === sonuc);
+  const bugunSorun = bugunSonuc('sorunlu');
+  const bugunNotu = [
+    `${bugunSonuc('tamam')} tamam`, `${bugunSorun} sorunlu`,
+    ...[['limit', 'limitte'], ['durduruldu', 'durduruldu'], ['diger', 'sohbet']]
+      .map(([sonuc, ad]) => [bugunSonuc(sonuc), ad]).filter(([n]) => n).map(([n, ad]) => `${n} ${ad}`),
+  ].join(' · ');
+  const basarisizSayi = say((k) => k.sonuc === 'sorunlu');
+  const basarisiz = [
+    ...haftaBiten.filter((k) => k.is && k.sonuc === 'sorunlu').map((k) => k.is),
+    ...(durum?.hafta?.basarisizlar ?? []).filter((is) => isBitisi(is) >= haftaBasi),
+  ];
   const calisan = isler.filter((is) => isGorunenDurum(is) === 'calisiyor').length;
-  const karar = birlesikBekleyenler().length;
-  const ajanSayisi = (liste, ajan) => liste.filter((is) => ajanRenkAnahtari(is.ajan) === ajan).length;
+  const karar = kararlar.length;
 
-  const parca = document.createDocumentFragment();
-  const ray = dugum('div', 'pano-ray');
   const yenileniyor = Boolean($('limit-yenile')?.disabled);
   const yenile = panoDugme(yenileniyor ? 'Yenileniyor…' : 'Limitleri yenile', 'pano-dugme', 'yenile', () => {
     $('limit-yenile')?.click();
@@ -3214,26 +3490,28 @@ function orkestraAnaliziYaz() {
   });
   yenile.disabled = yenileniyor;
   const sonOkuma = $('limit-son')?.textContent || '';
-  ray.append(panoUst('Analiz', sonOkuma || 'Son 7 günlük iş hacmi, limit durumu ve başarısız görevler', yenile));
+  const ust = panoUst('Analiz', sonOkuma || 'Kullanım, token tüketimi ve paralel çalışma kazancı', yenile);
+
+  const ekParca = document.createDocumentFragment();
+  if (durum?.plan) ekParca.append(panoBos(`Limitler yetsin diye aynı anda en çok ${durum.plan.gptSerit} GPT, ${durum.plan.geminiSerit ?? durum.plan.neonSerit} Gemini işi çalışır.`));
 
   const metrikler = dugum('div', 'pano-metrikler');
   for (const [ad, deger, not, hata] of [
-    ['Bugün biten', bugunBiten.length, `${bugunTamam} tamam · ${bugunSorun} sorunlu${bugunDiger ? ` · ${bugunDiger} sohbet` : ''}`],
-    ['Bu hafta biten', haftaBiten.length, Object.keys(ajanlar).map((a) => `${ajanlar[a]} ${ajanSayisi(haftaBiten, a)}`).join(' · ')],
+    ['Bugün biten', say((k) => k.gun >= bugun), bugunNotu],
+    ['Bu hafta biten', say(() => true), Object.keys(ajanlar).map((a) => `${ajanlar[a]} ${say((k) => k.ajan === a)}`).join(' · ')],
     ['Şimdi aktif', calisan, `${karar} karar bekliyor`],
-    ['Başarısız (7 gün)', basarisiz.length, `${bugunSorun} bugün · ${basarisiz.length - bugunSorun} önceki günler`, basarisiz.length > 0],
+    ['Başarısız (7 gün)', basarisizSayi, `${bugunSorun} bugün · ${basarisizSayi - bugunSorun} önceki günler`, basarisizSayi > 0],
   ]) {
     const m = dugum('div', 'pano-metrik');
     m.append(dugum('span', '', ad), dugum('strong', hata ? 'hata' : '', String(deger)), dugum('span', '', not));
     metrikler.append(m);
   }
-  ray.append(metrikler);
+  ekParca.append(metrikler);
 
   const gunler = Array.from({ length: 7 }, (_, i) => {
     const bas = new Date(bugun).setDate(new Date(bugun).getDate() - 6 + i);
-    const son = new Date(bas).setDate(new Date(bas).getDate() + 1);
-    const gunIsleri = haftaBiten.filter((is) => bitti(is) >= bas && bitti(is) < son);
-    return { ad: i === 6 ? 'Bugün' : panoGunAdi.format(bas), bugun: i === 6, claude: ajanSayisi(gunIsleri, 'claude'), gpt: ajanSayisi(gunIsleri, 'gpt'), gemini: ajanSayisi(gunIsleri, 'gemini') };
+    const ajanda = (ajan) => say((k) => k.gun === bas && k.ajan === ajan);
+    return { ad: i === 6 ? 'Bugün' : panoGunAdi.format(bas), bugun: i === 6, claude: ajanda('claude'), gpt: ajanda('gpt'), gemini: ajanda('gemini') };
   });
   const grafik = dugum('div', 'pano-grafik');
   const grafikUst = dugum('div', 'pano-grafik-ust');
@@ -3247,37 +3525,39 @@ function orkestraAnaliziYaz() {
   const cizim = dugum('div');
   cizim.innerHTML = yediGunGrafigi(gunler, Math.min(980, pano.clientWidth));
   grafik.append(grafikUst, cizim);
-  ray.append(grafik);
+  ekParca.append(grafik);
 
-  const limitBolum = panoBolum('Kullanım limitleri', '');
-  for (const ajan of Object.keys(ajanlar)) {
-    const limit = limitDurumu(ajan);
-    const satir = dugum('div', 'pano-limit');
-    satir.dataset.seviye = limit.seviye;
-    const kim = dugum('span', 'pano-limit-ad');
-    kim.append(panoNokta(ajan), dugum('strong', '', ajanlar[ajan]));
-    const orta = dugum('div', 'pano-limit-orta');
-    const cubuk = dugum('span', 'pano-cubuk');
-    const dolgu = dugum('i');
-    dolgu.style.setProperty('--pay', String(limit.oran));
-    cubuk.append(dolgu);
-    orta.append(cubuk, dugum('span', 'pano-satir-alt', limit.detay || 'Limit bilgisi yok'));
-    const seviye = dugum('span', 'pano-seviye', limit.yazi);
-    seviye.dataset.seviye = limit.seviye;
-    satir.append(kim, orta, seviye);
-    limitBolum.append(satir);
-  }
-  if (durum?.plan) limitBolum.append(panoBos(`Limitler yetsin diye aynı anda en çok ${durum.plan.gptSerit} GPT, ${durum.plan.geminiSerit ?? durum.plan.neonSerit} Gemini işi çalışır.`));
-  ray.append(limitBolum);
-
-  const hataBolum = panoBolum('Başarısız işler', basarisiz.length ? `${basarisiz.length} iş · ayrıntı için tıkla` : '');
+  const hataBolum = panoBolum('Başarısız işler', basarisizSayi ? `${basarisizSayi} iş · ayrıntı için tıkla` : '');
   if (!basarisiz.length) hataBolum.append(panoBos('Son 7 günde başarısız iş yok.'));
   for (const is of basarisiz.slice(0, 20)) {
     const { ne, yap } = hataAcikla(is);
     hataBolum.append(isSatiri(is, { alt: ne, altHata: true, ipucu: yap, sag: onceMetni(bitis(is)), sakin: true }));
   }
-  ray.append(hataBolum);
+  ekParca.append(hataBolum);
 
+  if (typeof tuketimPaneli !== 'undefined') {
+    let ray = pano.querySelector('[data-analiz-ray]');
+    let ustAlan = ray?.querySelector('[data-analiz-ust]');
+    let ekAlan = ray?.querySelector('[data-analiz-ek]');
+    if (!ray || !ustAlan || !ekAlan) {
+      ray = dugum('div', 'pano-ray');
+      ray.dataset.analizRay = '1';
+      ustAlan = dugum('div');
+      ustAlan.dataset.analizUst = '1';
+      ekAlan = dugum('div', 'pano-ray');
+      ekAlan.dataset.analizEk = '1';
+      ray.append(ustAlan, tuketimPaneli.kok, ekAlan);
+      pano.replaceChildren(ray);
+    }
+    panoYaz(ustAlan, ust);
+    tuketimPaneli.durumGuncelle(durum);
+    panoYaz(ekAlan, ekParca);
+    return;
+  }
+
+  const parca = document.createDocumentFragment();
+  const ray = dugum('div', 'pano-ray');
+  ray.append(ust, ekParca);
   parca.append(ray);
   panoYaz(pano, parca);
 }
@@ -3288,8 +3568,34 @@ function orkestraSekmeIceriginiYaz(sekme) {
   else if (sekme === 'analiz') orkestraAnaliziYaz();
 }
 
+// Basılı tutulan düğme canlı çizimle değişirse tıklama kaybolur: çizim, parmak kalkana kadar bekler.
+let panoBasili = false;
+let panoBirakma;
+const panoBirak = (gecikme = 0) => {
+  if (!panoBasili) return;
+  clearTimeout(panoBirakma);
+  if (gecikme > 0) {
+    panoBirakma = setTimeout(() => { panoBasili = false; orkestraAktifPanoGuncelle(); }, gecikme);
+  } else {
+    panoBasili = false;
+    orkestraAktifPanoGuncelle();
+  }
+};
+orkestraSekmePanel?.addEventListener('pointerdown', (olay) => {
+  if (typeof olay?.button === 'number' && olay.button !== 0) return;
+  panoBasili = true;
+  clearTimeout(panoBirakma);
+  panoBirakma = setTimeout(() => panoBirak(0), 2500);
+});
+orkestraSekmePanel?.addEventListener('click', () => { clearTimeout(panoBirakma); panoBasili = false; }, true);
+for (const olay of ['pointerup', 'pointercancel', 'blur']) {
+  window.addEventListener(olay, () => panoBirak(100));
+}
+window.addEventListener('contextmenu', () => panoBirak(0));
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => panoBirak(0));
+
 function orkestraAktifPanoGuncelle() {
-  if (!orkestraSekmePanel || orkestraSekmePanel.hidden) return;
+  if (!orkestraSekmePanel || orkestraSekmePanel.hidden || panoBasili) return;
   orkestraSekmeIceriginiYaz(aktifOrkestraSekme);
 }
 
@@ -3322,6 +3628,7 @@ function orkestraSekmeAc(sekme, { hashYaz = true, odakla = false } = {}) {
     orkestraSekmeIceriginiYaz(hedef);
     orkestraSekmePanel.scrollTop = 0;
   }
+  tuketimPaneli.gorunurlukAyarla(hedef === 'analiz');
   if (hashYaz) {
     const yeniHash = '#' + hedef;
     if (location.hash !== yeniHash) {
@@ -3329,10 +3636,11 @@ function orkestraSekmeAc(sekme, { hashYaz = true, odakla = false } = {}) {
     }
   }
   window.dispatchEvent(new Event('orkestra:sekme'));
+  if (hedef !== 'sohbet') sohbetAra.kapat({ odakla: false });
   alice.hedefDegisti();
   sohbet.gorunur();
   kutu.ayarlariYaz(isAyarlari());
-  kutuHedefiniYaz();
+  taslakHedefiniGecir(); // Yazının hedefi sekmeyle değişir; taslak da onunla gider.
   if (odakla) $(ORKESTRA_SEKME_DUGME[hedef])?.focus({ preventScroll: true });
 }
 
@@ -3352,10 +3660,11 @@ function sekmeyiAc(sohbetiAc) {
   $('sohbet').hidden = !secilen;
   $('cekirdek-panel').hidden = secilen;
   window.dispatchEvent(new Event('orkestra:sekme'));
+  if (!secilen) sohbetAra.kapat({ odakla: false });
   alice.hedefDegisti();
   sohbet.gorunur();
   kutu.ayarlariYaz(isAyarlari());
-  kutuHedefiniYaz();
+  taslakHedefiniGecir();
 }
 
 function sohbetPaneKapat() {
@@ -3374,11 +3683,27 @@ function sohbetiGoster() {
   if (matchMedia('(max-width: 1099px)').matches) $('orta-sekmeler').scrollIntoView({ block: 'start' });
 }
 
+/** Yenileme ya da yeniden açılıştan sonra son sohbeti seçer; operatör başka sekmedeyse orada bırakır. */
+function acikSohbetiGeriYukle() {
+  if (sohbetSecimi || (document.activeElement === komutMetin && komutMetin.value)) return;
+  let kayit;
+  try { kayit = JSON.parse(oku('acik-sohbet')); } catch { /* Bozuk kayıtla sohbet açılmaz. */ }
+  if (!kayit) return;
+  const sekme = aktifOrkestraSekme;
+  const is = durum.isler.find((is) => is.id === kayit.isId && is.tur !== 'serit');
+  if (is) isiSec(is);
+  else if (typeof kayit.sessionId === 'string' && kayit.sessionId) {
+    sohbetiSec({ sessionId: kayit.sessionId, proje: String(kayit.proje || ''), baslik: String(kayit.baslik || '') });
+  } else return yaz('acik-sohbet', '');
+  if (orkestraSekmePanel && sekme !== 'sohbet') orkestraSekmeAc(sekme);
+}
+
 function sohbetiSec(secim) {
   const ayni = secim && sohbetSecimi && (secim.isId
     ? secim.isId === sohbetSecimi.isId : !sohbetSecimi.isId && secim.sessionId === sohbetSecimi.sessionId && secim.proje === sohbetSecimi.proje);
   const secimProje = secim?.proje || '';
-  if (secim && secimProje !== projeYolu()) {
+  const seritProjeDisi = Boolean(secim?.serit && secimProje && !projeListesi.includes(secimProje));
+  if (secim && !seritProjeDisi && secimProje !== projeYolu()) {
     projePaneliniKapat();
     seciliProje = secimProje;
     projeEtiketYaz(projeEtiketleri.get(secimProje) ?? secimProje);
@@ -3389,11 +3714,13 @@ function sohbetiSec(secim) {
   if (!ayni) {
     sohbetDurdurOnaySifirla();
     sohbetSecimi = secim;
+    if (!demo && !secim?.serit) {
+      yaz('acik-sohbet', secim ? JSON.stringify({ isId: secim.isId, sessionId: secim.sessionId, proje: secim.proje, baslik: secim.baslik }) : '');
+    }
     ayarBekleyen = new Map();
     sohbet.sec(secim);
   }
-  taslakHedefiniGecir();
-  if (secim) {
+  if (secim && !seritProjeDisi) {
     kutu.proje(secimProje);
     oturumlar.proje(secimProje);
   }
@@ -3407,7 +3734,7 @@ function projeDegisti(yol, zorla = false) {
   kutu.ayarlariYaz(isAyarlari());
   alice.hedefDegisti();
   kutu.proje(yol, zorla);
-  oturumlar.proje(yol, zorla);
+  if (!yol || demo || projeListesi.includes(yol)) oturumlar.proje(yol, zorla);
 }
 
 function sohbetDurdurOnaySifirla() {
@@ -3439,9 +3766,13 @@ function turuDurdur() {
     return true;
   }
   sohbetDurdurOnaySifirla();
-  islem(dugme, komutHata, () => istek('/api/is/' + encodeURIComponent(id) + '/durdur', {}), () => {
-    metin($('sohbet-duyuru'), 'Tur durduruldu · Oturum açık');
-    metin($('duyuru'), 'Tur durduruldu · Oturum açık');
+  const seritMi = Boolean(sohbetSecimi?.serit);
+  const yol = seritMi ? '/api/serit/' + encodeURIComponent(id) + '/durdur' : '/api/is/' + encodeURIComponent(id) + '/durdur';
+  islem(dugme, komutHata, () => istek(yol, {}), (yanit) => {
+    const duyuruMetni = seritMi ? 'Şerit durduruldu' : 'Tur durduruldu · Oturum açık';
+    metin($('sohbet-duyuru'), duyuruMetni);
+    metin($('duyuru'), duyuruMetni);
+    siradakileriGeriKoy(id, yanit?.geriDonen);
   });
   return true;
 }
@@ -3454,7 +3785,10 @@ $('komut-yeni-is')?.addEventListener('click', () => {
   }
   komutMetin.focus();
 });
-komutMetin.addEventListener('input', () => taslagiKaydet());
+komutMetin.addEventListener('input', () => {
+  taslagiKaydet();
+  if (!komutMetin.value.trim()) hazirAyariSifirla();
+});
 document.querySelectorAll('.atla-baglanti').forEach((baglantiEl) => {
   baglantiEl.addEventListener('click', (olay) => {
     const hedefId = baglantiEl.getAttribute('href')?.slice(1);
@@ -3524,8 +3858,9 @@ function sonTuruGeriAl() {
   if (!dugme || dugme.hidden || !id || istekler.has(dugme)) return;
   const uc = '/api/is/' + encodeURIComponent(id) + '/geri-al';
   if (geriAlOnay?.id === id) {
+    const { nokta } = geriAlOnay;
     geriAlSifirla();
-    islem(dugme, komutHata, () => istek(uc, {}), (sonuc) => {
+    islem(dugme, komutHata, () => istek(uc, { nokta }), (sonuc) => {
       const adet = sonuc?.dosyalar?.length || 0;
       const yazi = adet ? adet + ' dosya son turdan önceki hâline döndü' : 'Son turda dosya değişmemişti';
       metin($('sohbet-duyuru'), yazi);
@@ -3539,7 +3874,7 @@ function sonTuruGeriAl() {
       metin($('sohbet-duyuru'), 'Son turda Claude dosya değiştirmemiş; geri alınacak bir şey yok');
       return;
     }
-    geriAlOnay = { id, zaman: setTimeout(geriAlSifirla, GERI_AL_ONAY_MS) };
+    geriAlOnay = { id, nokta: sonuc.nokta, zaman: setTimeout(geriAlSifirla, GERI_AL_ONAY_MS) };
     dugme.dataset.onay = 'true';
     metin(dugme, dosyalar.length + ' dosya geri dönsün mü? Onayla');
     dugme.setAttribute('aria-label', dosyalar.length + ' dosyayı son turdan önceki hâline döndürmeyi onayla');
@@ -3549,6 +3884,42 @@ function sonTuruGeriAl() {
 }
 $('sohbet-geri-al')?.addEventListener('click', sonTuruGeriAl);
 $('sohbet-geri-al')?.addEventListener('geri-al-sifirla', geriAlSifirla);
+const sohbetDigerBtn = $('sohbet-diger');
+if (sohbetDigerBtn) {
+  const sohbetDigerMenu = acilirMenuKur({ kapsayici: document.querySelector('.uygulama'), id: 'sohbet-diger-menu', etiket: 'Diğer sohbet işlemleri' });
+  let geriAlIzleyici = null;
+  sohbetDigerMenu.bagla(sohbetDigerBtn, () => {
+    geriAlIzleyici?.disconnect();
+    geriAlIzleyici = null;
+    const ogeler = [];
+    const duzenBtn = $('sohbet-duzen-kaydet');
+    if (duzenBtn && !duzenBtn.hidden) {
+      ogeler.push({ ad: duzenBtn.textContent || 'Bu düzeni kaydet', tikla: () => { duzenBtn.click(); } });
+    }
+    const geriBtn = $('sohbet-geri-al');
+    if (geriBtn && !geriBtn.hidden) {
+      ogeler.push({
+        ad: geriBtn.textContent || 'Son turu geri al',
+        onay: geriBtn.dataset.onay === 'true',
+        tikla: (ogeBtn, menuApi) => {
+          const onayliydi = geriBtn.dataset.onay === 'true';
+          geriBtn.click();
+          if (onayliydi) return;
+          geriAlIzleyici?.disconnect();
+          geriAlIzleyici = new MutationObserver(() => {
+            if (!menuApi.acikMi()) { geriAlIzleyici?.disconnect(); geriAlIzleyici = null; return; }
+            ogeBtn.textContent = geriBtn.textContent || 'Son turu geri al';
+            if (geriBtn.dataset.onay === 'true') ogeBtn.dataset.onay = 'true';
+            else delete ogeBtn.dataset.onay;
+          });
+          geriAlIzleyici.observe(geriBtn, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-onay'] });
+          return 'acik-kal';
+        },
+      });
+    }
+    return ogeler;
+  });
+}
 $('sohbet-kapat').addEventListener('click', sohbetPaneKapat);
 if (orkestraSekmePanel) orkestraSekmeAc(orkestraHashOku(), { hashYaz: false });
 if (orkestraSekmePanel) addEventListener('resize', () => { if (aktifOrkestraSekme === 'analiz') orkestraAktifPanoGuncelle(); });
@@ -3667,20 +4038,23 @@ async function komutuGonder({ yeniIs = false } = {}) {
     return;
   }
   komutuGonder.mesgul = true;
+  // Hazır ayardan gelen çalışma modu yalnız bu yeni iş içindir.
+  const hazirAyar = hedef ? undefined : komutuGonder.hazirAyar;
+  const calismaModu = hazirAyar?.calismaModu;
   try {
     const ayarlar = kutu.ayarlar();
     const degisenModel = taslakModelleri.get(gonderilenAnahtar);
     // Tek yönlendirici (sunucu): bağlantı isteyen iş o bağlantıyı tutan ajana gider, proje gerekmez.
     let yonlendirme;
     if (!hedef && metin && !degisenModel && !demo) {
-      try { yonlendirme = await istek('/api/yonlendir', { metin, ...(yol ? { proje: yol } : {}) }); } catch { yonlendirme = undefined; }
+      try { yonlendirme = await istek('/api/yonlendir', { metin, ...(yol ? { proje: yol } : {}), ...(calismaModu ? { calismaModu } : {}) }); } catch { yonlendirme = undefined; }
       if (yonlendirme?.tur === 'erisim-yok') return hataGoster(komutHata, yonlendirme.mesaj);
     }
     const baglantiIsi = yonlendirme?.tur === 'baglanti';
     seciliProje = yol;
     yaz('proje', yol);
     kutu.kapat();
-    const akilliSecim = !baglantiIsi && !hedef && !degisenModel && !ekler.length && dagit.value !== 'manuel' && yonlendirme;
+    const akilliSecim = !baglantiIsi && !hedef && !degisenModel && !ekler.length && (calismaModu || dagit.value) !== 'manuel' && yonlendirme;
     if (akilliSecim) {
       if (yonlendirme.tur !== 'genel') return hataGoster(komutHata, yonlendirme.mesaj || 'Uygun model yok. Limitleri veya elle seçimi kontrol et.');
       if (yonlendirme.model !== ayarlar.model) {
@@ -3691,7 +4065,8 @@ async function komutuGonder({ yeniIs = false } = {}) {
       }
     }
     const modelAlani = degisenModel ? { model: degisenModel } : {};
-    const yeniIsAlani = yeniIs || akilliSecim || baglantiIsi ? { yeniIs: true } : {};
+    // Ekranda açık sohbet yoksa mesaj hiçbir zaman eski bir işe eklenmez.
+    const yeniIsAlani = hedef ? {} : { yeniIs: true };
     let onizlemeler;
     return await islem($('komut-gonder'), komutHata, async () => {
       const gorseller = ekler.length ? await kutu.gorseller(ekler) : undefined;
@@ -3701,22 +4076,55 @@ async function komutuGonder({ yeniIs = false } = {}) {
           src: `data:${g.tip};base64,${g.veri}`,
         }));
       }
+      const ekBaglamlar = kutu.baglamlar?.() || [];
+      const baglamYollari = [];
+      const mesajBaglamlari = [];
+      let ilkPaket;
+      for (const oge of ekBaglamlar) {
+        if (oge.tur === 'paket') {
+          if (Array.isArray(oge.girdiler) && oge.girdiler.length) mesajBaglamlari.push(...oge.girdiler);
+          else if (oge.ad) mesajBaglamlari.push('Paket: ' + oge.ad);
+          if (!ilkPaket) ilkPaket = oge.ad;
+          else if (Array.isArray(oge.girdiler)) baglamYollari.push(...oge.girdiler);
+        } else if (oge.yol) {
+          baglamYollari.push(oge.yol);
+          mesajBaglamlari.push(oge.yol);
+        }
+      }
+      const mesajMetin = hedef?.isId && mesajBaglamlari.length
+        ? [metin, 'Bağlam:\n' + [...new Set(mesajBaglamlari)].map((g) => '- ' + g).join('\n')].filter(Boolean).join('\n\n')
+        : metin;
+      const baglamAlani = {
+        ...(baglamYollari.length ? { baglam: baglamYollari.slice(0, 20) } : {}),
+        ...(ilkPaket ? { baglamPaketi: ilkPaket } : {}),
+      };
       try {
-        if (hedef?.isId) return await istek('/api/is/' + encodeURIComponent(hedef.isId) + '/mesaj', { metin, gorseller, ...modelAlani });
-        return await istek('/api/komut', { proje: yol || '', metin, ...ayarlar, gorseller, kaynak: 'panel', devam: hedef?.sessionId, ...yeniIsAlani });
+        if (hedef?.isId) return await istek('/api/is/' + encodeURIComponent(hedef.isId) + '/mesaj', { metin: mesajMetin, gorseller, ...modelAlani });
+        return await istek('/api/komut', { proje: yol || '', metin, ...ayarlar, gorseller, kaynak: 'panel', devam: hedef?.sessionId, ...yeniIsAlani, ...baglamAlani });
       } catch (sorun) {
         throw new Error(hataMesaji(sorun, hedef?.sessionId ? 'Oturum henüz sürdürülemiyor.' : 'Komut gönderilemedi.'));
       }
-    }, ({ id, onayId }) => {
+    }, function gonderildi({ id, onayId }) {
       const sesliGecis = sesliYeniIs;
       sesliYeniIs = false;
-      if (onayId) { if (sesliGecis) kutuHedefiniYaz(); aliceOnayKartinaGit(onayId); return; }
+      if (onayId) {
+        if (sesliGecis) kutuHedefiniYaz();
+        (komutuGonder.onayBekleyen ??= new Map()).set(onayId, gonderildi);
+        aliceOnayKartinaGit(onayId);
+        return;
+      }
       const hedefId = hedef?.isId || id;
       if (onizlemeler?.length && hedefId) sohbet.gorselKaydet(hedefId, metin, onizlemeler);
-      taslaklar.delete(gonderilenAnahtar);
+      if (taslaklar.get(gonderilenAnahtar)?.metin === taslak) taslaklar.delete(gonderilenAnahtar);
       taslakModeliniTemizle(gonderilenAnahtar, degisenModel);
       if (aktifTaslakAnahtari === gonderilenAnahtar && komutMetin.value === taslak) komutMetin.value = '';
       if (ekler.length) kutu.ekleriSil(ekler);
+      if (aktifTaslakAnahtari === gonderilenAnahtar && kutu.baglamlar?.().length) kutu.baglamlariTemizle?.();
+      kutu.taslakAyarSec?.('efor', '');
+      if (hazirAyar && komutuGonder.hazirAyar === hazirAyar) {
+        komutuGonder.hazirAyar = undefined;
+        if (hazirAyar.oncekiMod && kutu.ayarlar().mod === hazirAyar.mod) kutu.taslakAyarSec('mod', hazirAyar.oncekiMod);
+      }
       if (sesliGecis) kutuHedefiniYaz();
       if (hedef?.isId || !id) return;
       yeniIsModu = false;
@@ -3744,8 +4152,12 @@ document.addEventListener('keydown', (olay) => {
     olay.preventDefault();
     return;
   }
-  if (rapor.open) return;
+  if (rapor.open || $('arama-pencere')?.open) return;
   if (olay.key === 'Escape' && !olay.repeat) {
+    if (sohbetAra.acikMi() && sohbetAra.kapat({ odakla: true })) {
+      olay.preventDefault();
+      return;
+    }
     if (uyariListesiniKapat() || kutu.kapat() || sohbetDurdurOnaySifirla()) {
       olay.preventDefault();
       return;
@@ -3861,8 +4273,9 @@ function adimiYaz() {
     }
   }
   if (cakismalar.length>4) kart.append(dugum('small','', '+'+(cakismalar.length-4)+' ortak dosya daha'));
-  const sessiz = takilanlar[0];
-  if (sessiz) ekle(beklemeDakikasi(sessiz.sonHareket)+' dk hareketsiz · '+sessiz.gorev,()=>{
+  const sessiz = takilanlar.find((is) => Boolean(sessizIsDurumu(is, sureAni, { sonOlayMs: sonCanliOlay.get(is.id) })));
+  const sessizBilgi = sessiz && sessizIsDurumu(sessiz, sureAni, { sonOlayMs: sonCanliOlay.get(sessiz.id) });
+  if (sessiz && sessizBilgi) ekle(sessizBilgi.metin + ' · ' + sessiz.gorev, () => {
     window.dispatchEvent(new Event('orkestra:incele'));
     bekleyeniAc(sessiz.id);
   });
@@ -3912,13 +4325,15 @@ setInterval(() => {
   for (const satir of satirlar.values()) {
     if (gorunurAktif(satir.veri)) satirZamani(satir);
   }
+  sohbet.sessizGuncelle(sureAni);
   if (durum) {
     adimiYaz();
+    if (!demo) unutulanOnay.kontrol(birlesikBekleyenler(), sureAni);
     bekleyenleriYaz();
     uyariSeridiniYaz();
     let gizlenen = false;
     for (const satir of satirlar.values()) {
-      if (satir.el.dataset.teslim === 'false' && sessizOturum(satir.veri)) { gizlenen = true; break; }
+      if (satir.el.dataset.teslim === 'false' && !gorunurAktif(satir.veri)) { gizlenen = true; break; }
     }
     if (gizlenen) durumYamala(durum);
     else {
@@ -3951,6 +4366,194 @@ async function tokenDegistiyseYenile() {
 const merkezPanel = merkezKur({istek, demo, projeYolu, durumAl:()=>durum,
   sec: id=>{ window.dispatchEvent(new Event('orkestra:incele')); bekleyeniAc(id); }});
 hafizaKur({istek, demo});
+const kaynaklarPencere = kaynaklarKur({
+  istek, token, demo, klasor,
+  projelerOku: () => projeKartlari,
+  seciliProjeOku: () => projeYolu(),
+  iseEkle: (oge) => kutu.baglamEkle(oge),
+});
+const hazirAyarPencere = hazirAyarKur({
+  istek, klasor,
+  modellerOku: () => kutu.modeller(),
+  projelerOku: () => projeKartlari,
+  calismaModuOku: () => dagit?.value || 'otomatik',
+  kaynakVerileriOku: () => kaynaklarPencere.verileriOku(),
+  kutuyaKoy: (onizleme) => {
+    const { ayar, kaynaklar = [], paketler = [], proje } = onizleme;
+    if (proje?.secimi === 'sabit' && proje.yol && proje.durum === 'hazir') {
+      projeSec(proje.yol);
+    }
+    // Hazır ayar yeni iş içindir; açık sohbetin ayarına ve genel çalışma moduna dokunmaz.
+    yeniIsModu = true;
+    taslakHedefiniGecir();
+    kutu.ayarlariYaz(isAyarlari());
+    const oncekiMod = komutuGonder.hazirAyar?.oncekiMod ?? kutu.ayarlar().mod;
+    const izin = ayar.izinModu === 'plan' || ayar.izinModu === 'acceptEdits' ? ayar.izinModu : oncekiMod;
+    if (izin) kutu.taslakAyarSec('mod', izin);
+    komutuGonder.hazirAyar = { calismaModu: ayar.calismaModu, mod: izin, oncekiMod };
+    if (ayar.model && ayar.model !== 'en-uygun' && kutu.modeller().some((m) => m.id === ayar.model)) {
+      taslakModelleri.set(hedefAnahtari(), ayar.model);
+    } else if (ayar.model === 'en-uygun') {
+      taslakModelleri.delete(hedefAnahtari());
+      kutu.taslakAyarSec('model', '');
+    }
+    kutu.ayarlariYaz(isAyarlari());
+    kutu.taslakAyarSec('efor', ayar.efor || '');
+    for (const k of kaynaklar) {
+      if (k.yol && k.durum !== 'yok' && k.durum !== 'kayip') kutu.baglamEkle({ tur: 'kaynak', id: k.id, ad: k.ad, yol: k.yol });
+    }
+    for (const p of paketler) {
+      if (p.durum !== 'yok') kutu.baglamEkle({ tur: 'paket', ad: p.ad, ...(Array.isArray(p.girdiler) ? { girdiler: p.girdiler } : {}) });
+    }
+    if (ayar.yonerge) {
+      komutMetin.value = [komutMetin.value.trimEnd(), ayar.yonerge].filter(Boolean).join('\n\n');
+      komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    taslagiKaydet();
+    if (typeof aktifOrkestraSekme === 'string' && aktifOrkestraSekme !== 'orkestra' && aktifOrkestraSekme !== 'sohbet') {
+      orkestraSekmeAc?.('orkestra');
+    }
+    metin($('duyuru'), `“${ayar.ad}” yeni iş olarak komut kutusuna kondu. İnceleyip gönderebilirsin.`);
+    komutMetin.focus({ preventScroll: true });
+  },
+});
+const ekleDugmesi = $('gorsel-ekle');
+const ekleMenu = acilirMenuKur({ kapsayici: document.querySelector('.uygulama'), id: 'komut-ekle-menu', etiket: 'Ekle' });
+ekleMenu.bagla(ekleDugmesi, () => [
+  {
+    ad: komut.dataset.alice === 'true' ? 'Dosya ekle' : 'Görsel ekle',
+    tikla: () => { $('gorsel-dosya').click(); return 'odak-dondur'; },
+  },
+  { ad: 'Kaynaklar', tikla: () => kaynaklarPencere.ac(ekleDugmesi, { projeFiltre: Boolean(projeYolu()) }) },
+  { ad: 'Hazır ayarlar', tikla: () => hazirAyarPencere.ac(ekleDugmesi) },
+]);
+$('sohbet-duzen-kaydet')?.addEventListener('click', (olay) => {
+  if (sohbetSecimi?.is) hazirAyarPencere.istenAc(sohbetSecimi.is, olay.currentTarget);
+});
+aramaKaynagiEkle('Kaynaklar', async () => {
+  const { kaynaklar: kListe = [], paketler: pSozluk = {} } = await kaynaklarPencere.aramaVerisiOku();
+  const tetik = () => $('arama-ac');
+  const ogeler = [
+    {
+      id: 'ekran-kaynaklar',
+      anahtar: 'ekran:kaynaklar',
+      baslik: 'Kaynaklar',
+      alt: 'Projeye bağlı dosyalar, bağlantılar ve bağlam paketleri',
+      grup: 'Ekranlar',
+      anahtarlar: ['asset', 'logo', 'belge', 'paket', 'kutuphane'],
+      hedef: { tur: 'ekran', id: 'kaynaklar' },
+      ac: () => kaynaklarPencere.ac(tetik(), { projeFiltre: false, suzgec: 'tumu', arama: '' }),
+    },
+  ];
+  for (const k of kListe) {
+    if (!k?.id || !k?.ad) continue;
+    ogeler.push({
+      id: k.id,
+      anahtar: 'kaynak:' + k.id,
+      baslik: k.ad,
+      alt: [k.proje ? klasor(k.proje) : 'Genel', k.yol].filter(Boolean).join(' · '),
+      grup: 'Kaynaklar',
+      etiket: k.durumMetni || 'Kaynak',
+      durum: k.durum === 'yok' ? 'hata' : k.durum === 'degisti' ? 'bekliyor' : '',
+      anahtarlar: [k.tur, k.not, k.yol, k.proje].filter(Boolean),
+      ac: () => kaynaklarPencere.ac(tetik(), { projeFiltre: false, suzgec: 'tumu', arama: k.ad }),
+    });
+  }
+  for (const [ad, girdiler] of Object.entries(pSozluk)) {
+    const liste = Array.isArray(girdiler) ? girdiler : [];
+    ogeler.push({
+      id: 'paket:' + ad,
+      anahtar: 'paket:' + ad,
+      baslik: ad,
+      alt: `${liste.length} öğe · Bağlam paketi`,
+      grup: 'Kaynaklar',
+      etiket: 'Paket',
+      anahtarlar: ['paket', 'baglam', ...liste],
+      ac: () => kaynaklarPencere.ac(tetik(), { projeFiltre: false, suzgec: 'paketler', arama: ad }),
+    });
+  }
+  return ogeler;
+});
+aramaKaynagiEkle('Hazır ayarlar', async () => {
+  const liste = await hazirAyarPencere.aramaVerisiOku();
+  const tetik = () => $('arama-ac');
+  const ogeler = [
+    {
+      id: 'ekran-hazir-ayarlar',
+      anahtar: 'ekran:hazir-ayarlar',
+      baslik: 'Hazır ayarlar',
+      alt: 'Kayıtlı model, efor, çalışma modu ve kaynak düzenleri',
+      grup: 'Ekranlar',
+      anahtarlar: ['preset', 'sablon', 'duzen'],
+      hedef: { tur: 'ekran', id: 'hazir-ayarlar' },
+      ac: () => hazirAyarPencere.ac(tetik()),
+    },
+  ];
+  for (const a of liste) {
+    if (!a?.id || !a?.ad) continue;
+    ogeler.push({
+      id: a.id,
+      anahtar: 'hazir-ayar:' + a.id,
+      baslik: a.ad,
+      alt: a.aciklama || a.yonerge || 'Hazır ayar (önizleme ile açılır)',
+      grup: 'Hazır ayarlar',
+      etiket: a.ornek ? 'Örnek' : 'Ayar',
+      anahtarlar: ['preset', a.model, a.calismaModu, a.proje].filter(Boolean),
+      ac: () => hazirAyarPencere.onizleIdAc(a.id, tetik()),
+    });
+  }
+  return ogeler;
+});
+const hizliArama = aramaKur({
+  pencere: $('arama-pencere'),
+  tetikDugme: $('arama-ac'),
+  istek,
+  durumAl: () => durum,
+  projeYolu,
+  klasor,
+  modelAdi,
+  sadeBaslik,
+  oturumAc(secim) {
+    solAyrinti.kapat(false);
+    sohbetiSec(secim);
+    sohbetiGoster();
+    $('sohbet-kaydir').focus({ preventScroll: true });
+  },
+  isAc(is) {
+    solAyrinti.kapat(false);
+    bekleyeniAc(is.id);
+  },
+  projeAc(yol) {
+    projeSec(yol);
+  },
+  ekranAc(id) {
+    if (ORKESTRA_SEKMELER.includes(id)) { orkestraSekmeAc(id); return; }
+    if (id === 'isler') { window.dispatchEvent(new Event('orkestra:onay')); return; }
+    if (id === 'ayarlar') {
+      const dugme = document.querySelector('.ust [data-pano="ayarlar"]');
+      if (dugme && dugme.getAttribute('aria-expanded') !== 'true') dugme.click();
+      return;
+    }
+    if (id === 'kaynaklar') { kaynaklarPencere.ac($('arama-ac'), { projeFiltre: false }); return; }
+    if (id === 'hazir-ayarlar') { hazirAyarPencere.ac($('arama-ac')); return; }
+    const harita = {
+      oturumlar: 'sol-oturum-ac', limitler: 'sol-limit-ac', merkez: 'merkez-ac',
+      hafiza: 'hafiza-ac', kurulum: 'kurulum-ac', asistan: 'asistan-ac',
+      telefon: 'telefon-ac', skydive: 'skydive-ac', deneme: 'deneme-ac',
+    };
+    const hedefId = harita[id];
+    if (hedefId) $(hedefId)?.click();
+  },
+  komutKoy(ad) {
+    if (orkestraSekmePanel && !orkestraSekmePanel.hidden) orkestraSekmeAc('orkestra');
+    const temiz = komutMetin.value.trimStart();
+    const yeni = temiz && !temiz.startsWith('/') ? '/' + ad + ' ' + temiz : '/' + ad + ' ';
+    komutMetin.value = yeni;
+    komutMetin.focus();
+    komutMetin.setSelectionRange?.(yeni.length, yeni.length);
+    komutMetin.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+});
 function sunucuyaBaglan() {
   const beklemeler = [1000, 2000, 5000, 10000];
   let deneme = 0;
@@ -4026,7 +4629,7 @@ if (/Electron\//.test(navigator.userAgent)) {
 if (demo) {
   const { ornekDurum, demoAkis, demoEylem } = await import('./demo.js');
   const ornek = ornekDurum({ isEforlari: false });
-  demoIstek = (yol, govde) => demoEylem(ornek, yayinAl, yol, govde);
+  demoIstek = (yol, govde, method) => demoEylem(ornek, yayinAl, yol, govde, method);
   demoHazir();
   baglanti(true);
   demoAkis(yayinAl, ornek);
@@ -4039,8 +4642,19 @@ projeDegisti(projeYolu());
 function yayinAl(mesaj) {
   if (mesaj.tip === 'durum') durumYamala(mesaj.durum);
   else {
+    if (mesaj.isId) {
+      sonCanliOlay.set(mesaj.isId, Date.now());
+      if (sonCanliOlay.size > 80) sonCanliOlay.delete(sonCanliOlay.keys().next().value);
+      const satir = satirlar.get(mesaj.isId);
+      if (satir && gorunurAktif(satir.veri)) {
+        const oncekiSessiz = !satir.sessiz?.hidden;
+        sureAni = Date.now();
+        satirZamani(satir);
+        if (oncekiSessiz && satir.sessiz?.hidden) adimiYaz();
+      }
+    }
     sohbet.mesaj(mesaj);
-    if (mesaj.tip === 'akis') alice.akisAl(mesaj.isId, mesaj.etkinlik,
+    if (mesaj.tip === 'akis' && !mesaj.etkinlik.operatorIslenmedi) alice.akisAl(mesaj.isId, mesaj.etkinlik,
       durum?.isler.find((is) => is.id === mesaj.isId));
   }
 }

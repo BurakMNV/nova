@@ -101,7 +101,7 @@ beforeEach(() => {
     komutBaslat: (yol, metin, ayar) => komutYonlendir(motor, yol, metin, ayar ?? {}),
     mesajGonder: (...args) => motor.send(...args), planCevapla: (...args) => motor.planKarari(...args),
     geriAl: (...args) => motor.geriAl(...args), durdur: (id) => motor.interrupt(id),
-    kapat: (id) => motor.close(id), cevapla: (id, cevap) => motor.answer(id, cevap),
+    kapat: (id) => motor.close(id), cevapla: (...args) => motor.answer(...args),
   });
 });
 
@@ -115,6 +115,25 @@ afterEach(async () => {
     vi.unstubAllEnvs();
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+it('G4 · gecikmiş cevap yeni soruyu kapatmaz', async () => {
+  sdk();
+  const is = motor.start({ cwd, prompt: 'Renk seç' });
+  const sor = (toolUseID: string) => sorgu.mock.calls[0]![0].options.canUseTool('AskUserQuestion',
+    { questions: [{ question: 'Renk?' }] }, { toolUseID, signal: new AbortController().signal });
+  const cevap = (soruId?: string) => post(`/api/is/${is.id}/cevap`, { soruId, cevaplar: { 'Renk?': 'Mavi' } });
+  const ilk = sor('ilk');
+  expect((await cevap('ilk')).statusCode).toBe(200);
+  await ilk;
+  const ikinci = sor('ikinci');
+  const eski = await cevap('ilk');
+  expect(eski.statusCode).toBe(409);
+  expect(eski.json().hata).toMatch(/soru değişti/i);
+  expect((await cevap()).statusCode).toBe(400);
+  expect(is.soru?.id).toBe('ikinci');
+  expect((await cevap('ikinci')).statusCode).toBe(200);
+  await ikinci;
 });
 
 it('1 · kayıt hatasından sonra reddedilen kart sıradan çalışmaz', async () => {
@@ -171,6 +190,22 @@ it('2 · proje kartı sonradan tam yetkili işe yönelirse işin kendi kartını
   expect(is.sira).toBe(1);
 });
 
+it.each([gpt, gemini])('G1 · $ajan ilk onayı sıradaki talebe taşımaz', async (secim) => {
+  const is = motor.start({ cwd, prompt: 'Birinci', mod: 'plan', ...secim });
+  motor.send(is.id, 'İkinci');
+  await bekle(() => !!is.bekleyenPlan);
+  const olayId = motor.bekleyenKararlar()[0]!.id;
+  expect(() => motor.planKarari(is.id, true)).toThrow('plan değişti');
+  motor.planKarari(is.id, true, undefined, { olayId });
+  await bekle(() => baslat.mock.calls.length === 3 && (!!is.bekleyenPlan || is.state === 'idle'));
+  expect(baslat.mock.calls[2]![1]).toContain(secim === gpt ? 'read-only' : 'plan');
+  expect(is.bekleyenPlan).toBe(true);
+  expect(() => motor.planKarari(is.id, true, undefined, { olayId })).toThrow('plan değişti');
+  motor.planKarari(is.id, true, undefined, { olayId: motor.bekleyenKararlar()[0]!.id });
+  await bekle(() => is.state === 'idle');
+  expect(is.mod).toBe('plan');
+});
+
 it.each([
   ['GPT', '--sandbox', 'read-only', 'workspace-write'],
   ['Gemini', '--approval-mode', 'plan', 'auto_edit'],
@@ -187,16 +222,17 @@ it.each([
   };
   expect(mod(0)).toBe(plan);
   await bekle(() => !!is.bekleyenPlan);
-  const karar = (onay: boolean) => post(`/api/is/${is.id}/plan`, { olayId: motor.bekleyenKararlar()[0]?.id, onay, not: 'Düzelt' });
+  const karar = (onay: boolean) => post(`/api/is/${is.id}/plan`, { olayId: motor.bekleyenKararlar()[0]?.id, onay, not: onay ? 'Yalnız testleri değiştir' : 'Düzelt' });
   expect((await karar(false)).statusCode).toBe(200);
   await bekle(() => baslat.mock.calls.length === 2 && !!is.bekleyenPlan);
   expect(mod(1)).toBe(plan);
   expect((await karar(true)).statusCode).toBe(200);
   await bekle(() => is.state === 'idle');
   expect(mod(2)).toBe(yazma);
-  expect(is.mod).toBe('acceptEdits');
+  expect(is.mod).toBe('plan');
   const [, args, ayar] = baslat.mock.calls[2]!;
   expect(ayar.girdi ?? args[1]).toContain('Operatör planı onayladı');
+  expect(ayar.girdi ?? args[1]).toContain('Onay koşulu: Yalnız testleri değiştir');
 });
 
 it('3 · kota devri planı yazabilen sarıcıya vermez', async () => {
@@ -218,9 +254,9 @@ it('3 · kota devri planı yazabilen sarıcıya vermez', async () => {
     writeFileSync(path.join(dizin, args[2] + '.report'), 'Düzenlendi');
     return 0;
   });
-  motor.planKarari(is.id, true);
+  motor.planKarari(is.id, true, undefined, { olayId: motor.bekleyenKararlar()[0]!.id });
   await bekle(() => is.state === 'idle');
-  expect(is.mod).toBe('acceptEdits');
+  expect(is.mod).toBe('plan');
   expect(baslat.mock.calls[1]?.[0]).toBe('sahte-bash');
   expect(motor.sonYanitOku(is.id)?.metin).toBe('Düzenlendi');
   expect(is.yedek?.denetimBekliyor).toBe(true);
@@ -250,9 +286,9 @@ it('4 · eşzamanlı ve eski geri alma önceki noktayı tüketmez', async () => 
   rewindFiles.mockImplementationOnce(() => new Promise((tamam) => {
     bitir = () => tamam({ canRewind: true, filesChanged: [] });
   }));
-  const ilk = post(url, {}).then((r: { statusCode: number }) => r.statusCode);
+  const ilk = post(url, { nokta }).then((r: { statusCode: number }) => r.statusCode);
   await bekle(() => rewindFiles.mock.calls.length === 2);
-  const ikinci = await post(url, {});
+  const ikinci = await post(url, { nokta });
   bitir();
   expect(await ilk).toBe(200);
   expect(ikinci.statusCode).toBe(409);
@@ -260,6 +296,24 @@ it('4 · eşzamanlı ve eski geri alma önceki noktayı tüketmez', async () => 
   expect((await post(url, { nokta })).statusCode).toBe(409);
   expect(rewindFiles).toHaveBeenCalledTimes(3); // önizleme, işlem öncesi liste, gerçek geri alma
   expect(is.kontrolNoktasi).toBe(1);
+});
+
+it('4b · iki sekmede önizlenen eski tur, yeni turun dosyasını geri aldırmaz', async () => {
+  const { cikti, rewindFiles } = sdk();
+  const is = motor.start({ cwd, prompt: 'Bir' });
+  cikti.push(sonuc);
+  await bekle(() => is.state === 'idle');
+  const url = `/api/is/${is.id}/geri-al`;
+  const birinciSekme = (await post(url, { dene: true })).json();
+  motor.send(is.id, 'İki');
+  cikti.push(sonuc);
+  await bekle(() => is.state === 'idle');
+  const ikinciSekme = (await post(url, { dene: true })).json();
+  expect(ikinciSekme.nokta).not.toBe(birinciSekme.nokta);
+  const onceki = rewindFiles.mock.calls.length;
+  for (const govde of [{}, { nokta: birinciSekme.nokta }]) expect((await post(url, govde)).statusCode).toBe(409);
+  expect(rewindFiles).toHaveBeenCalledTimes(onceki);
+  expect((await post(url, { nokta: ikinciSekme.nokta })).statusCode).toBe(200);
 });
 
 it('5 · iptal hatasından sonra aynı süreç yeniden durdurulur', async () => {

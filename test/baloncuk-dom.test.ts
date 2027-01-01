@@ -148,7 +148,7 @@ describe('Nova sohbet kartı', () => {
     b.guncelle([is], []);
     const ham = 'Reading additional input from stdin...\nOpenAI Codex v0.177.1\n--------\nworkdir: C:/work/x\n--------\nuser\n## Notes vault\n- gizli not';
     b.guncelle([{ ...is, durum: 'hata', etkinlik: [{ tur: 'hata', metin: ham }] }], []);
-    expect(kartlar()[0].textContent).toContain('GPT · Kontrol gerekli');
+    expect(kartlar()[0].textContent).toContain('GPT · Hata');
     expect(kartlar()[0].textContent).toContain('Codex işi rapor vermeden durdu.');
     expect(kartlar()[0].textContent).not.toMatch(/Notes vault|Reading additional/);
   });
@@ -326,7 +326,7 @@ describe('Yörünge ve kart regresyonları', () => {
     const yerel = {...eski, id:'p', tur:'baskan'};
     b.guncelle([eski,canli,yerel],[]);
     expect(kartlar()).toHaveLength(2);
-    expect(gorevAnalizi([eski,canli,yerel], zaman)[0]?.deger).toBe(2);
+    expect(gorevAnalizi([eski,canli,yerel], [], zaman)[0]?.deger).toBe(2);
     b.guncelle([eski,{...eski,id:'y'},yerel],[]);
     expect(kartlar().map(k=>k.dataset.balonId)).toEqual(['is:p']);
   });

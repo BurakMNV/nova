@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error Tarayıcı modülü.
-import { kareButcesi, sahneKoptu, tuvaliKoru } from '../public/kare.js';
+import { kareButcesi, odakYoneticisi, ODAK_DISI_AZAMI_FPS, sahneKoptu, tuvaliKoru } from '../public/kare.js';
 
 describe('Tuval çizim bütçesi', () => {
   for (const ekran of [59.94, 60, 90, 120, 144, 165, 240]) {
@@ -81,5 +81,88 @@ describe('Alt+Tab ve ekran kartı kopması', () => {
     expect(sahne.match(/tekKare = true;/g)).toHaveLength(2);
     expect(sahne.match(/motion\.matches && !tekKare/g)).toHaveLength(2);
     expect(sahne).toContain('!ready || !olculdu');
+  });
+});
+
+describe('Odak dışı sahne hafifletmesi', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  it('varsayılanda görünür pencere hiç donmaz, odak dışında yalnız 12 FPS\'e yavaşlar', () => {
+    vi.useFakeTimers();
+    const pencere = new EventTarget();
+    let odakDurum = true;
+    vi.stubGlobal('window', pencere);
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false, hasFocus: () => odakDurum }));
+    const odak = odakYoneticisi({ etkinMi: () => false });
+    odakDurum = false;
+    pencere.dispatchEvent(new Event('blur'));
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(odak.durdu()).toBe(false);
+    expect(odak.azamiFps()).toBe(ODAK_DISI_AZAMI_FPS);
+    expect(odak.hizCarpani(performance.now())).toBe(1);
+  });
+
+  it('gecikme verilirse odak dışı boşta 5 sn sonra yumuşakça durur, konuşma sürüyorsa en çok 12 FPS sürer ve odak gelince anında devam eder', () => {
+    vi.useFakeTimers();
+    const pencere = new EventTarget();
+    let odakDurum = true;
+    const belge = Object.assign(new EventTarget(), { hidden: false, hasFocus: () => odakDurum });
+    vi.stubGlobal('window', pencere);
+    vi.stubGlobal('document', belge);
+
+    let etkin = false;
+    const degisimler: Array<{ odakli: boolean; durdu: boolean; azamiFps: number }> = [];
+    const ac = new AbortController();
+    const odak = odakYoneticisi({
+      etkinMi: () => etkin,
+      gecikmeMs: 5000,
+      signal: ac.signal,
+      onDegisim: (d: { odakli: boolean; durdu: boolean; azamiFps: number }) => degisimler.push(d),
+    });
+
+    expect(odak.odakli()).toBe(true);
+    expect(odak.durdu()).toBe(false);
+    expect(odak.azamiFps()).toBe(Infinity);
+
+    // Odak kaybolur, konuşma ya da görünür iş yok -> 5 sn içinde yavaşlayıp durur.
+    odakDurum = false;
+    const blurBas = performance.now();
+    pencere.dispatchEvent(new Event('blur'));
+    expect(odak.odakli()).toBe(false);
+    expect(odak.durdu()).toBe(false);
+    expect(odak.azamiFps()).toBe(ODAK_DISI_AZAMI_FPS);
+
+    vi.advanceTimersByTime(4400);
+    expect(odak.durdu()).toBe(false);
+    expect(odak.hizCarpani(blurBas + 4400)).toBeLessThan(1);
+    expect(odak.hizCarpani(blurBas + 4400)).toBeGreaterThan(0);
+
+    vi.advanceTimersByTime(600);
+    expect(odak.durdu()).toBe(true);
+    expect(odak.hizCarpani(blurBas + 5000)).toBe(0);
+
+    // Odak dışındayken konuşma başlarsa hemen uyanır ve <= 12 FPS sürer.
+    etkin = true;
+    belge.dispatchEvent(new Event('alice-durum'));
+    expect(odak.durdu()).toBe(false);
+    expect(odak.azamiFps()).toBe(12);
+    vi.advanceTimersByTime(10_000);
+    expect(odak.durdu()).toBe(false);
+
+    // Konuşma bitince tekrar 5 sn sonra durur.
+    etkin = false;
+    belge.dispatchEvent(new Event('alice-durum'));
+    vi.advanceTimersByTime(5000);
+    expect(odak.durdu()).toBe(true);
+
+    // Odak geri gelince anında tam hızda devam eder.
+    odakDurum = true;
+    pencere.dispatchEvent(new Event('focus'));
+    expect(odak.odakli()).toBe(true);
+    expect(odak.durdu()).toBe(false);
+    expect(odak.azamiFps()).toBe(Infinity);
+    expect(odak.hizCarpani(performance.now())).toBe(1);
+    expect(degisimler.at(-1)).toEqual({ odakli: true, durdu: false, azamiFps: Infinity });
+    ac.abort();
   });
 });

@@ -176,7 +176,7 @@ describe('eski PID temizligi', () => {
 });
 
 describe('baslatma, oncelik ve port devralma', () => {
-  it('sunucuyu detached olmadan baslatir ve PRIORITY_BELOW_NORMAL uygular', async (t) => {
+  it('sunucuyu kabuktan bagimsiz (detached), penceresiz baslatir ve PRIORITY_BELOW_NORMAL uygular', async (t) => {
     const dir = geciciKlasorOlustur(t);
     const tsxYolu = path.join(dir, 'node_modules', 'tsx', 'dist', 'loader.mjs');
     fs.mkdirSync(path.dirname(tsxYolu), { recursive: true });
@@ -206,7 +206,7 @@ describe('baslatma, oncelik ve port devralma', () => {
     assert.deepEqual(spawnCagrilar[0].arglar, ['--import', pathToFileURL(tsxYolu).href, 'src/server/index.ts']);
     assert.equal(spawnCagrilar[0].sec.cwd, dir);
     assert.equal(spawnCagrilar[0].sec.windowsHide, true);
-    assert.equal(spawnCagrilar[0].sec.detached, undefined);
+    assert.equal(spawnCagrilar[0].sec.detached, true);
     assert.deepEqual(spawnCagrilar[0].sec.stdio, ['ignore', 'pipe', 'pipe']);
 
     assert.deepEqual(oncelikCagrilar, [
@@ -254,6 +254,7 @@ describe('baslatma, oncelik ve port devralma', () => {
     const yonetici = sunucuYoneticisiOlustur({
       repoKok: dir,
       hazirMiFn: async () => eskiAcik,
+      durumOkuFn: async () => ({ isler: [] }),
       portPidBulFn: async () => [7700],
       komutSatiriOkuFn: async (pid) => (pid === 7700 ? 'node.exe tsx src/server/index.ts' : null),
       surecOldurFn: async (pid) => {
@@ -549,8 +550,9 @@ describe('main.js ve yukleniyor.html sozlesme kontrolleri', () => {
   it('main.js schtasks icermez; acilisi ilk boya sonra gosterir ve yalniz acik geri donuste odak alir', () => {
     const kaynak = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
     assert.equal(/schtasks/i.test(kaynak), false, 'schtasks tamamen kaldirilmali');
-    assert.equal(/backgroundThrottling:\s*true/.test(kaynak), true, 'backgroundThrottling true olmali');
-    assert.equal(/moveTop\s*\(/.test(kaynak), false, 'moveTop kullanilmamali');
+    assert.equal(/backgroundThrottling:\s*false/.test(kaynak), true, 'backgroundThrottling false olmali (arka planda kisilma yok)');
+    assert.equal(kaynak.match(/moveTop\s*\(/g)?.length, 1);
+    assert.match(kaynak, /anaPencere\.focus\(\);[\s\S]{0,150}if \(!anaPencere\.isFocused\(\)\) \{\s*anaPencere\.moveTop\(/);
     assert.equal(/flashFrame\s*\(/.test(kaynak), false, 'flashFrame kullanilmamali');
 
     const focusEslesmeler = kaynak.match(/\.focus\s*\(/g) || [];

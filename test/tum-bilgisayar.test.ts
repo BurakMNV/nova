@@ -6,12 +6,18 @@ import { Readable } from 'node:stream';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Durum } from '../src/shared/model.ts';
-import { AliceOnayMerkezi, aliceSistemTalimatiOlustur } from '../src/server/alice.ts';
+import { AliceOnayMerkezi } from '../src/server/alice.ts';
 import { AliceEkleri } from '../src/server/alice-ek.ts';
 import { AliceKasasi } from '../src/server/alice-kasa.ts';
 import { apiKaydet } from '../src/server/api.ts';
 import { BilgisayarKatalogServisi, dosyaSorgusuAyristir, yerelDosyaAra } from '../src/server/bilgisayar-katalog.ts';
 import { GENEL_KLASOR, projeKartlariOlustur } from '../src/server/proje.ts';
+
+// Kart etiketi örneği şerit süzgecine takılmadan gerçek kurulum yolunu temsil eder.
+vi.mock('../src/server/config.ts', async (oku) => ({
+  ...await oku<typeof import('../src/server/config.ts')>(),
+  ROOT: process.platform === 'win32' ? 'C:/Nova-Test' : '/opt/nova-test',
+}));
 
 describe('Nova yerel arama ve projesiz iş', () => {
   let kok: string, ev: string, disk: string, dogru: string, yanlis: string, genel: string;
@@ -47,7 +53,7 @@ describe('Nova yerel arama ve projesiz iş', () => {
   afterEach(async () => {
     onay.kapat();
     await app.close();
-    rmSync(kok, { recursive: true, force: true });
+    rmSync(kok, { recursive: true, force: true, maxRetries: 10 });
   });
 
   it.each(['ornek marka ve logolar', 'Ornek Marka Logo ve Videolar', 'ORNEK-MARKA logolar klasörü', 'OrnekMarka logo'])('%s', async sorgu => {
@@ -130,7 +136,6 @@ describe('Nova yerel arama ve projesiz iş', () => {
     expect(sonuc.statusCode).toBe(404);
     expect(sonuc.json().hata).toContain(disk);
     expect(sonuc.json().hata).not.toMatch(/izin/i);
-    expect(aliceSistemTalimatiOlustur('Nova')).toMatch(/Yol tahmin etme.*dosya_bul.*baskana_ilet/);
     expect(baslat).not.toHaveBeenCalled();
   });
 

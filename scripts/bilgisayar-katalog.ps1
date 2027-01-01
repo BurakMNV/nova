@@ -95,6 +95,25 @@ namespace Orkestra {
         [DllImport("user32.dll")] public static extern bool ExitWindowsEx(uint uFlags, uint dwReason);
         [DllImport("powrprof.dll")] public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
 
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+
+        /** Windows arkadaki sürecin öne getirme isteğini sessizce reddeder; boş bir fare olayı hakkı verir. Sonuç gerçekten bakılarak söylenir. */
+        public static bool OneGetir(IntPtr hWnd) {
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return false;
+            if (IsIconic(hWnd)) ShowWindow(hWnd, SW_RESTORE);
+            for (int i = 0; i < 6; i++) {
+                if (GetForegroundWindow() == hWnd) return true;
+                var bos = new INPUT[1];
+                bos[0].type = 0;
+                bos[0].u.mi.dwFlags = 0x0001;
+                SendInput(1, bos, Marshal.SizeOf(typeof(INPUT)));
+                SetForegroundWindow(hWnd);
+                System.Threading.Thread.Sleep(60);
+            }
+            return GetForegroundWindow() == hWnd;
+        }
+
         public static void SendCombo(ushort[] vks) {
             var list = new List<INPUT>();
             for (int i = 0; i < vks.Length; i++) {
@@ -218,9 +237,10 @@ function Ensure-WinHelper {
     }
 }
 
-function Find-TargetWindow([string]$name) {
+function Find-TargetWindow([string]$name, [switch]$uygulama, [string]$exe, [string[]]$haric) {
     if ([string]::IsNullOrWhiteSpace($name)) { return $null }
     $norm = Normalize-Tr $name
+    if (-not $norm) { return $null }
     $aliasMap = @{
         'not defteri' = @('notepad', 'not defteri')
         'notepad' = @('notepad', 'not defteri')
@@ -239,20 +259,32 @@ function Find-TargetWindow([string]$name) {
     }
     $terms = @($norm)
     if ($aliasMap.ContainsKey($norm)) { $terms = $aliasMap[$norm] + $terms }
-    $procs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
-    foreach ($p in $procs) {
-        $pn = Normalize-Tr $p.ProcessName
-        $wt = Normalize-Tr $p.MainWindowTitle
-        foreach ($t in $terms) {
-            if ($pn -eq $t -or $wt -eq $t) { return $p }
+    if ($exe -match '\.exe$') { $terms += Normalize-Tr ([IO.Path]::GetFileNameWithoutExtension($exe)) }
+    # Süreç adından gidilmez: explorer.exe'nin "ana penceresi" görev çubuğudur. Görünen gerçek pencerelere, öndekinden başlayarak bakılır.
+    if (-not ('Orkestra.Diz' -as [type])) { Add-Type -TypeDefinition $dizKodu }
+    $pencereler = @([Orkestra.Diz]::Oku()['pencereler'] | Where-Object { $haric -notcontains $_['id'] } | ForEach-Object {
+        [pscustomobject]@{ hwnd = [IntPtr][long]$_['id']; surec = (Normalize-Tr $_['surec']); baslik = (Normalize-Tr $_['baslik']) }
+    })
+    # Bir ürünün tam adı, aynı adlı sürecin farklı başlıklı başka bir penceresinden önce gelir.
+    if ($norm.Contains(' ') -and -not $aliasMap.ContainsKey($norm)) {
+        foreach ($p in $pencereler) { if ($norm -eq $p.baslik) { return $p.hwnd } }
+        if ($uygulama) {
+            $pencereler = @($pencereler | Where-Object { -not $_.baslik.StartsWith("$norm ") })
         }
     }
-    foreach ($p in $procs) {
-        $pn = Normalize-Tr $p.ProcessName
-        $wt = Normalize-Tr $p.MainWindowTitle
-        foreach ($t in $terms) {
-            if (($pn -and $pn.Contains($t)) -or ($wt -and $wt.Contains($t))) { return $p }
+    foreach ($p in $pencereler) { if ($terms -contains $p.surec) { return $p.hwnd } }
+    foreach ($p in $pencereler) { if ($terms -contains $p.baslik) { return $p.hwnd } }
+    if ($uygulama) {
+        # Bir başlığın ortasındaki ad başka bir uygulama, oyun veya tarayıcı sekmesi olabilir.
+        foreach ($p in $pencereler) {
+            foreach ($t in $terms) {
+                if ($p.surec -eq ($t -replace ' ', '') -or ($t.Length -ge 3 -and $p.baslik.EndsWith(" $t"))) { return $p.hwnd }
+            }
         }
+        return $null
+    }
+    foreach ($p in $pencereler) {
+        foreach ($t in $terms) { if (($p.surec -and $p.surec.Contains($t)) -or ($p.baslik -and $p.baslik.Contains($t))) { return $p.hwnd } }
     }
     return $null
 }
@@ -265,20 +297,58 @@ function BaslikEslesirMi([string]$baslik, [string]$ad) {
     return ($ad -replace ' ', '').Length -ge 3 -and $baslik -match ('\b' + [regex]::Escape($ad) + '\b')
 }
 
+function Open-TargetWindow($ad, $hedef, $req, $acilisSaati) {
+    Ensure-WinHelper
+    $hwnd = Find-TargetWindow $ad -uygulama -exe $hedef
+    $zaten = [bool]$hwnd
+    if ($hedef -and (-not $hwnd -or $req.yeni)) {
+        if (-not ('Orkestra.Diz' -as [type])) { Add-Type -TypeDefinition $dizKodu }
+        $onceki = @([Orkestra.Diz]::Oku()['pencereler'] | ForEach-Object { $_['id'] })
+        $haric = if ($req.yeni) { $onceki } else { @() }
+        try { Start-Process -FilePath $hedef }
+        catch { return @{ ok = $false; kod = 'baslatilamadi'; hata = 'Uygulama başlatılamadı.' } }
+        do {
+            $hwnd = Find-TargetWindow $ad -uygulama -exe $hedef -haric $haric
+            if ($hwnd) { break }
+            # Başlığı adından farklı uygulama: açılıştan sonra doğup öne geçen pencere onundur.
+            if ($acilisSaati.ElapsedMilliseconds -gt 3500) {
+                $ondeki = [Orkestra.KatalogWin]::GetForegroundWindow()
+                $yeniler = @([Orkestra.Diz]::Oku()['pencereler'] | Where-Object { $onceki -notcontains $_['id'] -and $_['id'] -eq $ondeki.ToString() })
+                if ($yeniler.Count) { $hwnd = $ondeki; break }
+            }
+            Start-Sleep -Milliseconds 180
+        } while ($acilisSaati.ElapsedMilliseconds -lt 9000)
+        if (-not $hwnd -and $zaten) { $hwnd = Find-TargetWindow $ad -uygulama -exe $hedef }
+    }
+    if (-not $hwnd) {
+        return @{ ok = $false; ad = $ad; onde = $false; kod = 'pencere_bulunamadi'; hata = "$ad penceresi görünmedi." }
+    }
+    [void][Orkestra.KatalogWin]::OneGetir($hwnd)
+    $pencere = $null
+    if ($req.yeni) {
+        $pencere = [Orkestra.Diz]::Oku()['pencereler'] | Where-Object { $_['id'] -eq $hwnd.ToString() } | Select-Object -First 1
+    }
+    if (-not [Orkestra.KatalogWin]::IsWindowVisible($hwnd) -or ($req.yeni -and -not $pencere)) {
+        return @{ ok = $false; ad = $ad; onde = $false; kod = 'pencere_bulunamadi'; hata = "$ad penceresi kayboldu." }
+    }
+    if ([Orkestra.KatalogWin]::IsIconic($hwnd) -or [Orkestra.KatalogWin]::GetForegroundWindow() -ne $hwnd) {
+        return @{ ok = $false; ad = $ad; onde = $false; kod = 'one_gelmedi'; mesaj = "$ad açık ama öne gelmedi." }
+    }
+    return @{ ok = $true; ad = $ad; onde = $true; zatenAcik = $zaten; pencere = $pencere; mesaj = "$ad açık ve önde." }
+}
+
 function Handle-UygulamaAc($req) {
+    $acilisSaati = [Diagnostics.Stopwatch]::StartNew()
     $ad = [string]$req.ad
     $norm = Normalize-Tr $ad
+    if (-not $norm) { return @{ ok = $false; kod = 'gecersiz_istek'; hata = 'Uygulama adi anlasilamadi.' } }
     $dogrudanHedef = if ($null -ne $req.hedef) { [string]$req.hedef } else { '' }
     if (-not [string]::IsNullOrWhiteSpace($dogrudanHedef) -and $req.izin -notlike 'shell:AppsFolder\*') {
         if (((TerminalMi $dogrudanHedef) -or $req.izin) -and $req.izin -cne $dogrudanHedef) {
             return @{ ok = $false; onayGerekli = $true; hedef = $dogrudanHedef }
         }
-        try {
-            Start-Process -FilePath $dogrudanHedef
-            return @{ ok = $true; ad = $ad; hedef = $dogrudanHedef; mesaj = "$ad actim." }
-        } catch {
-            # Fallback to Get-StartApps below
-        }
+        $sonuc = Open-TargetWindow $ad $dogrudanHedef $req $acilisSaati
+        if ($sonuc.kod -ne 'baslatilamadi') { return $sonuc }
     }
 
     $esAnlam = @{
@@ -312,20 +382,19 @@ function Handle-UygulamaAc($req) {
         $secilen = $apps | Where-Object { (Normalize-Tr $_.Name) -eq $t } | Select-Object -First 1
         if ($secilen) { break }
     }
-    # 2. StartsWith match
-    if (-not $secilen) {
+    # 2. Kismi eslesme: once basindan, sonra icinden. Birden cok ad uyuyorsa tahmin edilmez, secim istenir.
+    foreach ($bastan in $true, $false) {
         foreach ($t in $terimler) {
-            $secilen = $apps | Where-Object { (Normalize-Tr $_.Name).StartsWith($t) } | Select-Object -First 1
-            if ($secilen) { break }
-        }
-    }
-    # 3. Contains match
-    if (-not $secilen) {
-        foreach ($t in $terimler) {
-            if ($t.Length -ge 3) {
-                $secilen = $apps | Where-Object { (Normalize-Tr $_.Name).Contains($t) } | Select-Object -First 1
-                if ($secilen) { break }
+            if ($secilen -or (-not $bastan -and $t.Length -lt 3)) { continue }
+            $uyan = @($apps | Where-Object {
+                $n = Normalize-Tr $_.Name
+                if ($bastan) { $n.StartsWith($t) } else { $n.Contains($t) }
+            })
+            $adlar = @($uyan | ForEach-Object { [string]$_.Name } | Select-Object -Unique)
+            if ($adlar.Count -gt 1) {
+                return @{ ok = $false; kod = 'secim_gerekli'; secenekler = @($adlar | Select-Object -First 6) }
             }
+            if ($uyan.Count) { $secilen = $uyan[0] }
         }
     }
 
@@ -334,8 +403,11 @@ function Handle-UygulamaAc($req) {
         if (((TerminalMi "$($secilen.Name) $hedef") -or $req.izin) -and $req.izin -cne $hedef) {
             return @{ ok = $false; onayGerekli = $true; hedef = $hedef }
         }
-        Start-Process -FilePath $hedef
-        return @{ ok = $true; ad = $secilen.Name; appId = $secilen.AppID; mesaj = "$($secilen.Name) actim." }
+        return Open-TargetWindow $secilen.Name $hedef $req $acilisSaati
+    }
+    if (-not $req.izin -and -not (TerminalMi $ad)) {
+        $acik = Open-TargetWindow $ad $null $req $acilisSaati
+        if ($acik.kod -ne 'pencere_bulunamadi') { return $acik }
     }
     return @{ ok = $false; kod = 'uygulama_bulunamadi'; hata = "Baslat menusunde '$ad' bulunamadi." }
 }
@@ -395,11 +467,15 @@ function Handle-UygulamaKapat($req) {
 
     $arananSurecler = if ($surecHaritasi.ContainsKey($norm)) { $surecHaritasi[$norm] } else { @($norm.Replace(' ', '')) }
     $hedefler = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
+    $surecler = @{}
+    $cerceveler = @()
     $gorulen = New-Object System.Collections.Generic.HashSet[int]
 
     foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
         $pn = $p.ProcessName.ToLowerInvariant()
+        if ($pn -eq 'applicationframehost') { $cerceveler += $p.Id; continue }
         if ($pn -eq 'explorer' -or $pn -eq 'system' -or $pn -eq 'idle') { continue }
+        $surecler[$p.Id] = $p
         $wt = Normalize-Tr $p.MainWindowTitle
         $eslesti = $false
         foreach ($s in $arananSurecler) {
@@ -413,10 +489,59 @@ function Handle-UygulamaKapat($req) {
         }
     }
 
-    if (@($hedefler | Select-Object -ExpandProperty ProcessName -Unique).Count -gt 1) {
+    $barindirilan = @(if (-not $zorla -and $cerceveler.Count) {
+        if (-not ('Orkestra.Diz' -as [type])) { Add-Type -TypeDefinition $dizKodu }
+        $pencereler = @([Orkestra.Diz]::Oku()['pencereler'] | Where-Object { $cerceveler -contains $_['pid'] })
+        if ($pencereler.Count -and -not ('Orkestra.KapatmaCercevesi' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace Orkestra {
+    public static class KapatmaCercevesi {
+        delegate bool Ziyaret(IntPtr h, IntPtr veri);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Ziyaret ziyaret, IntPtr veri);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder ad, int kapasite);
+        public static int[] UygulamaPidleri(IntPtr h) {
+            var pidler = new HashSet<int>();
+            EnumChildWindows(h, delegate(IntPtr cocuk, IntPtr veri) {
+                var sinif = new StringBuilder(64);
+                GetClassName(cocuk, sinif, sinif.Capacity);
+                if (sinif.ToString() == "Windows.UI.Core.CoreWindow") {
+                    int pid;
+                    GetWindowThreadProcessId(cocuk, out pid);
+                    if (pid != 0) pidler.Add(pid);
+                }
+                return true;
+            }, IntPtr.Zero);
+            var sonuc = new int[pidler.Count];
+            pidler.CopyTo(sonuc);
+            return sonuc;
+        }
+    }
+}
+'@
+        }
+        foreach ($w in $pencereler) {
+            $hwnd = [IntPtr][long]$w['id']
+            $pidler = @([Orkestra.KapatmaCercevesi]::UygulamaPidleri($hwnd) | Where-Object { $surecler.ContainsKey($_) })
+            if ($pidler.Count -ne 1) { continue }
+            $p = $surecler[$pidler[0]]
+            if ($arananSurecler -contains $p.ProcessName -or
+                (-not $surecHaritasi.ContainsKey($norm) -and (BaslikEslesirMi (Normalize-Tr $w['baslik']) $norm))) {
+                [pscustomobject]@{ Hwnd = $hwnd; HostId = $w['pid']; Surec = $p }
+            }
+        }
+    })
+
+    $uygulamalar = @($hedefler | ForEach-Object { $_.ProcessName })
+    $uygulamalar += @($barindirilan | ForEach-Object { $_.Surec.ProcessName })
+    if (@($uygulamalar | Sort-Object -Unique).Count -gt 1) {
         return @{ ok = $false; kod = 'belirsiz'; hata = 'Birden fazla uygulama eslesti. Tam adini belirtin.' }
     }
-    if ($hedefler.Count -eq 0) {
+    if ($hedefler.Count -eq 0 -and $barindirilan.Count -eq 0) {
         return @{ ok = $false; kod = 'uygulama_bulunamadi'; hata = "$ad acik gorunmuyor." }
     }
 
@@ -430,18 +555,30 @@ function Handle-UygulamaKapat($req) {
         return @{ ok = $true; ad = $ad; kapatilan = $say; zorla = $true; mesaj = "$ad zorla kapattim." }
     }
 
-    # Nazik kapatma: CloseMainWindow -> en cok 5 sn bekle, kapanmazsa zorla kapatma!
-    $pencereli = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
+    # Barindirilan pencereyi paylasilan sureci durdurmadan kapat.
+    if ($barindirilan.Count) { Ensure-WinHelper }
+    foreach ($w in $barindirilan) {
+        $sahip = 0
+        [void][Orkestra.KatalogWin]::GetWindowThreadProcessId($w.Hwnd, [ref]$sahip)
+        if ($sahip -eq $w.HostId -and
+            [Orkestra.KapatmaCercevesi]::UygulamaPidleri($w.Hwnd) -contains $w.Surec.Id) {
+            [void][Orkestra.KatalogWin]::PostMessage($w.Hwnd, [Orkestra.KatalogWin]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
+        }
+    }
+
+    $pencereli = @()
+    $barindirilanPidler = @($barindirilan | ForEach-Object { $_.Surec.Id })
     foreach ($p in $hedefler) {
+        if ($barindirilanPidler -contains $p.Id) { continue }
         try {
             if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
                 [void]$p.CloseMainWindow()
-                $pencereli.Add($p)
+                $pencereli += $p
             }
         } catch {}
     }
 
-    if ($pencereli.Count -eq 0) {
+    if ($pencereli.Count -eq 0 -and $barindirilan.Count -eq 0) {
         return @{
             ok = $false
             kod = 'kaydedilmemis_is_olabilir'
@@ -464,6 +601,13 @@ function Handle-UygulamaKapat($req) {
                 }
             } catch {}
         }
+        foreach ($w in $barindirilan) {
+            $sahip = 0
+            [void][Orkestra.KatalogWin]::GetWindowThreadProcessId($w.Hwnd, [ref]$sahip)
+            if ($sahip -eq $w.HostId -and [Orkestra.KatalogWin]::IsWindowVisible($w.Hwnd)) {
+                $kalan += $w.Surec.Id
+            }
+        }
         if ($kalan.Count -eq 0) { break }
         Start-Sleep -Milliseconds 150
     }
@@ -480,7 +624,7 @@ function Handle-UygulamaKapat($req) {
         }
     }
 
-    return @{ ok = $true; ad = $ad; kapatilan = $pencereli.Count; mesaj = "$ad kapattim." }
+    return @{ ok = $true; ad = $ad; kapatilan = ($pencereli.Count + $barindirilan.Count); mesaj = "$ad kapattim." }
 }
 
 function Invoke-WinRtRadio([string]$kind, [string]$deger) {
@@ -491,8 +635,16 @@ function Invoke-WinRtRadio([string]$kind, [string]$deger) {
     function Await-WinRt($task, $resultType) {
         $asTask = $asTaskGeneric.MakeGenericMethod($resultType)
         $netTask = $asTask.Invoke($null, @($task))
-        [void]$netTask.Wait(4500)
+        if (-not $netTask.Wait(4500)) { return $null }
         return $netTask.Result
+    }
+    function RadyoDurumu([object]$st) {
+        switch ([string]$st) {
+            'On' { return 'acik' }
+            'Off' { return 'kapali' }
+            'Disabled' { return 'devre_disi' }
+            default { return 'bilinmiyor' }
+        }
     }
     [Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
     [Windows.Devices.Radios.RadioAccessStatus,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null
@@ -501,23 +653,44 @@ function Invoke-WinRtRadio([string]$kind, [string]$deger) {
 
     $access = Await-WinRt ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus])
     if ($access -ne [Windows.Devices.Radios.RadioAccessStatus]::Allowed) {
-        return @{ ok = $false; kod = 'radyo_izni_yok'; hata = "Radyo erisim izni verilmedi ($access)." }
+        return @{ ok = $false; dogrulandi = $false; kod = 'radyo_izni_yok'; ayar = $kind; hata = "Radyo erisim izni verilmedi ($access)." }
     }
     $radios = Await-WinRt ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
     $targetKind = if ($kind -eq 'wifi') { [Windows.Devices.Radios.RadioKind]::WiFi } else { [Windows.Devices.Radios.RadioKind]::Bluetooth }
     $radio = $radios | Where-Object { $_.Kind -eq $targetKind } | Select-Object -First 1
     $etiket = if ($kind -eq 'wifi') { 'Wi-Fi' } else { 'Bluetooth' }
     if (-not $radio) {
-        return @{ ok = $false; kod = 'radyo_yok'; ayar = $kind; hata = "Bu bilgisayarda $etiket aygiti bulunamadi." }
+        return @{ ok = $false; dogrulandi = $false; kod = 'radyo_yok'; ayar = $kind; hata = "Bu bilgisayarda $etiket aygiti bulunamadi." }
     }
-    $onceki = if ($radio.State -eq [Windows.Devices.Radios.RadioState]::On) { 'acik' } else { 'kapali' }
+    $onceki = RadyoDurumu $radio.State
     if ($deger -eq 'oku') {
-        return @{ ok = $true; ayar = $kind; onceki = $onceki; yeni = $onceki; mesaj = "$etiket su an $onceki." }
+        if ($onceki -eq 'bilinmiyor') {
+            return @{ ok = $false; dogrulandi = $false; kod = 'durum_okunamadi'; ayar = $kind; onceki = 'bilinmiyor'; yeni = 'bilinmiyor'; hata = "$etiket durumu okunamadi." }
+        }
+        return @{ ok = $true; dogrulandi = $true; ayar = $kind; onceki = $onceki; yeni = $onceki; mesaj = "$etiket su an $onceki." }
     }
     $hedefState = if ($deger -eq 'ac') { [Windows.Devices.Radios.RadioState]::On } else { [Windows.Devices.Radios.RadioState]::Off }
-    [void](Await-WinRt ($radio.SetStateAsync($hedefState)) ([Windows.Devices.Radios.RadioAccessStatus]))
-    $yeni = if ($deger -eq 'ac') { 'acik' } else { 'kapali' }
-    return @{ ok = $true; ayar = $kind; onceki = $onceki; yeni = $yeni; mesaj = "$etiket $yeni yaptim, onceki: $onceki." }
+    $beklenen = if ($deger -eq 'ac') { 'acik' } else { 'kapali' }
+    $sonucDurum = Await-WinRt ($radio.SetStateAsync($hedefState)) ([Windows.Devices.Radios.RadioAccessStatus])
+    if ($sonucDurum -ne [Windows.Devices.Radios.RadioAccessStatus]::Allowed) {
+        return @{ ok = $false; dogrulandi = $false; kod = 'radyo_izni_yok'; ayar = $kind; onceki = $onceki; yeni = $onceki; hata = "$etiket degistirilemedi ($sonucDurum)." }
+    }
+    # Degisiklik gercekten olmus mu diye radyo durumunu yeniden oku; yalniz dogrulanan sonucu bildir.
+    $gercekYeni = 'bilinmiyor'
+    for ($deneme = 0; $deneme -lt 6; $deneme++) {
+        $guncelRadios = Await-WinRt ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+        $guncelRadio = if ($guncelRadios) { $guncelRadios | Where-Object { $_.Kind -eq $targetKind } | Select-Object -First 1 } else { $radio }
+        $gercekYeni = if ($guncelRadio) { RadyoDurumu $guncelRadio.State } else { 'bilinmiyor' }
+        if ($gercekYeni -eq $beklenen) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($gercekYeni -eq 'bilinmiyor') {
+        return @{ ok = $false; dogrulandi = $false; kod = 'durum_okunamadi'; ayar = $kind; onceki = $onceki; yeni = 'bilinmiyor'; hata = "$etiket komutunu gonderdim ama gercek durumu okunamadi." }
+    }
+    if ($gercekYeni -ne $beklenen) {
+        return @{ ok = $false; dogrulandi = $false; kod = 'degismedi'; ayar = $kind; onceki = $onceki; yeni = $gercekYeni; hata = "$etiket degismedi; su an hala $gercekYeni." }
+    }
+    return @{ ok = $true; dogrulandi = $true; ayar = $kind; onceki = $onceki; yeni = $gercekYeni; mesaj = "$etiket $gercekYeni yaptim, onceki: $onceki." }
 }
 
 function Handle-AyarDegistir($req) {
@@ -527,33 +700,63 @@ function Handle-AyarDegistir($req) {
         'karanlik_tema' {
             $path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
             $mevcut = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
-            $oncekiLight = if ($null -ne $mevcut.AppsUseLightTheme) { [int]$mevcut.AppsUseLightTheme } else { 1 }
-            $onceki = if ($oncekiLight -eq 0) { 'koyu' } else { 'acik' }
+            $onceki = if ($null -ne $mevcut -and $null -ne $mevcut.AppsUseLightTheme) {
+                if ([int]$mevcut.AppsUseLightTheme -eq 0) { 'koyu' } else { 'acik' }
+            } else { 'bilinmiyor' }
             if ($deger -eq 'oku') {
-                return @{ ok = $true; ayar = $ayar; onceki = $onceki; yeni = $onceki; mesaj = "Tema su an $onceki." }
+                if ($onceki -eq 'bilinmiyor') {
+                    return @{ ok = $false; dogrulandi = $false; kod = 'durum_okunamadi'; ayar = $ayar; onceki = 'bilinmiyor'; yeni = 'bilinmiyor'; hata = 'Tema durumu okunamadi.' }
+                }
+                return @{ ok = $true; dogrulandi = $true; ayar = $ayar; onceki = $onceki; yeni = $onceki; mesaj = "Tema su an $onceki." }
             }
             $hedefLight = if ($deger -in @('ac', 'koyu')) { 0 } else { 1 }
-            $yeni = if ($hedefLight -eq 0) { 'koyu' } else { 'acik' }
+            $beklenen = if ($hedefLight -eq 0) { 'koyu' } else { 'acik' }
             Set-ItemProperty -Path $path -Name 'AppsUseLightTheme' -Value $hedefLight -Type DWord
             Set-ItemProperty -Path $path -Name 'SystemUsesLightTheme' -Value $hedefLight -Type DWord
             Ensure-WinHelper
             [Orkestra.KatalogWin]::BroadcastThemeChange()
-            $yazi = if ($yeni -eq 'koyu') { "Karanlik temaya gectim, onceki: $onceki." } else { "Aydinlik temaya gectim, onceki: $onceki." }
-            return @{ ok = $true; ayar = $ayar; onceki = $onceki; yeni = $yeni; mesaj = $yazi }
+            $sonra = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
+            $gercekYeni = if ($null -ne $sonra -and $null -ne $sonra.AppsUseLightTheme) {
+                if ([int]$sonra.AppsUseLightTheme -eq 0) { 'koyu' } else { 'acik' }
+            } else { 'bilinmiyor' }
+            if ($gercekYeni -eq 'bilinmiyor') {
+                return @{ ok = $false; dogrulandi = $false; kod = 'durum_okunamadi'; ayar = $ayar; onceki = $onceki; yeni = 'bilinmiyor'; hata = 'Tema degistirildi ama guncel durumu okunamadi.' }
+            }
+            if ($gercekYeni -ne $beklenen) {
+                return @{ ok = $false; dogrulandi = $false; kod = 'degismedi'; ayar = $ayar; onceki = $onceki; yeni = $gercekYeni; hata = "Tema degismedi; su an hala $gercekYeni." }
+            }
+            $yazi = if ($gercekYeni -eq 'koyu') { "Karanlik temaya gectim, onceki: $onceki." } else { "Aydinlik temaya gectim, onceki: $onceki." }
+            return @{ ok = $true; dogrulandi = $true; ayar = $ayar; onceki = $onceki; yeni = $gercekYeni; mesaj = $yazi }
         }
         'gece_isigi' {
             $nlPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate'
+            $geceDurumuOku = {
+                param($hamVeri)
+                if ($null -eq $hamVeri) { return 'bilinmiyor' }
+                $bytes = [byte[]]$hamVeri
+                if ($bytes.Length -lt 25 -or $bytes[0] -ne 0x43 -or $bytes[1] -ne 0x42) { return 'bilinmiyor' }
+                if ($bytes[23] -eq 0x10 -and $bytes[24] -eq 0x00) { return 'acik' }
+                return 'kapali'
+            }
             if (-not (Test-Path $nlPath)) {
+                if ($deger -eq 'oku') {
+                    return @{ ok = $false; dogrulandi = $false; kod = 'durum_okunamadi'; ayar = $ayar; onceki = 'bilinmiyor'; yeni = 'bilinmiyor'; hata = 'Gece isiginin durumu okunamadi.' }
+                }
                 Start-Process 'ms-settings:nightlight'
-                return @{ ok = $true; ayar = $ayar; onceki = 'bilinmiyor'; yeni = 'ayar_acildi'; mesaj = 'Gece isigi ayarlarini actim.' }
+                return @{ ok = $true; dogrulandi = $false; ayar = $ayar; onceki = 'bilinmiyor'; yeni = 'ayar_acildi'; mesaj = 'Gece isiginin durumu okunamadigi icin dogrudan degistirmedim; ayar sayfasini actim.' }
             }
-            $data = [byte[]](Get-ItemProperty -Path $nlPath -Name Data).Data
-            $acikMi = ($data.Length -gt 24 -and $data[23] -eq 0x10 -and $data[24] -eq 0x00)
-            $onceki = if ($acikMi) { 'acik' } else { 'kapali' }
+            $kayit = Get-ItemProperty -Path $nlPath -Name Data -ErrorAction SilentlyContinue
+            $data = if ($null -ne $kayit -and $null -ne $kayit.Data) { [byte[]]$kayit.Data } else { $null }
+            $onceki = & $geceDurumuOku $data
+            if ($onceki -eq 'bilinmiyor') {
+                return @{ ok = $false; dogrulandi = $false; kod = 'durum_okunamadi'; ayar = $ayar; onceki = 'bilinmiyor'; yeni = 'bilinmiyor'; hata = 'Gece isigi kaydi okunamadi; tahmin etmeden durdum.' }
+            }
             if ($deger -eq 'oku') {
-                return @{ ok = $true; ayar = $ayar; onceki = $onceki; yeni = $onceki; mesaj = "Gece isigi su an $onceki." }
+                return @{ ok = $true; dogrulandi = $true; ayar = $ayar; onceki = $onceki; yeni = $onceki; mesaj = "Gece isigi su an $onceki." }
             }
+            $acikMi = ($onceki -eq 'acik')
             $hedefAcik = ($deger -in @('ac', 'koyu'))
+            $beklenen = if ($hedefAcik) { 'acik' } else { 'kapali' }
             if ($hedefAcik -ne $acikMi) {
                 $liste = New-Object System.Collections.Generic.List[byte]
                 if ($hedefAcik) {
@@ -577,34 +780,50 @@ function Handle-AyarDegistir($req) {
                 }
                 Set-ItemProperty -Path $nlPath -Name Data -Value ([byte[]]$liste.ToArray()) -Type Binary
             }
-            $yeni = if ($hedefAcik) { 'acik' } else { 'kapali' }
-            $fiil = if ($hedefAcik) { 'actim' } else { 'kapattim' }
-            return @{ ok = $true; ayar = $ayar; onceki = $onceki; yeni = $yeni; mesaj = "Gece isigini $fiil, onceki: $onceki." }
+            $sonraKayit = Get-ItemProperty -Path $nlPath -Name Data -ErrorAction SilentlyContinue
+            $sonraData = if ($null -ne $sonraKayit -and $null -ne $sonraKayit.Data) { [byte[]]$sonraKayit.Data } else { $null }
+            $gercekYeni = & $geceDurumuOku $sonraData
+            if ($gercekYeni -eq 'bilinmiyor') {
+                return @{ ok = $false; dogrulandi = $false; kod = 'durum_okunamadi'; ayar = $ayar; onceki = $onceki; yeni = 'bilinmiyor'; hata = 'Gece isigi yazildi ama guncel durumu okunamadi.' }
+            }
+            if ($gercekYeni -ne $beklenen) {
+                return @{ ok = $false; dogrulandi = $false; kod = 'degismedi'; ayar = $ayar; onceki = $onceki; yeni = $gercekYeni; hata = "Gece isigi degismedi; su an hala $gercekYeni." }
+            }
+            $fiil = if ($gercekYeni -eq 'acik') { 'actim' } else { 'kapattim' }
+            return @{ ok = $true; dogrulandi = $true; ayar = $ayar; onceki = $onceki; yeni = $gercekYeni; mesaj = "Gece isigini $fiil, onceki: $onceki." }
         }
         'rahatsiz_etme' {
             $nPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
             if (-not (Test-Path $nPath)) { New-Item -Path $nPath -Force | Out-Null }
             $mevcut = Get-ItemProperty -Path $nPath -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -ErrorAction SilentlyContinue
-            $toastsOn = if ($null -ne $mevcut -and $null -ne $mevcut.NOC_GLOBAL_SETTING_TOASTS_ENABLED) { [int]$mevcut.NOC_GLOBAL_SETTING_TOASTS_ENABLED } else { 1 }
-            $onceki = if ($toastsOn -eq 0) { 'acik' } else { 'kapali' }
+            $onceki = if ($null -ne $mevcut -and $null -ne $mevcut.NOC_GLOBAL_SETTING_TOASTS_ENABLED) {
+                if ([int]$mevcut.NOC_GLOBAL_SETTING_TOASTS_ENABLED -eq 0) { 'acik' } else { 'kapali' }
+            } else { 'kapali' }
             if ($deger -eq 'oku') {
-                return @{ ok = $true; ayar = $ayar; onceki = $onceki; yeni = $onceki; mesaj = "Rahatsiz etme su an $onceki." }
+                return @{ ok = $true; dogrulandi = $true; ayar = $ayar; onceki = $onceki; yeni = $onceki; mesaj = "Rahatsiz etme su an $onceki." }
             }
             $hedefAc = ($deger -eq 'ac')
             $toastDeger = if ($hedefAc) { 0 } else { 1 }
+            $beklenen = if ($hedefAc) { 'acik' } else { 'kapali' }
             Set-ItemProperty -Path $nPath -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -Value $toastDeger -Type DWord
-            $yeni = if ($hedefAc) { 'acik' } else { 'kapali' }
-            $fiil = if ($hedefAc) { 'actim' } else { 'kapattim' }
-            return @{ ok = $true; ayar = $ayar; onceki = $onceki; yeni = $yeni; mesaj = "Rahatsiz etme modunu $fiil, onceki: $onceki." }
+            $sonra = Get-ItemProperty -Path $nPath -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -ErrorAction SilentlyContinue
+            $gercekYeni = if ($null -ne $sonra -and $null -ne $sonra.NOC_GLOBAL_SETTING_TOASTS_ENABLED) {
+                if ([int]$sonra.NOC_GLOBAL_SETTING_TOASTS_ENABLED -eq 0) { 'acik' } else { 'kapali' }
+            } else { 'bilinmiyor' }
+            if ($gercekYeni -ne $beklenen) {
+                return @{ ok = $false; dogrulandi = $false; kod = 'degismedi'; ayar = $ayar; onceki = $onceki; yeni = $gercekYeni; hata = "Rahatsiz etme modu degismedi; su an $gercekYeni." }
+            }
+            $fiil = if ($gercekYeni -eq 'acik') { 'actim' } else { 'kapattim' }
+            return @{ ok = $true; dogrulandi = $true; ayar = $ayar; onceki = $onceki; yeni = $gercekYeni; mesaj = "Rahatsiz etme modunu $fiil, onceki: $onceki." }
         }
         'wifi' { return Invoke-WinRtRadio 'wifi' $deger }
         'bluetooth' { return Invoke-WinRtRadio 'bluetooth' $deger }
         'ucak_modu' {
             Start-Process 'ms-settings:network-airplanemode'
-            return @{ ok = $true; ayar = 'ucak_modu'; onceki = 'bilinmiyor'; yeni = 'ayar_acildi'; mesaj = 'Ucak modu ayarlarini actim.' }
+            return @{ ok = $true; dogrulandi = $false; ayar = 'ucak_modu'; onceki = 'bilinmiyor'; yeni = 'ayar_acildi'; mesaj = 'Ucak modu dogrudan degistirilemedigi icin ayar sayfasini actim.' }
         }
         default {
-            return @{ ok = $false; kod = 'bilinmeyen_ayar'; hata = 'Desteklenmeyen ayar.' }
+            return @{ ok = $false; dogrulandi = $false; kod = 'bilinmeyen_ayar'; hata = 'Desteklenmeyen ayar.' }
         }
     }
 }
@@ -633,10 +852,119 @@ function Handle-Parlaklik($req) {
     }
 }
 
-function Handle-Medya($req) {
-    Ensure-WinHelper
-    $vkMap = @{ 'oynat' = 179; 'duraklat' = 179; 'sonraki' = 176; 'onceki' = 177; 'durdur' = 178 }
+function Medya-Sekmeleri {
+    $sekme = @{}
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $ui = [Windows.Automation.AutomationElement]
+        $kosul = [Windows.Automation.PropertyCondition]::new($ui::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
+        $surecler = @{}
+        Get-Process -Name chrome, msedge, firefox, brave, opera -ErrorAction SilentlyContinue |
+            ForEach-Object { $surecler[$_.Id] = $_.ProcessName }
+        $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+        foreach ($win in $ui::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
+            $ad = $surecler[$win.Current.ProcessId]
+            if (!$ad) { continue }
+            foreach ($tab in $win.FindAll([Windows.Automation.TreeScope]::Descendants, $kosul)) {
+                # Sayfa icindeki ARIA sekmelerini tarayici sekmesi sayma.
+                $ust = $walker.GetParent($tab)
+                while ($ust -and ![Windows.Automation.Automation]::Compare($win, $ust)) {
+                    if ($ust.Current.ControlType -eq [Windows.Automation.ControlType]::Document) { $ust = $null; break }
+                    $ust = $walker.GetParent($ust)
+                }
+                if ($ust) { $sekme[$ad] = @($sekme[$ad]) + @($tab.Current.Name) }
+            }
+        }
+    } catch { return @{} }
+    return $sekme
+}
+
+function Medya-Sitesi($kimlik, $baslik, $sekme) {
+    if ([string]::IsNullOrWhiteSpace($baslik)) { return }
+    $ad = switch -Regex ($kimlik) {
+        'chrome' { 'chrome'; break }
+        'msedge|microsoftedge' { 'msedge'; break }
+        'firefox|^[0-9a-f]{16}$' { 'firefox'; break }
+        'brave' { 'brave'; break }
+        'opera' { 'opera'; break }
+    }
+    if (!$ad) { return }
+    $uyan = @(foreach ($satir in $sekme[$ad]) {
+        $isim = $satir -replace '^\(\d+\)\s+', ''
+        if ($isim -match '^(.+?)\s+[-|]\s+(youtube|netflix|spotify)$' -and
+            [string]::Equals($Matches[1].Trim(), $baslik.Trim(), [StringComparison]::OrdinalIgnoreCase)) {
+            $Matches[2].ToLowerInvariant()
+        }
+    })
+    if ($uyan.Count -eq 1) { return $uyan[0] }
+}
+
+# Windows medya oturumlari: durum okunur, yalniz istenen uygulamaya kesin oynat/duraklat gider.
+function Medya-Oturumlari($req) {
     $islem = [string]$req.islem
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $yonetici = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+    $ozellik = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
+    $gorev = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+    })[0]
+    function Bekle($islemi, $tip) {
+        $t = $gorev.MakeGenericMethod($tip).Invoke($null, @($islemi))
+        if (-not $t.Wait(3000)) { throw 'zaman asimi' }
+        return $t.Result
+    }
+    $oturumlar = @((Bekle ($yonetici::RequestAsync()) $yonetici).GetSessions())
+
+    if ($islem -eq 'listele') {
+        $sekmeler = if ($oturumlar.Count) { Medya-Sekmeleri } else { @{} }
+        $liste = @(foreach ($o in $oturumlar) {
+            $baslik = ''; $sanatci = ''
+            try { $b = Bekle ($o.TryGetMediaPropertiesAsync()) $ozellik; $baslik = [string]$b.Title; $sanatci = [string]$b.Artist } catch { }
+            $siteler = @(Medya-Sitesi $o.SourceAppUserModelId $baslik $sekmeler)
+            $parca = (@($sanatci, $baslik) | Where-Object { $_ }) -join ' - '
+            if ($parca.Length -gt 120) { $parca = $parca.Substring(0, 120) }
+            @{ kimlik = [string]$o.SourceAppUserModelId; durum = [string]$o.GetPlaybackInfo().PlaybackStatus; siteler = $siteler; parca = $parca }
+        })
+        $acik = @(Get-Process -Name spotify, vlc, itunes, applemusic, tidal, deezer -ErrorAction SilentlyContinue |
+            Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object {
+                $yas = 9999
+                try { $yas = [int]((Get-Date) - $_.StartTime).TotalSeconds } catch { }
+                @{ ad = $_.ProcessName.ToLowerInvariant(); yasSn = $yas }
+            })
+        return @{ ok = $true; oturumlar = $liste; acik = $acik }
+    }
+
+    $kabul = $false
+    $aday = @($oturumlar | Where-Object { $_.SourceAppUserModelId -ceq $req.kimlik })
+    if ($aday.Count -ne 1) { return @{ ok = $false } }
+    if ($req.site) {
+        $b = Bekle ($aday[0].TryGetMediaPropertiesAsync()) $ozellik
+        if ((Medya-Sitesi $req.kimlik $b.Title (Medya-Sekmeleri)) -ne $req.site) { return @{ ok = $false } }
+    }
+    foreach ($o in $oturumlar) {
+        if ([string]$o.SourceAppUserModelId -cne [string]$req.kimlik) { continue }
+        $caliyor = [string]$o.GetPlaybackInfo().PlaybackStatus -eq 'Playing'
+        if ($islem -eq 'duraklat' -and $caliyor) { if (Bekle ($o.TryPauseAsync()) ([bool])) { $kabul = $true } }
+        if ($islem -eq 'oynat' -and -not $caliyor) { if (Bekle ($o.TryPlayAsync()) ([bool])) { $kabul = $true } }
+    }
+    return @{ ok = $kabul }
+}
+
+function Handle-Medya($req) {
+    $islem = [string]$req.islem
+    if ($islem -in @('listele', 'oynat', 'duraklat')) { return Medya-Oturumlari $req }
+    Ensure-WinHelper
+    if ($islem -eq 'oynat_komutu') {
+        # WM_APPCOMMAND / APPCOMMAND_MEDIA_PLAY (46): yalniz o uygulamanin penceresine, ac/kapa degil.
+        $gonderilen = 0
+        foreach ($p in @(Get-Process -Name ([string]$req.surec) -ErrorAction SilentlyContinue)) {
+            if ($p.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+            [void][Orkestra.KatalogWin]::PostMessage($p.MainWindowHandle, 0x0319, $p.MainWindowHandle, [IntPtr](46 -shl 16))
+            $gonderilen++
+        }
+        return @{ ok = $gonderilen -gt 0 }
+    }
+    $vkMap = @{ 'sonraki' = 176; 'onceki' = 177 }
     if (-not $vkMap.ContainsKey($islem)) {
         return @{ ok = $false; kod = 'gecersiz_medya'; hata = 'Gecersiz medya islemi.' }
     }
@@ -644,90 +972,365 @@ function Handle-Medya($req) {
     [Orkestra.KatalogWin]::keybd_event($vk, 0, 1, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 35
     [Orkestra.KatalogWin]::keybd_event($vk, 0, 3, [UIntPtr]::Zero)
-    $mesajlar = @{
-        'oynat' = 'Medyayi oynat/duraklat yaptim.'
-        'duraklat' = 'Medyayi duraklattim.'
-        'sonraki' = 'Sonraki parcaya gectim.'
-        'onceki' = 'Onceki parcaya dondum.'
-        'durdur' = 'Medyayi durdurdum.'
+    return @{ ok = $true; islem = $islem }
+}
+
+function Desktop-State($islem) {
+    $geri = $islem -eq 'geri_al'
+    $once = @([Orkestra.Diz]::Oku()['pencereler'] | Where-Object { $_['kucuk'] -eq $geri })
+    if ($once.Count) {
+        $kabuk = New-Object -ComObject Shell.Application
+        if ($geri) { $kabuk.UndoMinimizeALL() } else { $kabuk.MinimizeAll() }
     }
-    return @{ ok = $true; islem = $islem; mesaj = $mesajlar[$islem] }
+    foreach ($i in 1..12) {
+        if ($once.Count) { Start-Sleep -Milliseconds 100 }
+        $son = @([Orkestra.Diz]::Oku()['pencereler'] | Where-Object { -not $_['kucuk'] })
+        if (-not $geri) {
+            if (-not $son.Count) { return @{ ok = $true; masaustu = $true } }
+        } else {
+            $donen = @($son | Where-Object {
+                $p = $_
+                $once | Where-Object { $_['id'] -eq $p['id'] -and $_['pid'] -eq $p['pid'] }
+            })
+            if ($donen.Count) { return @{ ok = $true; donen = $donen.Count } }
+        }
+        if (-not $once.Count) { break }
+    }
+    return @{ ok = $false; kod = 'degismedi'; hata = 'İstenen masaüstü düzenini doğrulayamadım.' }
+}
+
+function Tab-Count($hwnd) {
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        $el = [Windows.Automation.AutomationElement]::FromHandle($hwnd)
+        $kosul = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::TabItem)
+        return $el.FindAll([Windows.Automation.TreeScope]::Descendants, $kosul).Count
+    } catch { return $null }
 }
 
 function Handle-Pencere($req) {
     Ensure-WinHelper
+    if (-not ('Orkestra.Diz' -as [type])) { Add-Type -TypeDefinition $dizKodu }
     $islem = [string]$req.islem
-    $hedefAd = if ($null -ne $req.pencere) { [string]$req.pencere } else { '' }
-    $hwnd = [IntPtr]::Zero
-    if (-not [string]::IsNullOrWhiteSpace($hedefAd)) {
-        $proc = Find-TargetWindow $hedefAd
-        if (-not $proc) {
-            return @{ ok = $false; kod = 'pencere_bulunamadi'; hata = "'$hedefAd' penceresi bulunamadi." }
-        }
-        $hwnd = $proc.MainWindowHandle
-    } else {
-        $hwnd = [Orkestra.KatalogWin]::GetForegroundWindow()
+    $ad = [string]$req.pencere
+    if ($islem -in @('masaustu','tumunu_kucult') -or ($islem -eq 'geri_al' -and -not $ad)) {
+        return Desktop-State $islem
     }
-
+    $hwnd = if ($req.sonra) { [IntPtr][long]$req.id }
+            elseif ($ad) { Find-TargetWindow $ad }
+            else { [Orkestra.KatalogWin]::GetForegroundWindow() }
+    if (-not $hwnd -or $hwnd -eq [IntPtr]::Zero) {
+        return @{ ok = $false; kod = 'pencere_bulunamadi'; hata = 'Pencere bulunamadı.' }
+    }
+    $durum = [Orkestra.Diz]::Durum($hwnd)
+    if (-not $durum -or ($req.sonra -and $durum['pid'] -ne $req.pid)) {
+        return @{ ok = $false; kod = 'pencere_degisti'; hata = 'Hedef pencere değişti.' }
+    }
+    $ilkPid = $durum['pid']
     switch ($islem) {
-        'odakla' {
-            if ($hwnd -eq [IntPtr]::Zero) { return @{ ok = $false; kod = 'pencere_bulunamadi'; hata = 'Pencere bulunamadi.' } }
-            if ([Orkestra.KatalogWin]::IsIconic($hwnd)) { [void][Orkestra.KatalogWin]::ShowWindow($hwnd, [Orkestra.KatalogWin]::SW_RESTORE) }
-            [void][Orkestra.KatalogWin]::SetForegroundWindow($hwnd)
-            return @{ ok = $true; islem = $islem; mesaj = "$hedefAd penceresini one getirdim." }
-        }
-        'kucult' {
-            [void][Orkestra.KatalogWin]::ShowWindow($hwnd, [Orkestra.KatalogWin]::SW_MINIMIZE)
-            return @{ ok = $true; islem = $islem; mesaj = 'Pencereyi kuculttum.' }
-        }
-        'buyut' {
-            [void][Orkestra.KatalogWin]::ShowWindow($hwnd, [Orkestra.KatalogWin]::SW_MAXIMIZE)
-            return @{ ok = $true; islem = $islem; mesaj = 'Pencereyi buyuttum.' }
-        }
+        'odakla' { [void][Orkestra.KatalogWin]::OneGetir($hwnd) }
+        'kucult' { [void][Orkestra.KatalogWin]::ShowWindow($hwnd, [Orkestra.KatalogWin]::SW_MINIMIZE) }
+        'buyut' { [void][Orkestra.KatalogWin]::ShowWindow($hwnd, [Orkestra.KatalogWin]::SW_MAXIMIZE) }
         'kapat' {
             [void][Orkestra.KatalogWin]::PostMessage($hwnd, [Orkestra.KatalogWin]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
-            return @{ ok = $true; islem = $islem; mesaj = 'Pencereye kapatma komutu gonderdim.' }
+            foreach ($i in 1..30) {
+                if (-not [Orkestra.KatalogWin]::IsWindow($hwnd) -or -not [Orkestra.KatalogWin]::IsWindowVisible($hwnd)) {
+                    return @{ ok = $true; kapandi = $true }
+                }
+                Start-Sleep -Milliseconds 100
+            }
+            return @{ ok = $false; kod = 'kapanmadi'; hata = 'Pencere hâlâ açık, kaydetmeyi soruyor olabilir.' }
         }
-        'tam_ekran' {
-            if (-not [string]::IsNullOrWhiteSpace($hedefAd) -and $hwnd -ne [IntPtr]::Zero) { [void][Orkestra.KatalogWin]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 60 }
-            [Orkestra.KatalogWin]::SendCombo(@([uint16]0x7A))
-            return @{ ok = $true; islem = $islem; mesaj = 'Tam ekrani degistirdim.' }
+        { $_ -in @('tam_ekran','geri_al','yan_yana_sol','yan_yana_sag','ekrani_bol','yeni_sekme') } {
+            # Tuşlar yalnız onay ve güvenlik kontrolü yapan UI katmanından gider.
+            if (-not $req.sonra) {
+                if ($islem -eq 'yeni_sekme') { $durum['sekme'] = Tab-Count $hwnd }
+                if ($islem -notin @('tam_ekran','geri_al')) { return $durum }
+                if ($durum['kucuk']) {
+                    [void][Orkestra.KatalogWin]::ShowWindow($hwnd, [Orkestra.KatalogWin]::SW_RESTORE)
+                } elseif ($islem -eq 'tam_ekran' -or $durum['tamEkran']) { return $durum }
+            }
         }
-        'masaustu' {
-            (New-Object -ComObject Shell.Application).ToggleDesktop()
-            return @{ ok = $true; islem = $islem; mesaj = 'Masaustunu gosterdim.' }
+        default { return @{ ok = $false; kod = 'gecersiz_pencere'; hata = 'Desteklenmeyen pencere işlemi.' } }
+    }
+    $geriIstendi = $false
+    foreach ($i in 1..14) {
+        Start-Sleep -Milliseconds 90
+        $durum = [Orkestra.Diz]::Durum($hwnd)
+        if (-not $durum -or $durum['pid'] -ne $ilkPid) {
+            return @{ ok = $false; kod = 'pencere_degisti'; hata = 'Hedef pencere değişti.' }
         }
-        'tumunu_kucult' {
-            (New-Object -ComObject Shell.Application).MinimizeAll()
-            return @{ ok = $true; islem = $islem; mesaj = 'Tum pencereleri kuculttum.' }
+        switch ($islem) {
+            'odakla' { if ($durum['onde']) { return $durum } }
+            'kucult' { if ($durum['kucuk']) { return $durum } }
+            'buyut' { if ($durum['buyuk'] -and -not $durum['kucuk']) { return $durum } }
+            'tam_ekran' { if ($durum['tamEkran'] -or (-not $req.sonra -and -not $durum['kucuk'])) { return $durum } }
+            'geri_al' {
+                if ($durum['tamEkran']) {
+                    if (-not $req.sonra) { return $durum }
+                } elseif (-not $durum['kucuk']) {
+                    if (-not $durum['buyuk']) { return $durum }
+                    if (-not $geriIstendi) {
+                        [void][Orkestra.KatalogWin]::ShowWindow($hwnd, [Orkestra.KatalogWin]::SW_RESTORE)
+                        $geriIstendi = $true
+                    }
+                }
+            }
+            'yeni_sekme' {
+                $durum['sekme'] = Tab-Count $hwnd
+                if ($null -ne $req.sekme -and $durum['sekme'] -gt $req.sekme) { return $durum }
+            }
+            'yan_yana_sag' { if ($durum['yan'] -eq 'sag') { return $durum } }
+            default { if ($durum['yan'] -eq 'sol') { return $durum } }
+        }
+        if ($islem -eq 'yeni_sekme' -and $i -ge 3) { break }
+    }
+    $durum['ok'] = $false
+    $durum['kod'] = if ($islem -eq 'odakla') { 'one_gelmedi' } else { 'degismedi' }
+    return $durum
+}
+
+$dizKodu = @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace Orkestra {
+    public static class Diz {
+        [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] public struct WINDOWPLACEMENT { public int length, flags, showCmd; public POINT min, max; public RECT normal; }
+        [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+        delegate bool EnumWin(IntPtr h, IntPtr l);
+        delegate bool EnumMon(IntPtr m, IntPtr dc, ref RECT r, IntPtr l);
+        [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumWin f, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, EnumMon f, IntPtr l);
+        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
+        [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
+        [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int n);
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmInt(IntPtr h, int a, out int v, int n);
+
+        // Her ekranin kendi olcegiyle gercek piksel: karisik DPI'da da yer dogru cikar.
+        static void Dpi() { try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { } }
+        static IntPtr Tut(string h) { return new IntPtr(long.Parse(h)); }
+        static Dictionary<string, object> Kutu(RECT r) {
+            return new Dictionary<string, object> { { "x", r.Left }, { "y", r.Top }, { "w", r.Right - r.Left }, { "h", r.Bottom - r.Top } };
+        }
+        static RECT Gorunen(IntPtr h) {
+            RECT r;
+            if (DwmGetWindowAttribute(h, 9, out r, 16) != 0 || r.Right <= r.Left) GetWindowRect(h, out r);
+            return r;
+        }
+        static List<IntPtr> Monitorler(List<Dictionary<string, object>> alanlar) {
+            var liste = new List<IntPtr>();
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr m, IntPtr dc, ref RECT r, IntPtr l) {
+                var i = new MONITORINFO(); i.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+                if (GetMonitorInfo(m, ref i)) { liste.Add(m); alanlar.Add(Kutu(i.rcWork)); }
+                return true;
+            }, IntPtr.Zero);
+            return liste;
+        }
+
+        public static bool TamEkran(RECT g, RECT ic, RECT e) {
+            // Görev çubuğu gizliyken bile başlık çubuğu olan büyük pencereyi tam ekran sayma.
+            return Math.Abs(g.Left - e.Left) <= 2 && Math.Abs(g.Top - e.Top) <= 2 &&
+                Math.Abs(g.Right - e.Right) <= 2 && Math.Abs(g.Bottom - e.Bottom) <= 2 &&
+                Math.Abs(ic.Right - (e.Right - e.Left)) <= 2 && Math.Abs(ic.Bottom - (e.Bottom - e.Top)) <= 2;
+        }
+
+        public static string Yari(RECT g, RECT a) {
+            int orta = a.Left + (a.Right - a.Left) / 2;
+            if (Math.Abs(g.Top - a.Top) > 12 || Math.Abs(g.Bottom - a.Bottom) > 12) return "";
+            if (Math.Abs(g.Left - a.Left) <= 12 && Math.Abs(g.Right - orta) <= 12) return "sol";
+            if (Math.Abs(g.Right - a.Right) <= 12 && Math.Abs(g.Left - orta) <= 12) return "sag";
+            return "";
+        }
+
+        public static Dictionary<string, object> Durum(IntPtr h) {
+            Dpi();
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            if (pid == 0 || !IsWindowVisible(h)) return null;
+            var m = new MONITORINFO(); m.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            RECT ic;
+            if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref m) || !GetClientRect(h, out ic)) return null;
+            RECT g = Gorunen(h);
+            bool kucuk = IsIconic(h), buyuk = IsZoomed(h);
+            if (!kucuk && (g.Right <= g.Left || g.Bottom <= g.Top)) return null;
+            bool tam = !kucuk && TamEkran(g, ic, m.rcMonitor);
+            string yan = kucuk || buyuk ? "" : Yari(g, m.rcWork);
+            var b = new StringBuilder(512); GetWindowText(h, b, b.Capacity);
+            return new Dictionary<string, object> {
+                { "ok", true }, { "id", h.ToInt64().ToString() }, { "pid", (int)pid }, { "baslik", b.ToString() },
+                { "onde", !kucuk && GetForegroundWindow() == h }, { "kucuk", kucuk },
+                { "buyuk", buyuk }, { "tamEkran", tam }, { "yan", yan }
+            };
+        }
+
+        public static Dictionary<string, object> Oku() {
+            Dpi();
+            var alanlar = new List<Dictionary<string, object>>();
+            var monitorler = Monitorler(alanlar);
+            var pencereler = new List<Dictionary<string, object>>();
+            EnumWindows(delegate(IntPtr h, IntPtr l) {
+                if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero) return true;
+                if ((GetWindowLong(h, -20) & 0x80) != 0) return true;
+                int gizli; if (DwmInt(h, 14, out gizli, 4) == 0 && gizli != 0) return true;
+                var b = new StringBuilder(300); GetWindowText(h, b, 300);
+                if (b.Length == 0) return true;
+                var s = new StringBuilder(120); GetClassName(h, s, 120);
+                string sinif = s.ToString();
+                if (sinif == "Progman" || sinif == "WorkerW" || sinif == "Shell_TrayWnd") return true;
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                string surec = "";
+                try { using (var p = Process.GetProcessById((int)pid)) surec = p.ProcessName; } catch { }
+                pencereler.Add(new Dictionary<string, object> {
+                    { "id", h.ToInt64().ToString() }, { "pid", (int)pid }, { "surec", surec }, { "baslik", b.ToString() },
+                    { "ekran", Math.Max(0, monitorler.IndexOf(MonitorFromWindow(h, 2))) }, { "kucuk", IsIconic(h) }
+                });
+                return true;
+            }, IntPtr.Zero);
+            return new Dictionary<string, object> { { "ok", true }, { "pencereler", pencereler }, { "ekranlar", alanlar } };
+        }
+
+        public static Dictionary<string, object> Yerlestir(string tutamak, int x, int y, int w, int hh, int beklenenPid = 0) {
+            Dpi();
+            IntPtr h = Tut(tutamak);
+            var sonuc = new Dictionary<string, object> { { "id", tutamak }, { "ok", false } };
+            if (!IsWindow(h) || IsHungAppWindow(h)) return sonuc;
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            if (pid == 0 || (beklenenPid > 0 && pid != (uint)beklenenPid)) return sonuc;
+            var p = new WINDOWPLACEMENT(); p.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+            RECT ilk;
+            if (!GetWindowPlacement(h, ref p) || !GetWindowRect(h, out ilk)) return sonuc;
+            var eski = new Dictionary<string, object> {
+                { "pid", (int)pid },
+                { "goster", p.showCmd }, { "bayrak", p.flags }, { "sol", p.normal.Left }, { "ust", p.normal.Top }, { "sag", p.normal.Right }, { "alt", p.normal.Bottom },
+                { "yer", Kutu(ilk) }
+            };
+            for (int i = 0; i < 3 && (IsIconic(h) || IsZoomed(h)); i++) { ShowWindow(h, 9); Thread.Sleep(120); }
+            bool tamam = false;
+            for (int i = 0; i < 4; i++) {
+                RECT r; GetWindowRect(h, out r);
+                RECT g = Gorunen(h);
+                // Golge ve gorunmez kenar payi: pencere, gorunen kismi tam yerine otursun diye o kadar buyuk istenir.
+                int sol = g.Left - r.Left, ust = g.Top - r.Top, sag = r.Right - g.Right, alt = r.Bottom - g.Bottom;
+                tamam = SetWindowPos(h, IntPtr.Zero, x - sol, y - ust, w + sol + sag, hh + ust + alt, 0x0014);
+                if (!tamam) break;
+                Thread.Sleep(90);
+                g = Gorunen(h);
+                if (Math.Abs(g.Left - x) <= 1 && Math.Abs(g.Top - y) <= 1 && Math.Abs(g.Right - g.Left - w) <= 1 && Math.Abs(g.Bottom - g.Top - hh) <= 1) break;
+            }
+            if (tamam && (GetWindowLong(h, -20) & 0x8) == 0) {
+                // Baska pencerenin arkasinda kalmasin; hep ustte kalmasi da istenmez.
+                SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x0013);
+                SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x0013);
+            }
+            if (tamam) sonuc["eski"] = eski;
+            sonuc["ok"] = tamam;
+            sonuc["gercek"] = Kutu(Gorunen(h));
+            return sonuc;
+        }
+
+        public static Dictionary<string, object> Geri(string tutamak, int beklenenPid, int goster, int bayrak, int sol, int ust, int sag, int alt, int x, int y, int w, int hh) {
+            Dpi();
+            IntPtr h = Tut(tutamak);
+            var sonuc = new Dictionary<string, object> { { "id", tutamak }, { "ok", false } };
+            if (!IsWindow(h) || IsHungAppWindow(h)) return sonuc;
+            uint mevcutPid; GetWindowThreadProcessId(h, out mevcutPid);
+            if (beklenenPid <= 0 || mevcutPid != (uint)beklenenPid) return sonuc;
+            var p = new WINDOWPLACEMENT(); p.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+            p.flags = bayrak; p.showCmd = goster == 2 ? 7 : goster; p.normal.Left = sol; p.normal.Top = ust; p.normal.Right = sag; p.normal.Bottom = alt;
+            GetSabit(h, ref p);
+            if (!SetWindowPlacement(h, ref p)) return sonuc;
+            Thread.Sleep(80);
+            if (goster != 2 && goster != 3) {
+                for (int i = 0; i < 3; i++) {
+                    SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0014); Thread.Sleep(60);
+                    RECT r; GetWindowRect(h, out r);
+                    if (Math.Abs(r.Left - x) <= 2 && Math.Abs(r.Top - y) <= 2 && Math.Abs(r.Right - r.Left - w) <= 2 && Math.Abs(r.Bottom - r.Top - hh) <= 2) { sonuc["ok"] = true; break; }
+                }
+            } else sonuc["ok"] = goster == 2 ? IsIconic(h) : IsZoomed(h);
+            return sonuc;
+        }
+        // Buyutulmus pencerenin kose noktasi simdiki degerinden alinir.
+        static void GetSabit(IntPtr h, ref WINDOWPLACEMENT p) {
+            var s = new WINDOWPLACEMENT(); s.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+            if (GetWindowPlacement(h, ref s)) { p.min = s.min; p.max = s.max; }
+        }
+    }
+}
+'@
+
+function Handle-PencereDiz($req) {
+    $islem = [string]$req.islem
+    if ($islem -eq 'site_ac') {
+        $url = [string]$req.url
+        if ($url -notmatch '^https?://[^\s"]+$') { return @{ ok = $false; hata = 'Gecersiz adres.' } }
+        $progId = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId
+        $komut = if ($progId) { [string](Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$progId\shell\open\command" -ErrorAction SilentlyContinue).'(default)' } else { '' }
+        $exe = if ($komut -match '^"([^"]+\.exe)"' -or $komut -match '^(\S+\.exe)') { $Matches[1] } else { '' }
+        if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return @{ ok = $false; hata = 'Varsayilan tarayici bulunamadi.' } }
+        $surec = [IO.Path]::GetFileNameWithoutExtension($exe)
+        if ($surec -notin @('chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi')) { return @{ ok = $false; hata = "Varsayilan tarayici ($surec) ayri pencere acma komutunu desteklemiyor." } }
+        $secenek = if ($surec -eq 'firefox') { '-new-window' } else { '--new-window' }
+        Start-Process -FilePath $exe -ArgumentList @($secenek, "`"$url`"")
+        return @{ ok = $true; surec = $surec }
+    }
+    if (-not ('Orkestra.Diz' -as [type])) { Add-Type -TypeDefinition $dizKodu }
+    switch ($islem) {
+        'oku' { return [Orkestra.Diz]::Oku() }
+        'bekle' {
+            $once = @($req.once | ForEach-Object { [string]$_ })
+            $terimler = @($req.terimler | ForEach-Object { [string]$_ })
+            $saat = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($saat.ElapsedMilliseconds -lt [int]$req.sureMs) {
+                foreach ($p in [Orkestra.Diz]::Oku()['pencereler']) {
+                    if ($once -contains $p['id']) { continue }
+                    $s = Normalize-Tr $p['surec']; $b = Normalize-Tr $p['baslik']
+                    foreach ($t in $terimler) {
+                        if ($s -eq $t -or ($t.Length -ge 3 -and " $b ".Contains(" $t "))) { return @{ ok = $true; pencere = $p } }
+                    }
+                }
+                Start-Sleep -Milliseconds 200
+            }
+            return @{ ok = $true; pencere = $null }
+        }
+        'yerlestir' {
+            return @{ ok = $true; sonuc = @(foreach ($p in @($req.liste)) {
+                $beklenenPid = if ($null -ne $p.pid) { [int]$p.pid } else { 0 }
+                [Orkestra.Diz]::Yerlestir([string]$p.id, [int]$p.x, [int]$p.y, [int]$p.w, [int]$p.h, $beklenenPid)
+            }) }
         }
         'geri_al' {
-            (New-Object -ComObject Shell.Application).UndoMinimizeALL()
-            return @{ ok = $true; islem = $islem; mesaj = 'Pencereleri geri getirdim.' }
+            return @{ ok = $true; sonuc = @(foreach ($p in @($req.liste)) {
+                $e = $p.eski
+                $beklenenPid = if ($null -ne $e.pid) { [int]$e.pid } else { 0 }
+                [Orkestra.Diz]::Geri([string]$p.id, $beklenenPid, [int]$e.goster, [int]$e.bayrak, [int]$e.sol, [int]$e.ust, [int]$e.sag, [int]$e.alt, [int]$e.yer.x, [int]$e.yer.y, [int]$e.yer.w, [int]$e.yer.h)
+            }) }
         }
-        'yeni_sekme' {
-            if (-not [string]::IsNullOrWhiteSpace($hedefAd) -and $hwnd -ne [IntPtr]::Zero) { [void][Orkestra.KatalogWin]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 60 }
-            [Orkestra.KatalogWin]::SendCombo(@([uint16]0x11, [uint16]0x54))
-            return @{ ok = $true; islem = $islem; mesaj = 'Yeni sekme actim.' }
-        }
-        'yan_yana_sol' {
-            if (-not [string]::IsNullOrWhiteSpace($hedefAd) -and $hwnd -ne [IntPtr]::Zero) { [void][Orkestra.KatalogWin]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 60 }
-            [Orkestra.KatalogWin]::SendCombo(@([uint16]0x5B, [uint16]0x25))
-            return @{ ok = $true; islem = $islem; mesaj = 'Pencereyi sola yasladim.' }
-        }
-        'ekrani_bol' {
-            if (-not [string]::IsNullOrWhiteSpace($hedefAd) -and $hwnd -ne [IntPtr]::Zero) { [void][Orkestra.KatalogWin]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 60 }
-            [Orkestra.KatalogWin]::SendCombo(@([uint16]0x5B, [uint16]0x25))
-            return @{ ok = $true; islem = $islem; mesaj = 'Ekrani boldum.' }
-        }
-        'yan_yana_sag' {
-            if (-not [string]::IsNullOrWhiteSpace($hedefAd) -and $hwnd -ne [IntPtr]::Zero) { [void][Orkestra.KatalogWin]::SetForegroundWindow($hwnd); Start-Sleep -Milliseconds 60 }
-            [Orkestra.KatalogWin]::SendCombo(@([uint16]0x5B, [uint16]0x27))
-            return @{ ok = $true; islem = $islem; mesaj = 'Pencereyi saga yasladim.' }
-        }
-        default {
-            return @{ ok = $false; kod = 'gecersiz_pencere'; hata = 'Desteklenmeyen pencere islemi.' }
-        }
+        default { return @{ ok = $false; hata = 'Desteklenmeyen dizme islemi.' } }
     }
 }
 
@@ -746,11 +1349,11 @@ function Handle-EkranGoruntusu($req) {
         Ensure-WinHelper
         $fg = [Orkestra.KatalogWin]::GetForegroundWindow()
         $rect = New-Object Orkestra.KatalogWin+RECT
-        if ($fg -ne [IntPtr]::Zero -and [Orkestra.KatalogWin]::GetWindowRect($fg, [ref]$rect) -and ($rect.Right - $rect.Left) -gt 20 -and ($rect.Bottom - $rect.Top) -gt 20) {
+        if ($fg -ne [IntPtr]::Zero -and -not [Orkestra.KatalogWin]::IsIconic($fg) -and [Orkestra.KatalogWin]::GetWindowRect($fg, [ref]$rect) -and ($rect.Right - $rect.Left) -gt 20 -and ($rect.Bottom - $rect.Top) -gt 20) {
             $x = $rect.Left; $y = $rect.Top; $w = $rect.Right - $rect.Left; $h = $rect.Bottom - $rect.Top
         } else {
-            $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-            $x = $b.X; $y = $b.Y; $w = $b.Width; $h = $b.Height
+            # Yalniz pencere istendi: butun masaustu kaydedilmez.
+            return @{ ok = $false; kod = 'pencere_okunamadi'; hata = 'Pencere okunamadi.' }
         }
     } else {
         $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -986,6 +1589,7 @@ try {
         'parlaklik' { $sonuc = Handle-Parlaklik $req }
         'medya' { $sonuc = Handle-Medya $req }
         'pencere' { $sonuc = Handle-Pencere $req }
+        'pencere_diz' { $sonuc = Handle-PencereDiz $req }
         'ekran_goruntusu' { $sonuc = Handle-EkranGoruntusu $req }
         'pano' { $sonuc = Handle-Pano $req }
         'kisayol' { $sonuc = Handle-Kisayol $req }

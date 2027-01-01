@@ -19,34 +19,35 @@ afterEach(() => { for (const k of klasorler.splice(0)) rmSync(k, { recursive: tr
 
 it('yalnız başına söylenen yakın okumalar uyandırmadır, cümle içi geçenler değil', () => {
   for (const s of ['Pinova.', 'İn Nova.', 'İnnova.', 'Peyt Nova!']) expect(uyandirmaYaz(s)).toBe('Hey Nova.');
+  for (const s of ['Dur Nova.', 'Sus Nova', 'Kapa Nova.', 'Evet Nova', 'Peki, Nova.', 'Hadi Nova!']) expect(uyandirmaYaz(s)).toBe(s);
   for (const s of ['Nova', 'Yeni nova', 'Nova kapan.', 'Bunu nova ile konuş', 'Hey Nova saat kaç?']) expect(uyandirmaYaz(s)).toBe(s);
 });
 
 it('uyandırma küçük modeli ipucuyla, dikte kendi modelini kullanır', async () => {
   const klasor = klasorAc();
-  const yol = path.join(klasor, 'a.wav');
-  writeFileSync(yol, 'RIFF....');
+  const ses = Buffer.from('RIFF....');
+  const sesB64 = ses.toString('base64');
   const coz = vi.fn(async (_ses: Buffer, ayar: { prompt: string }) => (ayar.prompt === 'Hey Nova.' ? 'İnnova.' : 'merhaba'));
   const sunucuFn = vi.fn(async (_k: string, _model: string) => ({ canliMi: () => true, coz }));
   const isci = isciKur({ klasor, sunucuFn });
-  expect(await isci.coz({ yol, komut: 'nova', dil: 'tr' })).toBe('Hey Nova.');
-  expect(await isci.coz({ yol, dil: 'en' })).toBe('merhaba');
-  expect(await isci.coz({ yol })).toBe('merhaba');
+  expect(await isci.coz({ sesB64, komut: 'nova', dil: 'tr' })).toBe('Hey Nova.');
+  expect(await isci.coz({ sesB64, dil: 'en' })).toBe('merhaba');
+  expect(await isci.coz({ sesB64 })).toBe('merhaba');
+  expect(coz.mock.calls.map(([bayt]) => bayt)).toEqual([ses, ses, ses]);
   expect(sunucuFn.mock.calls.map((c) => c[1])).toEqual(['base-q5_1', 'small-q5_1']);
   expect(coz.mock.calls.map((c) => (c[1] as unknown as { language: string }).language)).toEqual(['tr', 'en', 'tr']);
-  writeFileSync(yol, 'webm');
-  await expect(isci.coz({ yol })).rejects.toThrow('WAV');
+  await expect(isci.coz({ sesB64: Buffer.from('webm').toString('base64') })).rejects.toThrow('WAV');
+  expect(readdirSync(klasor)).toEqual([]);
 });
 
 it('model inerken uyandırma sessiz bekler, dikte yüzdeyi söyler; çöken motor yeniden açılır', async () => {
   const klasor = klasorAc();
-  const yol = path.join(klasor, 'a.wav');
-  writeFileSync(yol, 'RIFF....');
+  const sesB64 = Buffer.from('RIFF....').toString('base64');
   vi.useFakeTimers({ toFake: ['setTimeout'] });
   try {
     const inen = isciKur({ klasor, sunucuFn: (_k: string, _m: string, ilerleme: (y: number) => void) => { ilerleme(34); return new Promise(() => {}); } });
-    const uyandirma = inen.coz({ yol, komut: 'nova' });
-    const dikte = expect(inen.coz({ yol })).rejects.toThrow('%34');
+    const uyandirma = inen.coz({ sesB64, komut: 'nova' });
+    const dikte = expect(inen.coz({ sesB64 })).rejects.toThrow('%34');
     await vi.waitFor(() => { vi.advanceTimersByTime(1500); return Promise.race([uyandirma, Promise.reject(new Error('bekliyor'))]); });
     expect(await uyandirma).toBe('');
     vi.advanceTimersByTime(1500);
@@ -55,9 +56,9 @@ it('model inerken uyandırma sessiz bekler, dikte yüzdeyi söyler; çöken moto
   let canli = true;
   const sunucuFn = vi.fn(async () => ({ canliMi: () => canli, coz: async () => 'Hey Nova.' }));
   const isci = isciKur({ klasor, sunucuFn });
-  await isci.coz({ yol, komut: 'nova' });
+  await isci.coz({ sesB64, komut: 'nova' });
   canli = false;
-  await isci.coz({ yol, komut: 'nova' });
+  await isci.coz({ sesB64, komut: 'nova' });
   expect(sunucuFn).toHaveBeenCalledTimes(2);
 });
 

@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ajan, AliceOnay, BekleyenKarar, Is, IsDurumu, Limit, SunucuMesaji } from '../src/shared/model.ts';
 import { DurumMerkezi, seritAnaEsle } from '../src/server/durum.ts';
@@ -165,6 +168,7 @@ describe('seritAnaEsle — ana alanı ve yedek cwd/zaman eşlemesi', () => {
     ];
 
     const eslenmis = seritAnaEsle(seritler, [baskan, oturum], simdi);
+    expect(eslenmis.map((s) => s.anaKaynak)).toEqual(['kayit', 'kayit', 'kayit']);
     expect(eslenmis.find((s) => s.id === 's-1')?.ana).toBe('job-baskan-1');
     expect(eslenmis.find((s) => s.id === 's-2')?.ana).toBe('job-baskan-1');
     expect(eslenmis.find((s) => s.id === 's-3')?.ana).toBe('oturum:sess-masa-1');
@@ -221,6 +225,8 @@ describe('seritAnaEsle — ana alanı ve yedek cwd/zaman eşlemesi', () => {
 
     const durum = merkez.anlik(simdi);
     expect(durum.isler.find((i) => i.id === 's-yedek')?.ana).toBe('oturum:sess-aktif');
+    expect(durum.isler.find((i) => i.id === 's-yedek')?.anaKaynak).toBe('tahmin');
+    expect(durum.isler.find((i) => i.id === 's-bagimsiz')?.anaKaynak).toBeUndefined();
     expect(durum.isler.find((i) => i.id === 's-bagimsiz')?.ana).toBeUndefined();
     merkez.kapat();
   });
@@ -449,8 +455,7 @@ describe('Durum.bekleyenler, Durum.uyarilar ve Durum.aliceOnaylari', () => {
     });
 
     expect(uyariHarita.get('limit:gemini:2026-12-10T11:45:00.000Z')).toMatchObject({ tur: 'limit', ajan: 'gemini' });
-    expect(uyariHarita.get('limit:gemini:2026-12-10T11:45:00.000Z')?.metin).toContain('Gemini');
-    expect(uyariHarita.get('limit:gemini:2026-12-10T11:45:00.000Z')?.metin).toContain('çıkış 9');
+    expect(uyariHarita.get('limit:gemini:2026-12-10T11:45:00.000Z')?.metin).toBe('Gemini limiti doldu');
     merkez.kapat();
   });
 
@@ -481,7 +486,7 @@ describe('Durum.bekleyenler, Durum.uyarilar ve Durum.aliceOnaylari', () => {
       {
         ...ornekIs('durdurulan-1', 'İptal edilen görev'),
         ajan: 'gpt',
-        durum: 'durduruldu' as unknown as IsDurumu,
+        durum: 'durduruldu',
         bitti: '2026-12-10T11:55:00.000Z',
       },
     ];
@@ -494,13 +499,13 @@ describe('Durum.bekleyenler, Durum.uyarilar ve Durum.aliceOnaylari', () => {
       `GPT işi “${uzunGorev.slice(0, 50).trimEnd()}…” başarısız: komut başarısız`,
     );
     expect(uyariHarita.get('serit:99887766-1111-2222-3333-444444444444')?.metin).toBe(
-      'GPT işi “99887766” başarısız: çıkış kodu 2',
+      'GPT işi “99887766” başarısız: iş hata verip durdu',
     );
     expect(uyariHarita.get('serit:abcdef12-3456-7890-abcd-ef1234567890')?.metin).toBe(
-      'Gemini işi “abcdef12” başarısız: çıkış kodu 1',
+      'Gemini işi “abcdef12” başarısız: iş hata verip durdu',
     );
     expect(uyariHarita.has('serit:durdurulan-1')).toBe(false);
-    expect(durum.isler.find((i) => i.id === 'durdurulan-1')?.durum).toBe('kapali');
+    expect(durum.isler.find((i) => i.id === 'durdurulan-1')?.durum).toBe('durduruldu');
     merkez.kapat();
   });
 
@@ -762,4 +767,43 @@ describe('Durum.bekleyenler, Durum.uyarilar ve Durum.aliceOnaylari', () => {
     expect(durum.projeGruplari?.map((g) => g.id)).toEqual(['musteri', 'kendi', 'video', 'diger', 'arsiv']);
     merkez.kapat();
   });
+});
+it('arayüz proje gruplarını { id, ad } nesnesi olarak okur; dizi sanınca Projeler sekmesi açılmıyordu', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  expect(app).not.toMatch(/new Map\(projeGruplari\)|projeGruplari\.\w+\(\(\[/);
+});
+
+it('projeKokleri klasör listesini kısa süreli önbellekler; süre dolunca veya projeEkle ile yeniler', () => {
+  const kok = mkdtempSync(path.join(os.tmpdir(), 'durum-kok-'));
+  try {
+    mkdirSync(path.join(kok, 'alfa'));
+    const merkez = new DurumMerkezi({
+      config: { projeKokleri: [kok], bitenSaat: 48 },
+      baskanlar: () => [],
+      baskanCanliMi: () => false,
+      defterIsleri: () => [],
+      oturumIsleri: () => [],
+      limitler: () => ({}),
+      plan: () => undefined,
+    });
+    const kokOku = (simdi: number) =>
+      (merkez as unknown as { kokAltlariniOku: (an: number) => string[] }).kokAltlariniOku(simdi).map((y) => path.basename(y));
+    const t0 = 1_700_000_000_000;
+    expect(kokOku(t0)).toEqual(['alfa']);
+
+    // TTL içinde yeni klasör diskten tekrar okunmaz (önbellek kullanılır).
+    mkdirSync(path.join(kok, 'beta'));
+    expect(kokOku(t0 + 10_000)).toEqual(['alfa']);
+
+    // 30 sn TTL geçince yeni klasör görülür.
+    expect(kokOku(t0 + 31_000)).toEqual(['alfa', 'beta']);
+
+    // projeEkle önbelleği anında geçersiz kılar.
+    mkdirSync(path.join(kok, 'gama'));
+    merkez.projeEkle(path.join(kok, 'gama'));
+    expect(kokOku(t0 + 32_000)).toEqual(['alfa', 'beta', 'gama']);
+    merkez.kapat();
+  } finally {
+    rmSync(kok, { recursive: true, force: true });
+  }
 });

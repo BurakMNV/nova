@@ -61,7 +61,7 @@ describe('İkinci Beyin CLI ve proje eşlemesi (beyin.ts)', () => {
     expect(dersAlaniCoz('orkestra-panel')).toBe('orkestra');
     expect(dersAlaniCoz('demo-video')).toBe('video');
     expect(dersAlaniCoz('meta-reklam')).toBe('reklam');
-    expect(dersAlaniCoz('belyaotomotiv')).toBe('genel');
+    expect(dersAlaniCoz('ornekmagaza')).toBe('genel');
   });
 
   it('sahte execFile ile bağlam, ders ara, ders yaz ve makbuz argümanlarını doğru geçirir', async () => {
@@ -532,9 +532,7 @@ describe('Notes vault aracı ve POST /api/beyin/oku', () => {
     expect(arac?.parameters?.properties?.konu?.enum).toContain('beyin');
     expect(arac?.parameters?.properties?.soru?.type).toBe(Type.STRING);
     expect(arac?.parameters?.properties?.proje?.type).toBe(Type.STRING);
-    expect(ALICE_SISTEM_TALIMATI).toContain(
-      "Geçmiş, karar ya da proje durumu sorulursa önce `kasa` (ara), yetmezse `bilgi_oku` (beyin); bilmediğini uydurma. Biten işler kasaya kendiliğinden yazılır; Notes vault'a sen yazmazsın.",
-    );
+    expect(ALICE_ARACLARI.find((a) => a.name === 'kasa')?.description).toMatch(/önce burada ara.*bilgi_oku \(beyin\)/);
   });
 
   it('POST /api/beyin/oku tokensız 403 döner; tokenla Durum bölümlerini ve antigravity bağlamını <=2500 karakterle döndürür', async () => {

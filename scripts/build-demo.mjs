@@ -1,9 +1,9 @@
-import { mkdir, readFile, writeFile, readdir, lstat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, readdir, lstat, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const out = path.join(root, 'dist/demo');
+const target = path.join(root, 'dist/demo');
 const files = new Map([['index.html', 'index.html']]);
 for (const name of await readdir(path.join(root, 'public'), { recursive: true })) {
   const rel = name.replaceAll('\\', '/');
@@ -11,13 +11,8 @@ for (const name of await readdir(path.join(root, 'public'), { recursive: true })
     files.set('s/' + rel, rel);
   }
 }
-await mkdir(out, { recursive: true });
-for (const entry of await readdir(out, { recursive: true, withFileTypes: true })) {
-  const rel = path.relative(out, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/');
-  if (entry.isSymbolicLink() || (!entry.isDirectory() && !files.has(rel))) {
-    throw new Error('Unexpected demo file, inspect before publishing: ' + rel);
-  }
-}
+await mkdir(path.dirname(target), { recursive: true });
+const out = await mkdtemp(target + '-new-');
 for (const [dest, rel] of files) {
   const source = path.join(root, 'public', rel);
   if (!(await lstat(source)).isFile()) throw new Error('Invalid asset: ' + rel);
@@ -39,6 +34,26 @@ for (const [dest, rel] of files) {
   const file = path.join(out, dest);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, text.replaceAll('/s/', './s/'));
+}
+for (const entry of await readdir(out, { recursive: true, withFileTypes: true })) {
+  const rel = path.relative(out, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/');
+  if (entry.isSymbolicLink() || (!entry.isDirectory() && (!entry.isFile() || !files.has(rel)))) {
+    throw new Error('Unexpected demo file, inspect before publishing: ' + rel);
+  }
+}
+const backup = target + '-old-' + path.basename(out).slice(-6);
+let moved = false;
+try {
+  await rename(target, backup);
+  moved = true;
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+try {
+  await rename(out, target);
+} catch (error) {
+  if (moved) await rename(backup, target);
+  throw error;
 }
 console.log('Static demo: dist/demo (' + files.size + ' files)');
 

@@ -300,15 +300,13 @@ export function telefonServisiKur(opts: TelefonServisSecenek) {
         return reply.code(400).send({ hata: 'Geçersiz telefon ayarı.' });
       }
       const { acik, koken, pin } = parsed.data;
-      const mevcut = depo.ayarOku();
-
-      let yeniKoken = mevcut.koken;
+      let adres: string | undefined;
       if (koken !== undefined) {
         if (koken === '') {
-          yeniKoken = '';
+          adres = '';
         } else {
           try {
-            yeniKoken = telefonKokeni(koken).origin;
+            adres = telefonKokeni(koken).origin;
           } catch {
             return reply.code(400).send({
               hata: 'Geçerli bir Tailscale HTTPS adresi (https://….ts.net) girin.',
@@ -317,34 +315,26 @@ export function telefonServisiKur(opts: TelefonServisSecenek) {
         }
       }
 
-      let yeniPinTuz = mevcut.pinTuz;
-      let yeniPinOzet = mevcut.pinOzet;
       if (pin !== undefined) {
         const pinHata = pinPolitikasiKontrol(pin);
         if (pinHata) {
           return reply.code(400).send({ hata: pinHata });
         }
-        const ozet = await pinOzetle(pin);
-        yeniPinTuz = ozet.tuz;
-        yeniPinOzet = ozet.ozet;
       }
 
-      const yeniAcik = acik ?? mevcut.acik;
-      const yeniPinVar = Boolean(yeniPinTuz && yeniPinOzet);
-
-      if (yeniAcik) {
-        if (!yeniKoken && !yeniPinVar) {
-          return reply.code(400).send({ hata: 'Telefon erişimini açmak için Tailscale adresi ve PIN gerekli.' });
+      const hata = await sirali(async () => {
+        const mevcut = depo.ayarOku();
+        const ozet = pin === undefined ? undefined : await pinOzetle(pin);
+        const yeniAcik = acik ?? mevcut.acik;
+        const yeniKoken = adres ?? mevcut.koken;
+        const yeniPinTuz = ozet?.tuz ?? mevcut.pinTuz;
+        const yeniPinOzet = ozet?.ozet ?? mevcut.pinOzet;
+        if (yeniAcik) {
+          const pinVar = Boolean(yeniPinTuz && yeniPinOzet);
+          if (!yeniKoken && !pinVar) return 'Telefon erişimini açmak için Tailscale adresi ve PIN gerekli.';
+          if (!yeniKoken) return 'Telefon erişimini açmak için önce Tailscale adresini girin.';
+          if (!pinVar) return 'Telefon erişimini açmak için önce bir PIN belirleyin.';
         }
-        if (!yeniKoken) {
-          return reply.code(400).send({ hata: 'Telefon erişimini açmak için önce Tailscale adresini girin.' });
-        }
-        if (!yeniPinVar) {
-          return reply.code(400).send({ hata: 'Telefon erişimini açmak için önce bir PIN belirleyin.' });
-        }
-      }
-
-      await sirali(async () => {
         depo.ayarKaydet({
           acik: yeniAcik,
           koken: yeniKoken,
@@ -360,6 +350,7 @@ export function telefonServisiKur(opts: TelefonServisSecenek) {
         }
       });
 
+      if (hata) return reply.code(400).send({ hata });
       return durumYaniti(false);
     });
 

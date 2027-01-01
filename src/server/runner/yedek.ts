@@ -8,7 +8,7 @@ import type { GorselEk } from '../../shared/model.ts';
 import { beyinBriefEki, type BeyinSecenek } from '../beyin.ts';
 import { loadConfig } from '../config.ts';
 import { GPT_VARSAYILAN, yerelGruplar, type ModelSecimi } from '../modeller.ts';
-import { findTools, seritOrtami } from './env.ts';
+import { aracKomutu, findTools, seritOrtami } from './env.ts';
 import { ESKI_GEMINI_AJANI } from '../../shared/model.ts';
 
 export type YedekAjan = 'GPT' | 'Gemini';
@@ -157,11 +157,10 @@ const surecBaslat: YedekSurecBaslat = (komut, argumanlar, { girdi, ciktiDosyasi,
   const dogrudan = girdi !== undefined;
   // Doğrudan Codex yerel ikiliyle; Gemini CLI (npm .cmd sarıcısı) kabukla, argümanlar sabit bayraklardır.
   const codex = komut === 'codex';
-  const kabuk = process.platform === 'win32' && /\.(cmd|bat)$/i.test(komut);
-  const dosya = dogrudan && codex ? yerelCodexYolu() : kabuk ? '"' + komut + '"' : komut;
-  const cocuk = spawn(dosya, argumanlar, {
+  const arac = aracKomutu(dogrudan && codex ? yerelCodexYolu() : komut, argumanlar);
+  const cocuk = spawn(arac.yol, arac.args, {
     ...secenek, stdio: [dogrudan ? 'pipe' : 'ignore', ciktiDosyasi ? 'pipe' : 'ignore', 'pipe'],
-    ...(kabuk ? { shell: true } : {}),
+    ...arac.secenek,
   });
   if (ciktiDosyasi) {
     let cikti = '';

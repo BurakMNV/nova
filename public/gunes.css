@@ -173,9 +173,10 @@ html:not([data-hareket=az]){
     transition:translate .26s var(--hiz),scale .26s var(--hiz),background-color .25s,border-color .28s,color .2s,box-shadow .32s,filter .2s;
   }
   :is(.sol>section,.sag>section,.dok,.ust,.orta,.onay-karti):is(:hover,:focus-within){border-color:#996033}
-  :is(button:not(:disabled),summary,[role=option]):is(:hover,:focus-visible){filter:brightness(1.18);border-color:var(--cyan)}
+  /* Katlanan kutunun başlığı kutunun parçasıdır: ayrı parlamaz, küçülmez. */
+  :is(button:not(:disabled),[role=option]):is(:hover,:focus-visible){filter:brightness(1.18);border-color:var(--cyan)}
   :is(.ajan-kart,.limit,.is-dugme,.bekleyen-satir,.oturumlar-liste button,.dugum-etiket):hover{translate:0 -2px}
-  :is(button,summary):active:not(:disabled){scale:.97}
+  button:active:not(:disabled){scale:.97}
   :is(.sohbet:not([hidden]),.onay-karti,.kutu-liste:not([hidden]),.proje-panel:not([hidden]),.dugum-etiket,.alice-hedef:not([hidden])){animation:kilitlen .44s var(--hiz)}
 }
 html[data-canli-gizli] .pusula *,html[data-canli-gizli] .pusula::after{animation-play-state:paused}

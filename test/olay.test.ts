@@ -332,7 +332,16 @@ describe('sdkMesajCevir (saf SDK olay çevirisi)', () => {
 
     expect(r.bitti).toEqual({
       sureSn: 4,
-      baglam: { kullanilan: 41_500, pencere: 200_000 },
+      baglam: {
+        kullanilan: 41_500,
+        pencere: 200_000,
+        alanlar: {
+          girdi: 12_000,
+          onbellekOkuma: 25_000,
+          onbellekYazma: 3_000,
+          cikti: 1_500,
+        },
+      },
       maliyet: 0.1842,
     });
   });
@@ -447,5 +456,105 @@ describe('sdkMesajCevir (saf SDK olay çevirisi)', () => {
     );
     expect(durum.sonTamamlananYanit).toEqual({ metin: 'Tüm işler tamamlandı.', olayId: 'id-6' });
     expect(r3.bitti?.sonYanit).toEqual({ metin: 'Tüm işler tamamlandı.', olayId: 'id-6' });
+  });
+
+  it('15) Canlı assistant usage kırılımı üretir, modelUsage yokken pencere 200000 varsaymaz ve autoCompactThreshold gelirse eşiği yazar', () => {
+    const durum = akisDurumuOlustur([], 'claude-opus-5-5');
+    const idUret = idSayaci();
+
+    const canli = sdkMesajCevir(
+      durum,
+      {
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          role: 'assistant',
+          model: 'claude-opus-5-5',
+          usage: {
+            input_tokens: 12_000,
+            cache_creation_input_tokens: 3_000,
+            cache_read_input_tokens: 25_000,
+            output_tokens: 1_500,
+          },
+          content: [{ type: 'text', text: 'Devam ediyorum.' }],
+        },
+      } as unknown as SDKMessage,
+      now,
+      idUret,
+    );
+
+    expect(canli.baglam).toEqual({
+      kullanilan: 41_500,
+      alanlar: {
+        girdi: 12_000,
+        onbellekOkuma: 25_000,
+        onbellekYazma: 3_000,
+        cikti: 1_500,
+      },
+    });
+    expect(canli.baglam?.pencere).toBeUndefined();
+    expect(canli.baglam?.ozetlemeEsigi).toBeUndefined();
+
+    // modelUsage olmadan result gelince pencere 200000 varsayılmamalı.
+    const r = sdkMesajCevir(
+      durum,
+      {
+        type: 'result',
+        subtype: 'success',
+        duration_ms: 1200,
+        usage: {
+          input_tokens: 12_000,
+          cache_creation_input_tokens: 3_000,
+          cache_read_input_tokens: 25_000,
+          output_tokens: 1_500,
+        },
+      } as unknown as SDKMessage,
+      now,
+      idUret,
+    );
+
+    expect(r.bitti?.baglam).toEqual({
+      kullanilan: 41_500,
+      alanlar: {
+        girdi: 12_000,
+        onbellekOkuma: 25_000,
+        onbellekYazma: 3_000,
+        cikti: 1_500,
+      },
+    });
+    expect(r.bitti?.baglam?.pencere).toBeUndefined();
+    expect(r.bitti?.baglam?.ozetlemeEsigi).toBeUndefined();
+
+    // autoCompactThreshold verildiğinde ozetlemeEsigi olarak aktarılır.
+    const rEsikli = sdkMesajCevir(
+      durum,
+      {
+        type: 'result',
+        subtype: 'success',
+        duration_ms: 1000,
+        autoCompactThreshold: 165_000,
+        usage: { input_tokens: 10_000, output_tokens: 500 },
+        modelUsage: {
+          'claude-opus-5-5': {
+            inputTokens: 10_000,
+            outputTokens: 500,
+            cacheReadInputTokens: 0,
+            cacheCreationInputTokens: 0,
+            webSearchRequests: 0,
+            costUSD: 0.02,
+            contextWindow: 200_000,
+            maxOutputTokens: 32_000,
+          },
+        },
+      } as unknown as SDKMessage,
+      now,
+      idUret,
+    );
+    expect(rEsikli.bitti?.baglam).toEqual({
+      kullanilan: 10_500,
+      pencere: 200_000,
+      alanlar: { girdi: 10_000, cikti: 500 },
+      ozetlemeEsigi: 165_000,
+    });
   });
 });

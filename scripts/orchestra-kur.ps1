@@ -1,23 +1,40 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿# Windows PowerShell 5.1. Kurulum ve onarim ayni yolu kullanir.
+param(
+    [ValidatePattern('^[a-f0-9]{32}$')][string]$GeriAl,
+    [switch]$Deneme
+)
+$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$icon = Join-Path $root 'assets\nova.ico'
+$kaynak = Join-Path $root 'assets\nova.ico'
 $uygulama = Join-Path $root 'uygulama'
 $electron = Join-Path $uygulama 'node_modules\electron\dist\electron.exe'
 $appUserModelId = 'Nova.Panel'
-
-foreach ($path in @($icon, $electron)) {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Dosya bulunamadi: $path" }
+$arguman = '"{0}"' -f $uygulama
+$depo = Join-Path $root '.orkestra'
+$yerler = [ordered]@{ Masaustu = [Environment]::GetFolderPath('DesktopDirectory'); Programlar = [Environment]::GetFolderPath('Programs') }
+if ($Deneme) {
+    $depo = Join-Path $depo 'simge-deneme\kurulum'
+    $appUserModelId = 'Nova.SimgeDeneme.P10101'
+    $arguman = '"{0}\simge-deneme.js"' -f $uygulama
+    foreach ($ad in @($yerler.Keys)) {
+        $yerler[$ad] = Join-Path $depo $ad
+        [void][IO.Directory]::CreateDirectory($yerler[$ad])
+    }
 }
+$simgeDizini = Join-Path $depo 'nova-simge'
+$kod = if ($GeriAl) { $GeriAl } else { [guid]::NewGuid().ToString('N') }
+$yedek = Join-Path $depo "simge-yedek\$kod"
 
-$aumidHazir = $false
-try {
-    if (-not ('OrchestraShortcutAumid' -as [type])) {
-        Add-Type -TypeDefinition @"
+if (-not ('OrchestraShortcutAumid' -as [type])) {
+    Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 
 public static class OrchestraShortcutAumid
 {
+    [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+    public static extern void SHChangeNotify(int change, uint flags, string item, IntPtr unused);
+
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct PROPERTYKEY
     {
@@ -126,32 +143,87 @@ public static class OrchestraShortcutAumid
     }
 }
 "@ -Language CSharp
-    }
-    $aumidHazir = $true
-} catch {
-    Write-Warning "System.AppUserModel.ID yardimcisi yuklenemedi; kisayol yalniz hedef/ikon ile kurulacak: $($_.Exception.Message)"
 }
 
-$locations = @([Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs'))
 $shell = New-Object -ComObject WScript.Shell
-foreach ($folder in $locations) {
-    if (-not $folder -or -not (Test-Path -LiteralPath $folder -PathType Container)) { continue }
-    $path = Join-Path $folder 'Nova.lnk'
-    $link = $shell.CreateShortcut($path)
-    # Nova · Personal AI Assistant kısayolu (Nova.Panel)
-    $link.TargetPath = $electron
-    $link.Arguments = '"{0}"' -f $uygulama
-    $link.IconLocation = '{0},0' -f $icon
-    $link.WorkingDirectory = $root
-    $link.Description = 'Nova · Personal AI Assistant'
-    $link.WindowStyle = 1
-    $link.Save()
-    if ($aumidHazir) {
-        try {
-            [OrchestraShortcutAumid]::Set($path, $appUserModelId)
-        } catch {
-            Write-Warning "AppUserModelId yazilamadi ($path): $($_.Exception.Message)"
-        }
-    }
-    Write-Output $path
+function Bildir-Nova([string]$yol, [int]$olay = 0x2000) {
+    # SHCNE_UPDATEITEM / CREATE / DELETE, SHCNF_PATHW
+    [OrchestraShortcutAumid]::SHChangeNotify($olay, 5, $yol, [IntPtr]::Zero)
 }
+function Test-NovaLink([string]$yol, [switch]$Tam) {
+    $link = $shell.CreateShortcut($yol)
+    $id = [OrchestraShortcutAumid]::Get($yol)
+    if ($Tam) {
+        return $link.TargetPath -eq $electron -and $link.Arguments -eq $arguman -and
+            $id -ceq $appUserModelId -and $link.IconLocation -eq "$icon,0"
+    }
+    return ($link.TargetPath -eq $electron -and ($link.Arguments -eq $arguman -or $id -eq $appUserModelId)) -or
+        ($id -eq $appUserModelId -and $link.Arguments -eq $arguman)
+}
+
+foreach ($ad in $yerler.Keys) {
+    if (!$yerler[$ad] -or !(Test-Path -LiteralPath $yerler[$ad] -PathType Container)) { throw "Klasor yok: $ad" }
+    $yol = Join-Path $yerler[$ad] 'Nova.lnk'
+    if ((Test-Path -LiteralPath $yol) -and !(Test-NovaLink $yol)) { throw "Baska kurulum veya tanimsiz kisayol: $yol" }
+}
+if ($GeriAl) {
+    foreach ($ad in $yerler.Keys) {
+        if (!(Test-Path -LiteralPath "$yedek\$ad.bak") -and !(Test-Path -LiteralPath "$yedek\$ad.yok")) { throw "Eksik yedek: $yedek" }
+    }
+    $kopya = Join-Path $yedek 'geri-oncesi'
+    [void](New-Item -ItemType Directory -Path $kopya)
+    foreach ($ad in $yerler.Keys) {
+        $yol = Join-Path $yerler[$ad] 'Nova.lnk'
+        if (Test-Path -LiteralPath $yol) { Move-Item -LiteralPath $yol -Destination "$kopya\$ad.bak" }
+        if (Test-Path -LiteralPath "$yedek\$ad.bak") {
+            Copy-Item -LiteralPath "$yedek\$ad.bak" -Destination $yol
+            Bildir-Nova $yol
+        } else { Bildir-Nova $yol 4 }
+    }
+    if ((Test-Path -LiteralPath "$yedek\simge.yok") -and (Test-Path -LiteralPath "$simgeDizini\etkin")) {
+        Move-Item -LiteralPath "$simgeDizini\etkin" -Destination "$kopya\etkin"
+    }
+    Write-Output "Geri alindi: $yedek"
+    return
+}
+
+foreach ($dosya in @($kaynak, $electron)) {
+    if (!(Test-Path -LiteralPath $dosya -PathType Leaf)) { throw "Dosya yok: $dosya" }
+}
+Add-Type -AssemblyName System.Drawing
+$test = [Drawing.Icon]::new($kaynak, 32, 32)
+$test.Dispose()
+$hash = (Get-FileHash -LiteralPath $kaynak -Algorithm SHA256).Hash.ToLowerInvariant()
+$icon = Join-Path $simgeDizini ('nova-' + $hash.Substring(0,16) + '.ico')
+[void][IO.Directory]::CreateDirectory($yedek)
+foreach ($ad in $yerler.Keys) {
+    $yol = Join-Path $yerler[$ad] 'Nova.lnk'
+    if (Test-Path -LiteralPath $yol) { Copy-Item -LiteralPath $yol -Destination "$yedek\$ad.bak" }
+    else { [void][IO.Directory]::CreateDirectory("$yedek\$ad.yok") }
+}
+if (!(Test-Path -LiteralPath "$simgeDizini\etkin")) { [void][IO.Directory]::CreateDirectory("$yedek\simge.yok") }
+Write-Output "Yedek: $yedek"
+Write-Output "Geri almak icin: -GeriAl $kod"
+[void][IO.Directory]::CreateDirectory($simgeDizini)
+if (!(Test-Path -LiteralPath $icon)) { [IO.File]::Copy($kaynak,$icon,$false) }
+if ((Get-FileHash -LiteralPath $icon).Hash -ne $hash) { throw "Bozuk simge: $icon" }
+Bildir-Nova $icon
+foreach ($ad in $yerler.Keys) {
+    $yol = Join-Path $yerler[$ad] 'Nova.lnk'
+    $var = Test-Path -LiteralPath $yol
+    if (!$var -or !(Test-NovaLink $yol -Tam)) {
+        $link = $shell.CreateShortcut($yol)
+        $link.TargetPath = $electron
+        $link.Arguments = $arguman
+        $link.IconLocation = "$icon,0"
+        $link.WorkingDirectory = $root
+        $link.Description = 'Nova · Personal AI Assistant'
+        $link.WindowStyle = 1
+        $link.Save()
+        [OrchestraShortcutAumid]::Set($yol, $appUserModelId)
+        if (!(Test-NovaLink $yol -Tam)) { throw "Kisayol dogrulanamadi: $yol" }
+    }
+    if ($var) { Bildir-Nova $yol } else { Bildir-Nova $yol 2 }
+    Write-Output "$yol -> $icon,0 ($appUserModelId)"
+}
+[void][IO.Directory]::CreateDirectory("$simgeDizini\etkin")

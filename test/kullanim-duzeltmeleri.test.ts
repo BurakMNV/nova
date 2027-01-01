@@ -103,7 +103,7 @@ describe('Demo uçları (06, 10, 12, 16)', () => {
     const sonuc = demoEylem(durum, (m) => yayinlar.push(m), '/api/serit/gpt-kart/durdur', {});
     expect(sonuc).toEqual({ ok: true });
     const serit = durum.isler.find((is) => is.id === 'gpt-kart');
-    expect(serit?.durum).toBe('yarida');
+    expect(serit?.durum).toBe('durduruldu');
     expect(serit?.ozet).toBe('Şerit durduruldu.');
     expect(durum.sayac.gpt).toBe(1);
     expect(yayinlar.length).toBeGreaterThan(0);
@@ -303,7 +303,7 @@ describe('HTML, CSS ve terim sözleşmeleri (01, 02, 11, 12, 14, 16)', () => {
     expect(ajanlarJs).toContain("dugum('dt', '', 'Çalışan iş payı')");
     expect(ajanlarJs).not.toContain("'Zekâ'");
     expect(ajanlarJs).not.toContain("'Ağırlık'");
-    expect(appJs).toContain("ihlal: 'Yetki alanı dışına yazdı'");
+    expect(readFileSync(new URL('../public/is-durumu.js', import.meta.url), 'utf8')).toContain("ihlal: 'Yetki alanı dışına yazdı'");
     expect(appJs).not.toContain('OWNS dışına yazdı');
     expect(sohbetJs).toContain('requestAnimationFrame(ciz)');
     expect(sohbetJs).toContain('}, 250);');

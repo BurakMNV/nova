@@ -1,11 +1,11 @@
 import { yerelGruplar } from './modeller.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ModelAjani } from '../shared/model.ts';
-import { cleanEnv, findTools } from './runner/env.ts';
+import { aracKomutu, cleanEnv, findTools } from './runner/env.ts';
 import { yerelDosyaYaz } from './config.ts';
 import { agYoluMu, baglantiMi, gizliDosyaMi, gizliKlasor, novaAlaniMi } from './klasor.ts';
 
@@ -45,8 +45,8 @@ export interface TespitSecenek {
 }
 
 const codexGirisVarsayilan = (yol: string) => () => new Promise<boolean>((resolve) => {
-  const kabuk = process.platform === 'win32' && /\.(cmd|bat)$/i.test(yol);
-  execFile(kabuk ? '"' + yol + '"' : yol, ['login', 'status'], { env: cleanEnv(), windowsHide: true, timeout: 5000, shell: kabuk }, (hata) => resolve(!hata));
+  const komut = aracKomutu(yol, ['login', 'status']);
+  execFile(komut.yol, komut.args, { env: cleanEnv(), windowsHide: true, timeout: 5000, ...komut.secenek }, (hata) => resolve(!hata));
 });
 
 /** Sağlayıcıların bağlantı durumu; hiçbir içerik okunmaz, yalnız dosya varlığı ve çıkış kodu. */
@@ -172,24 +172,47 @@ export class BaglamPaketleri {
     } catch { return {}; }
   }
 
-  async kaydet(ad: string, girdiler: readonly string[]): Promise<BaglamSonucu> {
+  kaydet(ad: string, girdiler: readonly string[]): Promise<BaglamSonucu> {
+    return dosyaSirasi(() => this.paketKaydet(ad, girdiler));
+  }
+
+  sil(ad: string): Promise<boolean> {
+    return dosyaSirasi(() => this.paketSil(ad));
+  }
+
+  private async paketKaydet(ad: string, girdiler: readonly string[]): Promise<BaglamSonucu> {
     if (!/^[\p{L}\p{N} _.-]{1,40}$/u.test(ad)) throw new Error('Paket adı 1–40 harf/rakam olmalı.');
     const sonuc = baglamDogrula(girdiler);
     if (sonuc.reddedilen.length) return sonuc;
     const tum = await this.oku();
     tum[ad] = sonuc.gecerli;
     await mkdir(path.dirname(this.dosya), { recursive: true });
-    await writeFile(this.dosya, JSON.stringify(tum, null, 2), 'utf8');
+    await dosyaDegistir(this.dosya, JSON.stringify(tum, null, 2));
     return sonuc;
   }
 
-  async sil(ad: string): Promise<boolean> {
+  private async paketSil(ad: string): Promise<boolean> {
     const tum = await this.oku();
     if (!(ad in tum)) return false;
     delete tum[ad];
-    await writeFile(this.dosya, JSON.stringify(tum, null, 2), 'utf8');
+    await dosyaDegistir(this.dosya, JSON.stringify(tum, null, 2));
     return true;
   }
+}
+
+let sira: Promise<unknown> = Promise.resolve();
+/** Oku–değiştir–yaz işleri sırayla yürür: aynı anda gelen iki kayıttan biri kaybolmaz. */
+function dosyaSirasi<T>(is: () => Promise<T>): Promise<T> {
+  const sonuc = sira.then(is, is);
+  sira = sonuc.catch(() => {});
+  return sonuc;
+}
+
+/** Yarım yazılmış dosya kalmasın: önce geçici dosya, sonra ad değişimi. */
+async function dosyaDegistir(dosya: string, metin: string): Promise<void> {
+  const gecici = `${dosya}.${process.pid}.tmp`;
+  await writeFile(gecici, metin, { encoding: 'utf8', mode: 0o600 });
+  await rename(gecici, dosya);
 }
 
 /** Kullanıcının seçtiği yolun klasör olduğunu doğrular (klasor alanı için). */
@@ -198,7 +221,11 @@ export function klasorMu(yol: string): boolean {
 }
 
 /** `.env` içinde tek anahtarı yazar/günceller; diğer satırlar korunur. Değer hiçbir yere yazdırılmaz. */
-export async function envAnahtarYaz(dosya: string, ad: string, deger: string): Promise<void> {
+export function envAnahtarYaz(dosya: string, ad: string, deger: string): Promise<void> {
+  return dosyaSirasi(() => envYaz(dosya, ad, deger));
+}
+
+async function envYaz(dosya: string, ad: string, deger: string): Promise<void> {
   if (!/^[A-Z][A-Z0-9_]*$/.test(ad) || /[\r\n]/.test(deger)) throw new Error('Geçersiz anahtar.');
   let metin = '';
   try { metin = readFileSync(dosya, 'utf8'); } catch { /* dosya yok, oluşturulur */ }

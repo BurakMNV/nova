@@ -36,7 +36,13 @@ istediğini söylersin, iş doğru ajana gider, sen de çalışmasını izlersin
 - **Bilgisayar yetenekleri.** Günlük işler (uygulama ya da dosya açma, ses, parlaklık, medya,
   pencereler, ekran görüntüsü, pano, zamanlayıcı, güç) ve uygulama içinde tıklama ve yazma; riskli
   her şey onay ister — bkz. [güvenlik](#bilgisayar-yetenekleri-ve-güvenlik).
-- **Masaüstü uygulaması.** Tepsi simgesi olan ve uyandırma sözünü arka planda dinleyen Electron penceresi.
+- **Masaüstü uygulaması.** Tepsi simgesi, yüzen masaüstü küresi ve uyandırma sözünü arka planda dinleyen Electron penceresi.
+- **Tek beyinle düşünen ekran işi.** Çok adımlı masaüstü işleri ekranı gören, uygulama, PowerShell ve internet kullanan, takılınca başka yol deneyen tek akılla yürür.
+- **Sözlü kısayollar.** Müzik, site, bilgisayar eylemi ya da ekip işi için kendi kısayollarını öğret ("şunu dersem bunu yap").
+- **Şarkı ve video çalma.** Spotify ve YouTube'da şarkı, çalma listesi veya video aç; Windows medya oturumlarını yönet.
+- **Ctrl+K ile hızlı arama.** Ekranlar, projeler, oturumlar, işler, kaynaklar, hazır ayarlar ve `/komut`lar arasında tek yerden ara; sohbet içinde de arama yap.
+- **Token tüketimi ve canlı orkestra şeması.** Analiz'de günlük token tüketimini, önbellek payını ve paralel çalışma kazancını gör; Ajanlar'da canlı iş akışı şemasına geç.
+- **Pencere dizme, internet onarımı ve 30 ses.** Açık pencereleri yan yana veya ızgarada diz, yerel internet/Wi-Fi sorunlarını tanılayıp onar, önizlemeli 30 canlı sesten seç.
 
 Her şey kendi bilgisayarında çalışır. Panel yalnız `127.0.0.1` adresini dinler.
 

@@ -204,7 +204,7 @@ export function novaAlaniMi(yol: string): boolean {
 export function gizliDosyaMi(yol: string): boolean {
   const temiz = aramaMetni(yol).replaceAll('\\', '/').replace(/[. ]+$/, '');
   const ad = path.posix.basename(temiz);
-  if (/^(?:alice-operatorler\.json|alice-rehber\.json|\.claude\.json|\.mcp\.json)$/.test(ad)) return true;
+  if (/^(?:alice-operatorler\.json|alice-rehber\.json|alice-hafiza\.json|alice-kisayollar\.json|\.claude\.json|\.mcp\.json)$/.test(ad)) return true;
   if (/(?:^|\/)(?:\.codex\/config\.toml|\.gemini\/settings\.json|\.claude\/settings[^/]*\.json)$/.test(temiz)) return true;
   if (GIZLI_DOSYA_RE.test(ad)) return true;
   return /[\\/]data[\\/]token$/i.test(yol);
@@ -252,9 +252,11 @@ export async function aliceKlasorListele(yol: string, gercekYol: string, ara?: s
   const ogeler: { ad: string; tur: 'dosya' | 'klasor'; boyut: number; degisti: string }[] = [];
   if (gizliKlasor(yol) || gizliKlasor(gercekYol)) return { yol, ogeler };
 
-  const aranan = ara && aramaMetni(ara);
+  // Yalnız liste filtresinde eşitle. Gizli dosya denetimi gerçek ayraçları kullanır.
+  const adAnahtari = (ad: string) => aramaMetni(ad).replace(/[\s_\p{Pd}]+/gu, ' ');
+  const aranan = ara && adAnahtari(ara);
   for (const ad of await readdir(gercekYol)) {
-    if (aranan && !aramaMetni(ad).includes(aranan)) continue;
+    if (aranan && !adAnahtari(ad).includes(aranan)) continue;
     const ogeYolu = path.join(gercekYol, ad);
     const bilgi = await lstat(ogeYolu).catch(() => undefined);
     if (!bilgi || bilgi.isSymbolicLink() || sistemYolu(ad) || gizliDosyaMi(ogeYolu)) continue;

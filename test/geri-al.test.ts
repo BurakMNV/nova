@@ -118,15 +118,21 @@ describe('son turu geri al', () => {
     guvenlikKancasiEkle(app, guard);
     const geriAl = vi.fn(async (_id: string, dene: boolean) => {
       if (!dene) throw new GeriAlmaHatasi('Tur sürüyor; önce bitmesini bekle ya da durdur.');
-      return { dosyalar: ['a.ts'], ekleme: 1, silme: 0 };
+      return { dosyalar: ['a.ts'], ekleme: 1, silme: 0, nokta: 'n1' };
     });
     apiKaydet(app, {
       durumOku: () => ({}) as never, envanterOku: async () => [], raporOku: () => undefined, isVarMi: (id) => id === 'var',
       komutBaslat: () => ({ id: 't' }), mesajGonder: () => {}, durdur: async () => {}, kapat: () => {}, cevapla: () => {}, geriAl,
     });
     const onizle = await app.inject({ method: 'POST', url: '/api/is/var/geri-al', headers, payload: { dene: true } });
-    expect(onizle.json()).toEqual({ dosyalar: ['a.ts'], ekleme: 1, silme: 0 });
-    const red = await app.inject({ method: 'POST', url: '/api/is/var/geri-al', headers, payload: {} });
+    expect(onizle.json()).toEqual({ dosyalar: ['a.ts'], ekleme: 1, silme: 0, nokta: 'n1' });
+    // Onay, görülen önizlemenin tur kimliğini taşımak zorunda; önceki önizleme onun yerine geçmez.
+    const kimliksiz = await app.inject({ method: 'POST', url: '/api/is/var/geri-al', headers, payload: {} });
+    expect(kimliksiz.statusCode).toBe(409);
+    expect(kimliksiz.json().hata).toContain('önizle');
+    expect(geriAl).toHaveBeenCalledOnce();
+    const red = await app.inject({ method: 'POST', url: '/api/is/var/geri-al', headers, payload: { nokta: 'n1' } });
+    expect(geriAl).toHaveBeenLastCalledWith('var', false, 'n1');
     expect(red.statusCode).toBe(409);
     expect(red.json().hata).toContain('Tur sürüyor');
     expect((await app.inject({ method: 'POST', url: '/api/is/yok/geri-al', headers, payload: {} })).statusCode).toBe(404);
@@ -145,6 +151,7 @@ describe('son turu geri al · panel', () => {
     expect(oku('public/sohbet.js')).toContain('is?.geriAlinabilir');
     const app = oku('public/app.js');
     expect(app).toContain("istek(uc, { dene: true })");
+    expect(app).toContain('istek(uc, { nokta })');
     expect(app.indexOf("istek(uc, { dene: true })")).toBeGreaterThan(app.indexOf('if (geriAlOnay?.id === id)'));
     expect(oku('src/server/durum.ts')).toMatch(/canli && job\.kontrolNoktasi && !job\.dogrudan && !job\.yedek && job\.state !== 'running'/);
   });

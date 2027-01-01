@@ -631,6 +631,10 @@ export const telefonJs = `'use strict';
   }
 
   function bekleyenOku() {
+    return sekmeBekleyen;
+  }
+
+  function depodanOku() {
     try {
       const ham = localStorage.getItem(BEKLEYEN_KEY);
       if (!ham) return null;
@@ -644,16 +648,25 @@ export const telefonJs = `'use strict';
   }
 
   function bekleyenYaz(kayit) {
+    const onceki = sekmeBekleyen;
+    sekmeBekleyen = null;
     try {
-      if (!kayit) { localStorage.removeItem(BEKLEYEN_KEY); return; }
+      if (!kayit) {
+        // Başka sekmenin sonradan yazdığı isteği silme.
+        if (!onceki || depodanOku()?.id === onceki.id) localStorage.removeItem(BEKLEYEN_KEY);
+        return;
+      }
       const temizGovde = Object.assign({}, kayit.govde);
       delete temizGovde.pin;
-      localStorage.setItem(BEKLEYEN_KEY, JSON.stringify({
+      sekmeBekleyen = {
         id: kayit.id,
         govde: temizGovde,
         pinGerekli: Boolean(kayit.pinGerekli),
         denendi: Boolean(kayit.denendi),
-      }));
+      };
+      // Başka sekmenin yarım isteği dururken üstüne yazılmaz; bu sekmeninki bellekte kalır.
+      const depodaki = depodanOku();
+      if (!depodaki || depodaki.id === kayit.id || depodaki.id === onceki?.id) localStorage.setItem(BEKLEYEN_KEY, JSON.stringify(sekmeBekleyen));
     } catch { /* depolama */ }
   }
 
@@ -661,6 +674,9 @@ export const telefonJs = `'use strict';
   let qrKod = '';
   let sonDurum = null;
   let acikIsId = '';
+  // Depo sekmeler arasında ortaktır: yalnız açılışta okunur, sonra her sekme kendi isteğini burada tutar.
+  let sekmeBekleyen = depodanOku();
+  const taslaklar = new Map();
   let yoklamaZaman = null;
   let yoklamaSuruyor = false;
   let istekSuruyor = false;
@@ -725,12 +741,22 @@ export const telefonJs = `'use strict';
     tekrarCubuk.hidden = !(b && b.denendi && ekran !== 'esle');
   }
 
+  // Yazılan mesaj kendi işinde kalır; başka işe geçince alan o işin taslağını gösterir.
+  function acikIsSec(isId) {
+    const girdi = $('mesaj-girdi');
+    if (acikIsId) taslaklar.set(acikIsId, girdi.value);
+    acikIsId = isId;
+    girdi.value = (isId && taslaklar.get(isId)) || '';
+  }
+
   function eslemeyeDon(ileti) {
     tokenYaz('');
     bekleyenYaz(null);
     pinKapat();
     yoklamaDurdur();
-    acikIsId = '';
+    acikIsSec('');
+    taslaklar.clear();
+    $('yeni-metin').value = '';
     sonDurum = null;
     tekrarCubuk.hidden = true;
     ekranGoster('esle');
@@ -987,12 +1013,12 @@ export const telefonJs = `'use strict';
 
     const notAlan = dugum('div', 'alan');
     const notId = 'plan-not-' + kart.id;
-    const notEtiket = dugum('label', '', 'Düzeltme notu');
+    const notEtiket = dugum('label', '', 'Not');
     notEtiket.setAttribute('for', notId);
     const notGirdi = dugum('textarea');
     notGirdi.id = notId;
     notGirdi.rows = 2;
-    notGirdi.placeholder = 'Düzeltme notu (isteğe bağlı)';
+    notGirdi.placeholder = 'Onayla ya da düzeltme isteğiyle birlikte gider (isteğe bağlı)';
     notAlan.append(notEtiket, notGirdi);
     kutu.append(notAlan);
 
@@ -1016,7 +1042,8 @@ export const telefonJs = `'use strict';
     const onayBtn = dugum('button', 'btn-onay', 'Onayla');
     onayBtn.type = 'button';
     onayBtn.addEventListener('click', () => {
-      islemBaslat({ islem: 'plan', is: isId, onay: kart.id, karar: 'onay' }, true);
+      const not = notGirdi.value.trim();
+      islemBaslat({ islem: 'plan', is: isId, onay: kart.id, karar: 'onay', ...(not ? { not } : {}) }, true);
     });
 
     dugmeler.append(duzeltBtn, onayBtn);
@@ -1253,11 +1280,12 @@ export const telefonJs = `'use strict';
     const isler = Array.isArray(d.isler) ? d.isler.slice() : [];
     $('is-bos').hidden = isler.length > 0;
 
+    const guncellemeAni = (v) => (typeof v === 'number' ? v : Date.parse(v || '')) || 0;
     isler.sort((a, b) => {
       const ab = a.bekleyen?.length ? 1 : 0;
       const bb = b.bekleyen?.length ? 1 : 0;
       if (ab !== bb) return bb - ab;
-      return (Number(b.guncellendi) || 0) - (Number(a.guncellendi) || 0);
+      return guncellemeAni(b.guncellendi) - guncellemeAni(a.guncellendi);
     });
 
     const mevcut = new Map();
@@ -1334,7 +1362,7 @@ export const telefonJs = `'use strict';
 
   async function isAc(isId) {
     if (acikIsId !== isId) {
-      acikIsId = isId;
+      acikIsSec(isId);
       $('is-akis').replaceChildren();
       $('is-kartlar').replaceChildren();
       $('akis-bos').hidden = true;
@@ -1373,7 +1401,7 @@ export const telefonJs = `'use strict';
           const akis = await api('/is/' + encodeURIComponent(acikIsId) + '/akis');
           if (ekran === 'is' && acikIsId === is.id) akisiYamala(akis.olaylar);
         } else {
-          acikIsId = '';
+          acikIsSec('');
           ekranGoster('isler');
           soyle('İş artık listede yok.');
         }
@@ -1442,7 +1470,7 @@ export const telefonJs = `'use strict';
   });
 
   $('is-geri').addEventListener('click', () => {
-    acikIsId = '';
+    acikIsSec('');
     ekranGoster('isler');
   });
 
@@ -1458,8 +1486,10 @@ export const telefonJs = `'use strict';
     if (!metin || !acikIsId) return;
     const is = sonDurum?.isler?.find((x) => x.id === acikIsId);
     const pinli = Boolean(is?.pinliMesaj);
-    islemBaslat({ islem: 'mesaj', is: acikIsId, metin }, pinli, () => {
-      girdi.value = '';
+    const hedef = acikIsId;
+    islemBaslat({ islem: 'mesaj', is: hedef, metin }, pinli, () => {
+      if (acikIsId !== hedef) taslaklar.delete(hedef);
+      else if (girdi.value.trim() === metin) girdi.value = '';
     });
   });
 

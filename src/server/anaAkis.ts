@@ -53,7 +53,10 @@ export function komutYonlendir(
     if (secenek.kaynak === 'alice' && hedef.mod === 'bypassPermissions') {
       throw new TamYetkiOnayi(hedef.id);
     }
-    if (secenek.ajan && secenek.model) {
+    if (secenek.gorunen !== undefined) {
+      const secim = secenek.ajan && secenek.model ? { ajan: secenek.ajan, model: secenek.model } : undefined;
+      jobs.send(hedef.id, metin, secenek.gorseller, secenek.onayId, secim, undefined, secenek.gorunen);
+    } else if (secenek.ajan && secenek.model) {
       jobs.send(hedef.id, metin, secenek.gorseller, secenek.onayId, { ajan: secenek.ajan, model: secenek.model });
     } else {
       jobs.send(hedef.id, metin, secenek.gorseller, secenek.onayId);

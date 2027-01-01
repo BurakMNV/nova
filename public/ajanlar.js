@@ -1,4 +1,5 @@
 // Ajanlar modülü: Claude / GPT / Gemini kartları (kim çalışıyor, hangi zekâ/efor, iş yükü ağırlığı, şerit tavanı).
+import { isDurumu, kararListesi, kararliIsler } from './is-durumu.js';
 
 const AJAN_TANIMLARI = [
   { ajan: 'claude', ad: 'CLAUDE', rol: 'BAŞKAN', varsayilanModel: 'Opus', seritVar: false },
@@ -28,20 +29,6 @@ export function modelAdi(model) {
 
 function varsayilanAktif(is) {
   return is?.durum === 'calisiyor' || is?.durum === 'bekliyor';
-}
-
-function soruVar(is) {
-  if (is?.durum !== 'bekliyor' || !is.soru) return false;
-  return Array.isArray(is.soru.sorular) ? is.soru.sorular.length > 0 : true;
-}
-
-function kararBekliyorMu(is, bekleyenIsler) {
-  if (!is) return false;
-  if (soruVar(is)) return true;
-  if (Array.isArray(is.etkinlik) && is.etkinlik.some((o) => o?.plan?.durum === 'bekliyor' || o?.izin?.durum === 'bekliyor')) {
-    return true;
-  }
-  return is.durum === 'bekliyor' && Boolean(bekleyenIsler?.has(is.id));
 }
 
 function eforlariSirala(sayim) {
@@ -74,7 +61,9 @@ export function ajanOzeti(durum, aktifFiltre = varsayilanAktif, modelBicim = mod
   const limitler = durum?.limitler && typeof durum.limitler === 'object' ? durum.limitler : {};
   const plan = durum?.plan && typeof durum.plan === 'object' ? durum.plan : undefined;
 
-  const bekleyenIsler = new Set(Array.isArray(durum?.bekleyenler) ? durum.bekleyenler.map((b) => b?.isId).filter(Boolean) : []);
+  const kararlar = kararListesi(durum);
+  const kararlilar = kararliIsler(kararlar);
+  const calisiyorMu = (is) => isDurumu(is, kararlilar) === 'calisiyor';
   const gruplar = new Map(AJAN_TANIMLARI.map(({ ajan }) => [ajan, []]));
   for (const is of isler) {
     const ajan = ajanRenkAnahtari(is?.ajan);
@@ -85,21 +74,20 @@ export function ajanOzeti(durum, aktifFiltre = varsayilanAktif, modelBicim = mod
 
   let toplam = 0;
   for (const liste of gruplar.values()) {
-    for (const is of liste) if (is.durum === 'calisiyor') toplam++;
+    for (const is of liste) if (calisiyorMu(is)) toplam++;
   }
 
   const ajanlar = AJAN_TANIMLARI.map((tanim) => {
     const liste = gruplar.get(tanim.ajan);
     let sayi = 0;
-    let soru = 0;
+    const soru = kararlar.filter((b) => ajanRenkAnahtari(b.ajan) === tanim.ajan).length;
     let seritSayisi = 0;
     const modeller = [];
     const eforSayim = new Map();
 
     for (const is of liste) {
-      const calisiyor = is.durum === 'calisiyor';
+      const calisiyor = calisiyorMu(is);
       if (calisiyor) sayi++;
-      if (kararBekliyorMu(is, bekleyenIsler)) soru++;
       if (calisiyor && is.tur === 'serit') seritSayisi++;
       const okunurModel = modelBicim(is.model || '', is.ajan);
       if (okunurModel && !modeller.includes(okunurModel)) modeller.push(okunurModel);
@@ -134,6 +122,7 @@ export function ajanOzeti(durum, aktifFiltre = varsayilanAktif, modelBicim = mod
   const bolusumHam = typeof plan?.bolusum === 'string' ? plan.bolusum.trim() : '';
   return {
     toplam,
+    karar: kararlar.length, // Nova onayının ajanı yoktur; yalnız toplamda görünür.
     bolusum: bolusumHam || null,
     ajanlar,
   };
@@ -306,10 +295,9 @@ export function ajanlariYaz(durum, aktifFiltre = varsayilanAktif, modelBicim = m
   const ozet = ajanOzeti(durum, aktifFiltre, modelBicim);
   const ozetEl = document.getElementById('sol-ajan-ozet');
   if (ozetEl) {
-    const karar = ozet.ajanlar.reduce((toplam, a) => toplam + a.soru, 0);
     metin(ozetEl, !durum ? 'Durum bekleniyor' : [
       ozet.toplam ? `${ozet.toplam} iş çalışıyor` : 'Etkin iş yok',
-      karar ? `${karar} karar bekliyor` : '',
+      ozet.karar ? `${ozet.karar} karar bekliyor` : '',
     ].filter(Boolean).join(' · '));
   }
   const kartlar = kartlariHazirla(liste);

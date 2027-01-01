@@ -15,9 +15,10 @@ export type Rol = 'yonetim' | 'kod' | 'arastirma' | 'inceleme' | 'resim' | 'vide
 /**
  * calisiyor: şu an çalışıyor · bekliyor: başkan oturumu tur bitirdi, mesaj bekliyor ya da soru sordu
  * bosta: masaüstü oturumu 2 dk'dan uzun süredir sessiz (yalnız Teslimler'de görünür)
- * tamam / hata / ihlal (OWNS dışına yazdı) / yarida (süreç öldü, bitiş kaydı yok) / kapali (oturum kapatıldı)
+ * tamam / kota (limit doldu) / hata / ihlal (OWNS dışına yazdı) / yarida (süreç öldü, bitiş kaydı yok) / kapali (oturum kapatıldı)
+ * durduruldu: operatör durdurdu; nötr sonuçtur, uyarı üretmez ve başarısız sayılmaz
  */
-export type IsDurumu = 'calisiyor' | 'bekliyor' | 'bosta' | 'tamam' | 'hata' | 'ihlal' | 'yarida' | 'kapali';
+export type IsDurumu = 'calisiyor' | 'bekliyor' | 'bosta' | 'tamam' | 'kota' | 'hata' | 'ihlal' | 'yarida' | 'durduruldu' | 'kapali';
 
 export type EtkinlikTuru =
   | 'metin'
@@ -63,6 +64,30 @@ export interface EtkinlikIzin {
   durum: 'bekliyor' | 'verildi' | 'reddedildi';
 }
 
+export type IletimDurumu = 'gonderildi' | 'kuyrukta' | 'yeniTurdaYerAldi' | 'oncekiTalimatlaCalisiyor' | 'oncedenBitti' | 'bilinmiyor';
+
+export interface IletimHedefi {
+  id: string;
+  ajan: Is['ajan'];
+  durum: IletimDurumu;
+}
+
+export interface IletimKaydi {
+  isId: string;
+  olayId: string;
+  t: string;
+  hedefler: IletimHedefi[];
+}
+
+export interface DevirBolumu {
+  ad: string;
+  durum: 'aktarildi' | 'kisaltildi' | 'yok';
+  kaynaklar: string[];
+  eksikKaynaklar?: string[];
+  aktarilan: number;
+  toplam: number;
+}
+
 export interface Etkinlik {
   /** her olayın kalıcı kimliği (güncelleme için) */
   id: string;
@@ -75,6 +100,10 @@ export interface Etkinlik {
   fark?: string;
   /** operatör mesajındaki görsel sayısı */
   gorsel?: number;
+  /** Operatörün yazdığı metin; `metin` ajana eklenen iç talimatı da taşıyorsa ekranda bu gösterilir. */
+  gorunen?: string;
+  /** Açık soruya yazılan cevap; turun asıl talimatı sayılmaz. */
+  soruYaniti?: true;
   todo?: EtkinlikTodoOge[];
   plan?: EtkinlikPlan;
   izin?: EtkinlikIzin;
@@ -85,6 +114,11 @@ export interface Etkinlik {
   ajan?: ModelAjani;
   /** Cevabı ana model değil, onun çağırdığı yardımcı ajan yazdı. */
   yardimci?: boolean;
+  iletim?: IletimKaydi;
+  /** Kuyrukta gösterilen operatör satırı henüz yürütülen turun parçası değil. */
+  operatorIslenmedi?: true;
+  devir?: DevirBolumu[];
+  turSonucu?: 'tamam' | 'hata';
 }
 
 export type GorselTipi = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
@@ -144,14 +178,31 @@ export interface OturumOzet {
   model: string;
 }
 
+export interface IsBaglamKirilim {
+  girdi?: number;
+  onbellekOkuma?: number;
+  onbellekYazma?: number;
+  cikti?: number;
+  sistem?: number;
+  araclar?: number;
+  sohbet?: number;
+}
+
 export interface IsBaglam {
   kullanilan: number;
-  pencere: number;
+  pencere?: number;
+  /** Ölçülen bağlam alt alanları; yalnız gerçek ölçüm varsa doldurulur. */
+  alanlar?: IsBaglamKirilim;
+  /** Özetleme / sıkıştırma eşiği (token veya 0..1 oran); bilinmiyorsa boş kalır. */
+  ozetlemeEsigi?: number;
 }
 
 export interface SoruSecenek { label: string; description?: string }
 export interface Soru { question: string; header?: string; multiSelect?: boolean; options: SoruSecenek[] }
 export interface BekleyenSoru { id: string; sorular: Soru[]; t: string }
+
+/** Şeritte durumun ilk gözlendiği an. 0 bilinmiyor/bitti, 1 çalışma, 2 doğrulanmış bekleme. */
+export type Gecis = readonly [zamanMs: number, kod: 0 | 1 | 2];
 
 export interface Is {
   id: string;
@@ -165,6 +216,9 @@ export interface Is {
   sessionId?: string;
   /** şeridin bağlı olduğu ana oturum kimliği (başkan iş id veya oturum sessionId) */
   ana?: string;
+  anaKaynak?: 'kayit' | 'tahmin';
+  /** Son 15 dakikaya değen durum değişimleri, eskiden yeniye. */
+  gecisler?: Gecis[];
   /** çalışırken sıraya girmiş bekleyen mesaj sayısı */
   sira?: number;
   baglam?: IsBaglam;
@@ -205,6 +259,8 @@ export interface Pencere {
   /** kullanılan yüzde, 0-100; okunamadi true ise sayısal yedek görünümde gösterilmez. */
   kullanilan: number;
   okunamadi?: true;
+  /** sıfırlanma saati geçti, yeni dönem henüz ölçülmedi; okunamadi ile birlikte gelir */
+  yenilendi?: true;
   /** sıfırlanma anı, ISO */
   sifir?: string;
   /** haftalık pencerede geçen zaman yüzdesi (tempo için) */
@@ -289,6 +345,16 @@ export interface ProjeKarti {
   sonT?: string;
 }
 
+export type HaftaSonucu = 'tamam' | 'sorunlu' | 'limit' | 'durduruldu' | 'diger';
+
+/** `isler` penceresinden (bitenSaat) çıkmış ama son 7 günde bitmiş işlerin özeti; `isler` ile çakışmaz. */
+export interface HaftaOzeti {
+  /** gun: yerel tarih, YYYY-AA-GG */
+  gunler: { gun: string; ajan: Ajan; sonuc: HaftaSonucu; adet: number }[];
+  /** yeniden eskiye, en çok 20 */
+  basarisizlar: Pick<Is, 'id' | 'ajan' | 'tur' | 'model' | 'gorev' | 'proje' | 'durum' | 'basladi' | 'bitti' | 'ozet' | 'hata' | 'cikis'>[];
+}
+
 export interface Durum {
   t: string;
   /** şu an çalışan (durum 'calisiyor') iş sayıları */
@@ -305,6 +371,7 @@ export interface Durum {
   projeGruplari?: ProjeGrupGorunumu[];
   /** operatör kararı bekleyen soru/izin/plan ve harici oturum beklemeleri (eskiden yeniye) */
   bekleyenler: BekleyenKarar[];
+  hafta?: HaftaOzeti;
   /** son 2 saatteki başarısız şeritler ve aktif limit/kota uyarıları */
   uyarilar: Uyari[];
   /** Nova sesli asistanının ekrandaki kart onayı istekleri */
@@ -331,9 +398,9 @@ export interface Durum {
 // POST /api/is/:id/plan  { onay, not?, olayId?, ozet? } -> { ok }   (olayId/ozet uyuşmazsa 409)
 // POST /api/is/:id/izin  { olayId, karar }-> { ok }
 // POST /api/is/:id/durdur                 -> { ok }   turu keser, oturum mesaj bekler
-// POST /api/serit/:id/durdur              -> { ok }   defterdeki şerit süreç ağacını sonlandırır, kayıt yarida olur
+// POST /api/serit/:id/durdur              -> { ok }   defterdeki şerit süreç ağacını sonlandırır, iş durduruldu olur
 // POST /api/is/:id/kapat                  -> { ok }
-// POST /api/is/:id/cevap { cevaplar: Record<string,string> } -> { ok }   bekleyen soruya cevap
+// POST /api/is/:id/cevap { soruId, cevaplar: Record<string,string> } -> { ok }   bekleyen soruya cevap
 // POST Ses API yolu oturum                  -> { belirtec, model, bitis }
 // POST Ses API yolu onay-iste { islem, ozet, talimat, isId?, proje? } -> { onayId }
 // POST Ses API yolu onay { onayId, karar: 'evet'|'hayir', kaynak: 'kart' } -> { ok, isId? }

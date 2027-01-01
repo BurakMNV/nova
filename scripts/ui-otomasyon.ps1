@@ -1,31 +1,13 @@
 ﻿param(
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Tek')]
     [string]$PayloadBase64,
-    [Parameter(Mandatory = $false)]
-    [string]$OutFile = ''
+    [Parameter(ParameterSetName = 'Tek')]
+    [string]$OutFile = '',
+    [Parameter(Mandatory = $true, ParameterSetName = 'Isci')]
+    [int]$SunucuPid
 )
 
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-$OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-
-function Write-JsonOut($obj) {
-    $json = ConvertTo-Json -InputObject $obj -Depth 8 -Compress
-    if (-not [string]::IsNullOrWhiteSpace($OutFile)) {
-        [System.IO.File]::WriteAllText($OutFile, $json, (New-Object System.Text.UTF8Encoding($false)))
-    } else {
-        [Console]::Out.Write($json)
-    }
-}
-
-try {
-    $rawBytes = [Convert]::FromBase64String($PayloadBase64)
-    $rawJson = [System.Text.Encoding]::UTF8.GetString($rawBytes)
-    $req = ConvertFrom-Json -InputObject $rawJson
-} catch {
-    Write-JsonOut @{ ok = $false; kod = 'gecersiz_istek'; hata = 'JSON girdi cozulmedi.' }
-    exit 0
-}
 
 $csCode = @'
 using System;
@@ -43,18 +25,16 @@ namespace Orkestra {
     public static class UiOtomasyon {
         private const int MAX_WINDOWS = 25;
         private const int MAX_CONTROLS = 120;
-        private const int MAX_DEPTH = 8;
+        private const int MAX_DEPTH = 48;
         private const int MAX_TEXT = 120;
         private const int MAX_VISITED = 2500;
-        private const int WALK_BUDGET_MS = 5000;
+        private const int WALK_BUDGET_MS = 1900;
 
         private const int DWMWA_CLOAKED = 14;
         private const uint GA_ROOT = 2;
         private const int SW_RESTORE = 9;
         private const uint INPUT_MOUSE = 0;
         private const uint INPUT_KEYBOARD = 1;
-        private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
-        private const uint MOUSEEVENTF_LEFTUP = 0x0004;
         private const uint KEYEVENTF_KEYUP = 0x0002;
         private const uint KEYEVENTF_UNICODE = 0x0004;
 
@@ -63,7 +43,7 @@ namespace Orkestra {
         };
 
         private static readonly Regex TehlikeliEylemRe = new Regex(
-            @"(?<![a-z0-9])(?:gonder\w*|sil\w*|kaldir\w*|ode(?:me\w*|yin|y\w*|\b)|satin\s+al\w*|onayla\w*|yayinla\w*|paylas\w*|transfer\w*|send\w*|delete\w*|pay(?:ment\w*|now)?\b|buy\w*|publish\w*|confirm\w*)",
+            @"(?<![a-z0-9])(?:gonder(?!i(?:ler|len|lmis))\w*|sil(?!gi|ah|ik|ver|ent|inen|inmis)\w*|kaldir\w*|ode(?:me\w*|yin|y\w*|\b)|satin\s+al\w*|onayla\w*|yayinla(?!nan|nmis)\w*|paylas(?!ilan|ilmis)\w*|transfer\w*|send\w*|delete\w*|pay(?:ment\w*|now)?\b|buy\w*|publish\w*|confirm\w*)",
             RegexOptions.Compiled | RegexOptions.CultureInvariant
         );
 
@@ -192,9 +172,6 @@ namespace Orkestra {
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hwnd);
 
-        [DllImport("user32.dll")]
-        private static extern bool SetCursorPos(int x, int y);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
@@ -296,6 +273,7 @@ namespace Orkestra {
             public string Baslik;
             public string Surec;
             public int Pid;
+            public int AyniSurecSayisi;
             public bool OnPlanda;
         }
 
@@ -307,6 +285,11 @@ namespace Orkestra {
             public Rect Kutu;
             public bool Parola;
             public string Yardim;
+            public OgeAday Ust;
+            public int Sira;
+            public int Puan;
+            public bool Etkin;
+            public bool Metin { get { return Tip == "Edit" || Tip == "Document"; } }
         }
 
         private static string Sade(string text) {
@@ -358,15 +341,24 @@ namespace Orkestra {
             return BankaOdemeRe.IsMatch(Sade(baslik));
         }
 
+        // Otomasyon kimlikleri btnDelete, closeAccount veya send_message olabilir.
+        private static string Etiket(string s) {
+            return Sade(Regex.Replace(s ?? "", @"(?<=[\p{Ll}\d])(?=\p{Lu})", " ")).Replace('_', ' ').Replace('-', ' ');
+        }
+
+        private static readonly Regex EkOnay = new Regex(
+            @"\b(?:abone\s*ol\w*|abonelig\w*\s+(?:baslat|iptal)\w*|uyelig\w*\s+(?:baslat|iptal)\w*|uye\s+ol\w*|(?:un)?subscribe\w*|hesa[bp]\w*\s+(?:kapat|sil|degistir|dondur)\w*|(?:close|deactivate|remove)\s+account|siparis\w*\s+(?:ver|tamamla|olustur)\w*|(?:place|complete)\s+(?:your\s+)?order|order\s+now|submit|checkout|remove\w*|purchase\w*|deploy\w*|formatla\w*|yayina\s+al\w*|basvur\w*|kaydol\w*|sign\s*up|install\w*|kabul\s+ediyorum|i\s+agree|agree|rezervasyon\s+yap\w*|book\s+now|git\s+push|harca\w*|yetki\s+(?:ver|kaldir)\w*|izin\s+degistir\w*|dns\s+(?:guncelle|degistir)\w*|butce\w*\s+(?:artir|degistir)\w*|reklam\s+(?:cik|ver|baslat)\w*)\b");
+
         private static bool TehlikeliMetinMi(string metin) {
             if (string.IsNullOrEmpty(metin)) return false;
-            return TehlikeliEylemRe.IsMatch(Sade(metin));
+            string etiket = Etiket(metin);
+            return TehlikeliEylemRe.IsMatch(Sade(metin)) || TehlikeliEylemRe.IsMatch(etiket) || EkOnay.IsMatch(etiket);
         }
 
         private static bool HassasAlanMi(bool isPassword, string ad, string id, string yardim) {
             if (isPassword) return true;
             string birlesik = Sade((ad ?? "") + " " + (id ?? "") + " " + (yardim ?? ""));
-            return HassasAlanRe.IsMatch(birlesik);
+            return HassasAlanRe.IsMatch(birlesik) || HassasAlanRe.IsMatch(Etiket(ad + " " + id + " " + yardim));
         }
 
         private static string KisaTip(ControlType ct) {
@@ -440,9 +432,27 @@ namespace Orkestra {
             return liste;
         }
 
-        // Her betik bir istek işler. Eylem, denetlenen pencereyi yeniden adıyla aramaz.
+        // UIA çağrısı kilitlense bile sunucu öldüğünde bu süreç de kapanır.
+        public static void SunucuyuIzle(int pid) {
+            var sunucu = Process.GetProcessById(pid);
+            if (sunucu.StartTime > Process.GetCurrentProcess().StartTime) throw new InvalidOperationException();
+            var izle = new Thread(() => {
+                sunucu.WaitForExit();
+                Environment.Exit(0);
+            });
+            izle.IsBackground = true;
+            izle.Start();
+        }
+
+        // Eylem sadece aynı isteğin denetlediği pencereyi kullanır.
         private static PencereBilgi seciliPencere;
+        public static string IstenenKimlik;
         private static uint panoNo;
+        public static void Temizle() {
+            seciliPencere = null;
+            panoNo = 0;
+            IstenenKimlik = null;
+        }
         public static string Karar(string surec, string baslik, string sinif, string eylem) {
             if (SifrePenceresiRe.IsMatch(Sade(baslik)) || SifrePenceresiRe.IsMatch(Sade(surec))) return "parola";
             if (eylem != "yaz" && eylem != "tus") return "serbest";
@@ -453,6 +463,9 @@ namespace Orkestra {
         }
 
         public static Dictionary<string, object> Denetle(string eylem, string ad, string tus, string kimlik, bool onayli) {
+            var istenen = IstenenKimlik;
+            Temizle();
+            IstenenKimlik = istenen;
             var win = PencereBul(ad);
             if (win == null || String.IsNullOrWhiteSpace(win.Surec)) return Hata("pencere_bulunamadi", "Hedef pencere doğrulanamadı.");
             var sinif = new StringBuilder(256);
@@ -475,6 +488,23 @@ namespace Orkestra {
             return null;
         }
 
+        public static string PencereDogrula(string kimlik, string surec, string baslik) {
+            var win = seciliPencere;
+            if (win == null) return "pencere_bulunamadi";
+            if (!String.IsNullOrEmpty(kimlik) && (kimlik != win.Hwnd + ":" + win.Pid || win.Baslik != baslik))
+                return "pencere_degisti";
+            if (!String.IsNullOrEmpty(surec)) {
+                if (!String.Equals(win.Surec, surec, StringComparison.OrdinalIgnoreCase)) return "pencere_bulunamadi";
+                if (win.AyniSurecSayisi != 1) return "secim_gerekli";
+                var sinif = new StringBuilder(256);
+                GetClassName(win.Hwnd, sinif, sinif.Capacity);
+                if (Karar(win.Surec, win.Baslik, sinif.ToString(), "yaz") != "serbest"
+                    || Regex.IsMatch(Sade(win.Surec), "^(nova|electron)$") || Regex.IsMatch(Sade(win.Baslik), @"^nova(?: · |$)|\bbank\b")
+                    || BankaOdemeRe.IsMatch(Sade(win.Baslik)) || BankaOdemeRe.IsMatch(Sade(win.Surec))) return "yasak_pencere";
+            }
+            return "";
+        }
+
         private static bool AyniPencere(PencereBilgi win) {
             if (win == null || win.Element.Current.Name != win.Baslik) return false;
             int pid;
@@ -484,6 +514,8 @@ namespace Orkestra {
 
         private static PencereBilgi PencereBul(string aranan) {
             if (seciliPencere != null) return seciliPencere;
+            // Kimlik biliniyorsa ada bakılmaz: aynı adı taşıyan ikinci pencere hedefin yerine geçemez.
+            if (!String.IsNullOrEmpty(IstenenKimlik)) return AcikPencereleriTopla().Find(p => p.Hwnd + ":" + p.Pid == IstenenKimlik);
             if (string.IsNullOrWhiteSpace(aranan)) return AcikPencereleriTopla().Find(p => p.OnPlanda);
             string sadeAranan = Sade(aranan.Trim());
             var pencereler = AcikPencereleriTopla();
@@ -494,13 +526,17 @@ namespace Orkestra {
                 terimler.AddRange(ekler);
             }
 
-            // 1. Tam eslesme (baslik veya surec)
+            // Uygulama adını taşıyan bir sekme, uygulamanın kendi penceresinin önüne geçmesin.
+            foreach (var p in pencereler) {
+                if (terimler.Contains(Sade(p.Surec))) {
+                    p.AyniSurecSayisi = pencereler.FindAll(w => w.Surec == p.Surec).Count;
+                    return p;
+                }
+            }
+            // 1. Tam başlık
             foreach (var p in pencereler) {
                 string b = Sade(p.Baslik);
-                string s = Sade(p.Surec);
-                foreach (var t in terimler) {
-                    if (b == t || s == t) return p;
-                }
+                if (terimler.Contains(b)) return p;
             }
 
             // 2. Alt dize eslesmesi (on plandaki pencereler liste basinda)
@@ -556,203 +592,279 @@ namespace Orkestra {
             return null;
         }
 
+        private class Tarama {
+            public List<OgeAday> Ogeler = new List<OgeAday>();
+            public bool Eksik;
+            public int Ziyaret;
+        }
+
+        // Tek UIA geçişi. Her özellik için ayrı süreçler arası çağrı yapma.
+        private static Tarama Tara(AutomationElement root, Stopwatch saat) {
+            var cache = new CacheRequest();
+            foreach (var prop in new AutomationProperty[] {
+                AutomationElement.NameProperty, AutomationElement.AutomationIdProperty, AutomationElement.HelpTextProperty,
+                AutomationElement.IsEnabledProperty, AutomationElement.IsOffscreenProperty, AutomationElement.IsPasswordProperty,
+                AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty,
+                AutomationElement.IsInvokePatternAvailableProperty, AutomationElement.IsSelectionItemPatternAvailableProperty,
+                AutomationElement.IsTogglePatternAvailableProperty, AutomationElement.IsExpandCollapsePatternAvailableProperty
+            }) cache.Add(prop);
+
+            var sonuc = new Tarama();
+            var walker = TreeWalker.ControlViewWalker;
+            var kuyruk = new Queue<OgeAday>();
+            kuyruk.Enqueue(new OgeAday { Element = root });
+            for (int derinlik = 1; kuyruk.Count > 0; derinlik++) {
+                for (int kalan = kuyruk.Count; kalan > 0; kalan--) {
+                    var ust = kuyruk.Dequeue();
+                    try {
+                        var node = walker.GetFirstChild(ust.Element, cache);
+                        while (node != null) {
+                            if (derinlik > MAX_DEPTH || sonuc.Ziyaret >= MAX_VISITED || saat.ElapsedMilliseconds >= WALK_BUDGET_MS) {
+                                sonuc.Eksik = true;
+                                return sonuc;
+                            }
+                            var bilgi = node.Cached;
+                            var oge = new OgeAday { Element = node, Ust = ust, Sira = ++sonuc.Ziyaret };
+                            kuyruk.Enqueue(oge);
+                            if (bilgi.IsEnabled && !bilgi.IsOffscreen) {
+                                oge.Tip = KisaTip(bilgi.ControlType);
+                                oge.Ad = bilgi.Name ?? "";
+                                oge.Id = bilgi.AutomationId ?? "";
+                                oge.Yardim = bilgi.HelpText ?? "";
+                                oge.Kutu = bilgi.BoundingRectangle;
+                                oge.Parola = bilgi.IsPassword;
+                                oge.Etkin = (bool)node.GetCachedPropertyValue(AutomationElement.IsInvokePatternAvailableProperty)
+                                    || (bool)node.GetCachedPropertyValue(AutomationElement.IsSelectionItemPatternAvailableProperty)
+                                    || (bool)node.GetCachedPropertyValue(AutomationElement.IsTogglePatternAvailableProperty)
+                                    || (bool)node.GetCachedPropertyValue(AutomationElement.IsExpandCollapsePatternAvailableProperty);
+                                if (oge.Ad.Length > 0 || oge.Id.Length > 0 || oge.Metin || oge.Parola) sonuc.Ogeler.Add(oge);
+                            }
+                            node = walker.GetNextSibling(node, cache);
+                        }
+                    } catch { sonuc.Eksik = true; }
+                }
+            }
+            return sonuc;
+        }
+
+        private static Tarama Tara(AutomationElement root) {
+            var saat = Stopwatch.StartNew();
+            var ilk = Tara(root, saat);
+            // Chromium erişilebilirlik sağlayıcısını ilk okumada uyandırabilir.
+            if (!ilk.Eksik && ilk.Ziyaret < 25 && saat.ElapsedMilliseconds < 700) {
+                Thread.Sleep(700 - (int)saat.ElapsedMilliseconds);
+                return Tara(root, saat);
+            }
+            return ilk;
+        }
+
+        private static readonly Regex Ayir = new Regex(@"[^\p{L}\p{Nd}]+");
+        private static readonly Regex Ek = new Regex(@"^(?:lar|ler)?(?:im|um|imiz|umuz|i|u|si|su)?(?:n?[aeiu]|y[aeiu]|n?[dt][ae]n?)?$");
+        private static readonly Regex Tur = new Regex(@"^(?:sekme|menu|dugme|buton|liste|sohbet)(?:si|su|sine|sina|sunu|sini|ne|na|me|ma|mi|mu|m|u|i|une|una|ume|uma|ine|ini)?$");
+        private static bool SozcukAyni(string a, string b) {
+            if (a == b) return true;
+            if (a.Length > b.Length) return SozcukAyni(b, a);
+            return a.Length >= 4 && b.StartsWith(a, StringComparison.Ordinal) && Ek.IsMatch(b.Substring(a.Length));
+        }
+
+        // Adı sırasız karşılaştır. Başka bir eylem ekleyen "Çal X", "X'e ekle" gibi denetimler X değildir.
+        private static List<string> ArananSozcukler(string hedef) {
+            var aranan = new List<string>(Ayir.Split(hedef));
+            aranan.RemoveAll(s => s.Length == 0);
+            if (aranan.Count > 1 && Tur.IsMatch(aranan[aranan.Count - 1])) aranan.RemoveAt(aranan.Count - 1);
+            return aranan;
+        }
+
+        private static int Eslesme(OgeAday oge, string hedef, List<string> aranan) {
+            string ad = Sade(oge.Ad).Trim();
+            if (ad == hedef || Sade(oge.Id) == hedef) return 4;
+            if (aranan.Count == 0) return 0;
+            var kalan = new List<string>(Ayir.Split(ad));
+            kalan.RemoveAll(s => s.Length == 0);
+            foreach (var kelime in aranan) {
+                int i = kalan.FindIndex(s => SozcukAyni(kelime, s));
+                if (i < 0) return 0;
+                kalan.RemoveAt(i);
+            }
+            if (kalan.Exists(s => Regex.IsMatch(s, @"^(?:cal|calmayi|oynat|baslat|ekle|duraklat|play|add|pause|more|secenekler|fazla|shuffle|karistir)$"))) return 0;
+            if (kalan.Count > 0 && aranan.Count == 1 && aranan[0].Length < 3) return 0;
+            return kalan.Count == 0 ? 3 : 2;
+        }
+
+        private static int Oncelik(OgeAday a) {
+            switch (a.Tip) {
+                case "MenuItem": case "TabItem": case "TreeItem": case "Edit": case "ComboBox": return 50;
+                case "Button": case "Hyperlink": case "CheckBox": case "RadioButton": return 40;
+                case "ListItem": case "DataItem": return a.Etkin ? 35 : 15;
+                default: return a.Etkin ? 30 : 0;
+            }
+        }
+
+        private static Dictionary<string, object> OgeBilgisi(OgeAday a, bool oku) {
+            var d = new Dictionary<string, object>();
+            d["tip"] = a.Tip;
+            d["ad"] = Kisalt(a.Ad, MAX_TEXT);
+            if (a.Id.Length > 0) d["id"] = Kisalt(a.Id, MAX_TEXT);
+            var kutu = KutuSozluk(a.Kutu);
+            if (kutu != null) d["kutu"] = kutu;
+            if (HassasAlanMi(a.Parola, a.Ad, a.Id, a.Yardim)) d["parola"] = true;
+            else if (oku && a.Metin) {
+                string val = MetinOkuGuvenli(a.Element, a.Element.Cached.ControlType, a.Parola, a.Ad, a.Id, a.Yardim);
+                if (!string.IsNullOrEmpty(val)) d["metin"] = val;
+            }
+            return d;
+        }
+
         public static Dictionary<string, object> Incele(string pencereAdi) {
+            return Incele(pencereAdi, "");
+        }
+
+        public static Dictionary<string, object> Incele(string pencereAdi, string hedef) {
             var win = PencereBul(pencereAdi);
-            if (win == null) {
-                return Hata("pencere_bulunamadi", "Hedef pencere bulunamadı.");
-            }
+            if (win == null) return Hata("pencere_bulunamadi", "Hedef pencere bulunamadı.");
             if (TarayiciOdemeBankaMi(win.Surec, win.Baslik)) {
-                return OnayGerekli("tarayici_odeme_banka", win.Baslik, win.Surec, null, "Tarayıcıda ödeme veya banka sayfası algılandı; onay kartı gerekli.");
+                return OnayGerekli("tarayici_odeme_banka", win.Baslik, win.Surec, null, "Tarayıcıda ödeme veya banka sayfası algılandı.");
             }
 
+            var tarama = Tara(win.Element);
+            string aranan = Sade(hedef).Trim();
+            var adaylar = aranan.Length > 0 ? HedefOgeleriBul(tarama, aranan, false, true) : null;
+            var gorulen = new HashSet<string>();
+            var alan = win.Element.Current.BoundingRectangle;
+            foreach (var a in tarama.Ogeler) {
+                a.Puan = a.Puan * 1000 + Oncelik(a);
+                if (adaylar != null && adaylar.Contains(a)) a.Puan += 5000;
+                if (!gorulen.Add(a.Tip + ":" + a.Ad)) a.Puan -= 60;
+                if (a.Etkin && !alan.IsEmpty && !a.Kutu.IsEmpty && a.Kutu.X < alan.X + alan.Width * 0.25) a.Puan += 15;
+            }
+            tarama.Ogeler.Sort((a,b) => a.Puan != b.Puan ? b.Puan.CompareTo(a.Puan) : a.Sira.CompareTo(b.Sira));
             var ogeler = new List<object>();
-            var walker = TreeWalker.ControlViewWalker;
-            var sw = Stopwatch.StartNew();
-            var kuyruk = new Queue<KeyValuePair<AutomationElement, int>>();
-            kuyruk.Enqueue(new KeyValuePair<AutomationElement, int>(win.Element, 0));
-            int ziyaret = 0;
-            bool kesildi = false;
-
-            while (kuyruk.Count > 0) {
-                if (ogeler.Count >= MAX_CONTROLS || ziyaret >= MAX_VISITED || sw.ElapsedMilliseconds >= WALK_BUDGET_MS) {
-                    kesildi = true;
-                    break;
-                }
-                var cur = kuyruk.Dequeue();
-                AutomationElement node = cur.Key;
-                int depth = cur.Value;
-                ziyaret++;
-
-                if (depth > 0) {
-                    try {
-                        bool offscreen = node.Current.IsOffscreen;
-                        bool enabled = node.Current.IsEnabled;
-                        if (!offscreen && enabled) {
-                            ControlType ct = node.Current.ControlType;
-                            string ad = Kisalt(node.Current.Name ?? "", MAX_TEXT);
-                            string id = Kisalt(node.Current.AutomationId ?? "", MAX_TEXT);
-                            string yardim = node.Current.HelpText ?? "";
-                            bool isPwd = node.Current.IsPassword;
-                            bool metinAlani = (ct == ControlType.Edit || ct == ControlType.Document);
-
-                            if (!string.IsNullOrEmpty(ad) || metinAlani) {
-                                var item = new Dictionary<string, object>();
-                                item["tip"] = KisaTip(ct);
-                                item["ad"] = ad;
-                                if (!string.IsNullOrEmpty(id)) item["id"] = id;
-                                var kutu = KutuSozluk(node.Current.BoundingRectangle);
-                                if (kutu != null) item["kutu"] = kutu;
-                                if (isPwd) {
-                                    item["parola"] = true;
-                                } else if (metinAlani) {
-                                    string val = MetinOkuGuvenli(node, ct, isPwd, ad, id, yardim);
-                                    if (!string.IsNullOrEmpty(val)) item["metin"] = val;
-                                }
-                                ogeler.Add(item);
-                            }
-                        }
-                    } catch { }
-                }
-
-                if (depth < MAX_DEPTH) {
-                    try {
-                        AutomationElement child = walker.GetFirstChild(node);
-                        while (child != null) {
-                            kuyruk.Enqueue(new KeyValuePair<AutomationElement, int>(child, depth + 1));
-                            child = walker.GetNextSibling(child);
-                        }
-                    } catch { }
-                }
+            foreach (var a in tarama.Ogeler) {
+                if (ogeler.Count == MAX_CONTROLS) break;
+                ogeler.Add(OgeBilgisi(a, true));
             }
-
-            var pencereObj = new Dictionary<string, object>();
             if (!AyniPencere(win)) return Hata("odak_alinamadi", "Pencere değişti.");
-            pencereObj["baslik"] = win.Baslik;
-            pencereObj["surec"] = win.Surec;
-            pencereObj["pid"] = win.Pid;
-
-            var res = new Dictionary<string, object>();
-            res["ok"] = true;
-            res["pencere"] = pencereObj;
-            res["ogeler"] = ogeler;
-            res["kesildi"] = kesildi;
-            return res;
+            var p = new Dictionary<string, object> { {"baslik", win.Baslik}, {"surec", win.Surec}, {"pid", win.Pid} };
+            return new Dictionary<string, object> {
+                {"ok", true}, {"pencere", p}, {"ogeler", ogeler}, {"toplam", tarama.Ogeler.Count},
+                {"ziyaret", tarama.Ziyaret}, {"kesildi", tarama.Eksik || tarama.Ogeler.Count > MAX_CONTROLS}
+            };
         }
 
-        private static List<OgeAday> HedefOgeleriBul(AutomationElement root, string hedef, bool yalnizMetin) {
-            string sadeHedef = string.IsNullOrWhiteSpace(hedef) ? "" : Sade(hedef.Trim());
-            var tamEslesen = new List<OgeAday>();
-            var parcaEslesen = new List<OgeAday>();
-            var walker = TreeWalker.ControlViewWalker;
-            var sw = Stopwatch.StartNew();
-            var kuyruk = new Queue<KeyValuePair<AutomationElement, int>>();
-            kuyruk.Enqueue(new KeyValuePair<AutomationElement, int>(root, 0));
-            int ziyaret = 0;
-
-            while (kuyruk.Count > 0 && ziyaret < MAX_VISITED && sw.ElapsedMilliseconds < WALK_BUDGET_MS) {
-                var cur = kuyruk.Dequeue();
-                AutomationElement node = cur.Key;
-                int depth = cur.Value;
-                ziyaret++;
-
-                if (depth > 0) {
-                    try {
-                        if (!node.Current.IsOffscreen && node.Current.IsEnabled) {
-                            ControlType ct = node.Current.ControlType;
-                            bool metinAlani = (ct == ControlType.Edit || ct == ControlType.Document);
-                            string ad = Kisalt(node.Current.Name ?? "", MAX_TEXT);
-                            string id = Kisalt(node.Current.AutomationId ?? "", MAX_TEXT);
-                            string yardim = node.Current.HelpText ?? "";
-                            bool isPwd = node.Current.IsPassword;
-                            Rect rect = node.Current.BoundingRectangle;
-
-                            bool uygun = false;
-                            bool tam = false;
-                            if (string.IsNullOrEmpty(sadeHedef)) {
-                                if (yalnizMetin && metinAlani) {
-                                    uygun = true;
-                                    tam = true;
-                                }
-                            } else if (!yalnizMetin || metinAlani || ct == ControlType.ComboBox) {
-                                string sAd = Sade(ad);
-                                string sId = Sade(id);
-                                if (sAd == sadeHedef || (!string.IsNullOrEmpty(sId) && sId == sadeHedef)) {
-                                    uygun = true;
-                                    tam = true;
-                                } else if ((!string.IsNullOrEmpty(sAd) && sAd.Contains(sadeHedef)) || (!string.IsNullOrEmpty(sId) && sId.Contains(sadeHedef))) {
-                                    uygun = true;
-                                }
-                            }
-
-                            if (uygun) {
-                                var aday = new OgeAday {
-                                    Element = node,
-                                    Tip = KisaTip(ct),
-                                    Ad = ad,
-                                    Id = id,
-                                    Kutu = rect,
-                                    Parola = isPwd,
-                                    Yardim = yardim
-                                };
-                                if (tam) tamEslesen.Add(aday);
-                                else parcaEslesen.Add(aday);
-                            }
-                        }
-                    } catch { }
-                }
-
-                if (depth < MAX_DEPTH) {
-                    try {
-                        AutomationElement child = walker.GetFirstChild(node);
-                        while (child != null) {
-                            kuyruk.Enqueue(new KeyValuePair<AutomationElement, int>(child, depth + 1));
-                            child = walker.GetNextSibling(child);
-                        }
-                    } catch { }
-                }
+        /** Başlık çubuğundaki pencere menüsü (Taşı, Kapat) sayfadaki seçenek değildir; Türkçede adı "Sistem"dir. */
+        private static bool PencereMenusuMu(OgeAday a) {
+            if (a.Tip != "MenuItem" && a.Tip != "MenuBar") return false;
+            for (var o = a; o != null; o = o.Ust) {
+                if (o.Id == "SystemMenuBar" || o.Tip == "TitleBar") return true;
             }
-
-            var secilen = tamEslesen.Count > 0 ? tamEslesen : parcaEslesen;
-            // Ayni adli bir butonun icindeki Text cocugunu tekil aday olarak birlestir.
-            if (secilen.Count > 1 && !yalnizMetin) {
-                var etkilesimli = new List<OgeAday>();
-                foreach (var a in secilen) {
-                    if (a.Tip != "Text") etkilesimli.Add(a);
-                }
-                if (etkilesimli.Count == 1) {
-                    bool hepsiIcinde = true;
-                    Rect dis = etkilesimli[0].Kutu;
-                    foreach (var a in secilen) {
-                        if (a == etkilesimli[0]) continue;
-                        if (a.Tip != "Text" || dis.IsEmpty || a.Kutu.IsEmpty || !dis.IntersectsWith(a.Kutu)) {
-                            hepsiIcinde = false;
-                            break;
-                        }
-                    }
-                    if (hepsiIcinde) return etkilesimli;
-                }
-            }
-            return secilen;
+            return false;
         }
 
-        private static void PencereyiOneGetir(IntPtr hwnd) {
-            if (hwnd == IntPtr.Zero) return;
+        private static List<OgeAday> HedefOgeleriBul(Tarama tarama, string hedef, bool yaz, bool sadeceGoster = false) {
+            string aranan = Sade(hedef).Trim();
+            if (tarama.Eksik && !sadeceGoster) return null; // Görülmeyen ikinci bir aday olabilir.
+            var sozcukler = ArananSozcukler(aranan);
+            var adaylar = new List<OgeAday>();
+            int enIyi = 0;
+            foreach (var a in tarama.Ogeler) {
+                if (yaz && !a.Metin && a.Tip != "ComboBox" && !a.Parola) continue;
+                if (yaz && aranan.Length == 0) {
+                    if (a.Metin) adaylar.Add(a);
+                    continue;
+                }
+                int puan = Eslesme(a, aranan, sozcukler);
+                a.Puan = puan;
+                if (puan == 0) continue;
+                if (!yaz && a.Etkin) puan += 10;
+                if (puan < enIyi) continue;
+                if (puan > enIyi) { adaylar.Clear(); enIyi = puan; }
+                // Aynı satırın iç içe yinelenen etiketleri tek hedef, komşu satırlar ayrı kalır.
+                bool tekrar = false;
+                for (var ust = a.Ust; ust != null; ust = ust.Ust) {
+                    if (ust.Ad == a.Ad && a.Ad.Length > 0 && adaylar.Contains(ust)
+                        && (ust.Tip == "DataItem" || ust.Tip == "ListItem" || !a.Etkin)) { tekrar = true; break; }
+                }
+                if (!tekrar) adaylar.Add(a);
+            }
+            if (adaylar.Count > 1) {
+                var sayfadakiler = adaylar.FindAll(a => !PencereMenusuMu(a));
+                if (sayfadakiler.Count > 0) return sayfadakiler;
+            }
+            return adaylar;
+        }
+
+        private static Dictionary<string, object> TaramaEksik() {
+            return Hata("tarama_eksik", "Tüm adayları kontrol edemedim. İşlem yapmadım.");
+        }
+
+        /** Windows arkadaki sürecin isteğini sessizce reddeder; boş bir fare olayı hakkı verir. Pencere öne geldi mi bakılır. */
+        private static bool PencereyiOneGetir(IntPtr hwnd) {
+            if (hwnd == IntPtr.Zero) return false;
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
-            Thread.Sleep(50);
+            for (int i = 0; i < 6; i++) {
+                if (OndeMi(hwnd)) return true;
+                var bos = new INPUT[1];
+                bos[0].type = INPUT_MOUSE;
+                bos[0].u.mi.dwFlags = 0x0001;
+                SendInput(1, bos, Marshal.SizeOf(typeof(INPUT)));
+                SetForegroundWindow(hwnd);
+                Thread.Sleep(60);
+            }
+            return OndeMi(hwnd);
         }
 
-        private static void FareIleTikla(Rect kutu) {
-            int cx = (int)Math.Round(kutu.X + kutu.Width / 2.0);
-            int cy = (int)Math.Round(kutu.Y + kutu.Height / 2.0);
-            SetCursorPos(cx, cy);
-            Thread.Sleep(25);
-            var inputs = new INPUT[2];
-            inputs[0].type = INPUT_MOUSE;
-            inputs[0].u.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
-            inputs[1].type = INPUT_MOUSE;
-            inputs[1].u.mi.dwFlags = MOUSEEVENTF_LEFTUP;
-            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+        private static bool AyniOge(OgeAday a) {
+            var bilgi = a.Element.Current;
+            return bilgi.IsEnabled && !bilgi.IsOffscreen && bilgi.Name == a.Ad && bilgi.AutomationId == a.Id
+                && bilgi.HelpText == a.Yardim && bilgi.IsPassword == a.Parola && KisaTip(bilgi.ControlType) == a.Tip;
+        }
+
+        private static string Durum(OgeAday a) {
+            var el = a.Element;
+            return el.Current.Name + "|" + el.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty, true)
+                + "|" + el.GetCurrentPropertyValue(TogglePattern.ToggleStateProperty, true)
+                + "|" + el.GetCurrentPropertyValue(ExpandCollapsePattern.ExpandCollapseStateProperty, true);
+        }
+
+        private static HashSet<string> Etiketler(Tarama tarama) {
+            // Değerleri okumadan, sayaç ve oynatma süresi gibi hareketli sayıları yok sayarak karşılaştır.
+            var adlar = new HashSet<string>();
+            foreach (var a in tarama.Ogeler) {
+                if (a.Ad.Length > 0 && !a.Parola && !a.Metin && (a.Etkin || a.Tip == "Text"))
+                    adlar.Add(a.Tip + ":" + Regex.Replace(Kisalt(a.Ad, MAX_TEXT), @"\d+", "#"));
+            }
+            return adlar;
+        }
+
+        // Mağaza uygulaması arkadan basılınca kendini öne atar; operatörün penceresi hemen geri verilir.
+        // Basışın açtığı başka bir pencereye (iletişim kutusu, tarayıcı) dokunulmaz.
+        private static void OndekiniGeriVer(IntPtr onceki, IntPtr hedef, int sureMs) {
+            if (onceki == IntPtr.Zero || onceki == hedef) return;
+            var saat = Stopwatch.StartNew();
+            do {
+                if (GetForegroundWindow() == hedef) { PencereyiOneGetir(onceki); return; }
+                Thread.Sleep(10);
+            } while (saat.ElapsedMilliseconds < sureMs);
+        }
+
+        private static bool Degisti(PencereBilgi win, OgeAday a, string once, Tarama ilk) {
+            // Invoke yalnızca isteğin iletildiğini bildirir. Yeni pencereye veya alana giriş gönderilmez.
+            for (int i = 0; i < 4; i++) {
+                Thread.Sleep(100);
+                try {
+                    int pid;
+                    GetWindowThreadProcessId(win.Hwnd, out pid);
+                    if (win.Pid != pid) return false;
+                    if (win.Element.Current.Name != win.Baslik || Durum(a) != once) return true;
+                } catch (ElementNotAvailableException) { break; }
+                catch { return false; }
+            }
+            // Bazı tek sayfa uygulamalarında düğme ve başlık sabit, sadece içerik değişir.
+            try {
+                if (!AyniPencere(win)) return false;
+                var son = Tara(win.Element, Stopwatch.StartNew());
+                return !son.Eksik && AyniPencere(win) && !Etiketler(ilk).SetEquals(Etiketler(son));
+            } catch { return false; }
         }
 
         // Yeni Not Defteri topluca gelen harfleri karistiriyor: harf harf, kisa arayla gider. Odak kayarsa durur.
@@ -830,7 +942,9 @@ namespace Orkestra {
                 return OnayGerekli("kritik_hedef", win.Baslik, win.Surec, hedef, "Bu öğeye tıklamak onay gerektirir.");
             }
 
-            var adaylar = HedefOgeleriBul(win.Element, hedef, false);
+            var ilk = Tara(win.Element);
+            var adaylar = HedefOgeleriBul(ilk, hedef, false);
+            if (adaylar == null) return TaramaEksik();
             if (adaylar.Count == 0) {
                 var h = Hata("hedef_bulunamadi", "Hedef öğe bulunamadı.");
                 h["pencere"] = win.Baslik;
@@ -840,14 +954,7 @@ namespace Orkestra {
                 var liste = new List<object>();
                 int limit = Math.Min(10, adaylar.Count);
                 for (int i = 0; i < limit; i++) {
-                    var a = adaylar[i];
-                    var d = new Dictionary<string, object>();
-                    d["tip"] = a.Tip;
-                    d["ad"] = a.Ad;
-                    if (!string.IsNullOrEmpty(a.Id)) d["id"] = a.Id;
-                    var kutu = KutuSozluk(a.Kutu);
-                    if (kutu != null) d["kutu"] = kutu;
-                    liste.Add(d);
+                    liste.Add(OgeBilgisi(adaylar[i], false));
                 }
                 var res = new Dictionary<string, object>();
                 res["ok"] = false;
@@ -859,13 +966,16 @@ namespace Orkestra {
             }
 
             var secili = adaylar[0];
-            if (TehlikeliMetinMi(secili.Ad) || TehlikeliMetinMi(secili.Id)) {
-                return OnayGerekli("kritik_oge", win.Baslik, win.Surec, secili.Ad, "Bu öğeye tıklamak onay gerektirir.");
-            }
+            if (HassasAlanMi(secili.Parola, secili.Ad, secili.Id, secili.Yardim))
+                return Hata("parola_reddedildi", "Hassas alana tıklanmadı.");
+            if (TehlikeliMetinMi(secili.Ad) || TehlikeliMetinMi(secili.Id) || TehlikeliMetinMi(secili.Yardim))
+                return OnayGerekli("kritik_oge", win.Baslik, win.Surec, Kisalt(secili.Ad, MAX_TEXT), "Bu öğeye tıklamak onay gerektirir.");
 
             string yontem = "";
             object pat;
-            if (!AyniPencere(win)) return Hata("odak_alinamadi", "Pencere değişti.");
+            string once = Durum(secili);
+            var ondeki = GetForegroundWindow();
+            if (!AyniPencere(win) || !AyniOge(secili)) return Hata("pencere_degisti", "Pencere veya öğe değişti.");
             if (secili.Element.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) {
                 ((InvokePattern)pat).Invoke();
                 yontem = "invoke";
@@ -875,21 +985,24 @@ namespace Orkestra {
             } else if (secili.Element.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) {
                 ((TogglePattern)pat).Toggle();
                 yontem = "toggle";
-            } else if (!secili.Kutu.IsEmpty && secili.Kutu.Width > 0 && secili.Kutu.Height > 0) {
-                PencereyiOneGetir(win.Hwnd);
-                FareIleTikla(secili.Kutu);
-                yontem = "fare";
+            } else if (secili.Element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat)
+                && ((ExpandCollapsePattern)pat).Current.ExpandCollapseState == ExpandCollapseState.Collapsed) {
+                ((ExpandCollapsePattern)pat).Expand();
+                yontem = "expand";
             } else {
-                var h = Hata("tiklanamadi", "Öğe desteklenen bir tıklama yöntemi veya sınır kutusu sunmuyor.");
+                var h = Hata("tiklanamadi", "Öğe arkadan tıklanamıyor.");
                 h["pencere"] = win.Baslik;
                 return h;
             }
 
+            OndekiniGeriVer(ondeki, win.Hwnd, 120);
             var ok = new Dictionary<string, object>();
             ok["ok"] = true;
             ok["pencere"] = win.Baslik;
             ok["surec"] = win.Surec;
-            ok["hedef"] = string.IsNullOrEmpty(secili.Ad) ? secili.Id : secili.Ad;
+            ok["hedef"] = Kisalt(string.IsNullOrEmpty(secili.Ad) ? secili.Id : secili.Ad, MAX_TEXT);
+            ok["degisti"] = Degisti(win, secili, once, ilk);
+            OndekiniGeriVer(ondeki, win.Hwnd, 0);
             ok["yontem"] = yontem;
             return ok;
         }
@@ -900,13 +1013,15 @@ namespace Orkestra {
             if (TarayiciOdemeBankaMi(win.Surec, win.Baslik)) {
                 return OnayGerekli("tarayici_odeme_banka", win.Baslik, win.Surec, hedef, "Tarayıcıda ödeme veya banka sayfası algılandı; onay kartı gerekli.");
             }
-            if (TehlikeliMetinMi(hedef) || TehlikeliMetinMi(metin)) {
+            // Yazılan söz işlem değildir; gönderen adım (Enter, Gönder düğmesi) ayrıca sorulur.
+            if (TehlikeliMetinMi(hedef)) {
                 return OnayGerekli("kritik_metin", win.Baslik, win.Surec, hedef, "Bu metin veya hedef onay gerektirir.");
             }
 
             OgeAday secili = null;
             if (!string.IsNullOrWhiteSpace(hedef)) {
-                var adaylar = HedefOgeleriBul(win.Element, hedef, false);
+                var adaylar = HedefOgeleriBul(Tara(win.Element), hedef, true);
+                if (adaylar == null) return TaramaEksik();
                 if (adaylar.Count == 0) {
                     var h = Hata("hedef_bulunamadi", "Yazılacak hedef alan bulunamadı.");
                     h["pencere"] = win.Baslik;
@@ -916,12 +1031,7 @@ namespace Orkestra {
                     var liste = new List<object>();
                     int limit = Math.Min(10, adaylar.Count);
                     for (int i = 0; i < limit; i++) {
-                        var a = adaylar[i];
-                        var d = new Dictionary<string, object>();
-                        d["tip"] = a.Tip;
-                        d["ad"] = a.Ad;
-                        if (!string.IsNullOrEmpty(a.Id)) d["id"] = a.Id;
-                        liste.Add(d);
+                        liste.Add(OgeBilgisi(adaylar[i], false));
                     }
                     var res = new Dictionary<string, object>();
                     res["ok"] = false;
@@ -936,14 +1046,14 @@ namespace Orkestra {
                 // Odakli oge ayni surecteyse ve metin alaniysa onu kullan.
                 try {
                     AutomationElement focused = AutomationElement.FocusedElement;
-                    if (focused != null && focused.Current.ProcessId == win.Pid) {
+                    if (focused != null && focused.Current.ProcessId == win.Pid && GetForegroundWindow() == win.Hwnd) {
                         ControlType fct = focused.Current.ControlType;
                         if (fct == ControlType.Edit || fct == ControlType.Document) {
                             secili = new OgeAday {
                                 Element = focused,
                                 Tip = KisaTip(fct),
-                                Ad = Kisalt(focused.Current.Name ?? "", MAX_TEXT),
-                                Id = Kisalt(focused.Current.AutomationId ?? "", MAX_TEXT),
+                                Ad = focused.Current.Name ?? "",
+                                Id = focused.Current.AutomationId ?? "",
                                 Kutu = focused.Current.BoundingRectangle,
                                 Parola = focused.Current.IsPassword,
                                 Yardim = focused.Current.HelpText ?? ""
@@ -953,7 +1063,8 @@ namespace Orkestra {
                 } catch { }
 
                 if (secili == null) {
-                    var metinAlanlari = HedefOgeleriBul(win.Element, null, true);
+                    var metinAlanlari = HedefOgeleriBul(Tara(win.Element), null, true);
+                    if (metinAlanlari == null) return TaramaEksik();
                     if (metinAlanlari.Count == 0) {
                         var h = Hata("hedef_bulunamadi", "Pencerede yazılabilir metin alanı bulunamadı.");
                         h["pencere"] = win.Baslik;
@@ -978,7 +1089,7 @@ namespace Orkestra {
                 h["pencere"] = win.Baslik;
                 return h;
             }
-            if (TehlikeliMetinMi(secili.Ad) || TehlikeliMetinMi(secili.Id)) {
+            if (TehlikeliMetinMi(secili.Ad) || TehlikeliMetinMi(secili.Id) || TehlikeliMetinMi(secili.Yardim)) {
                 return OnayGerekli("kritik_oge", win.Baslik, win.Surec, secili.Ad, "Bu alana yazmak onay gerektirir.");
             }
 
@@ -987,7 +1098,7 @@ namespace Orkestra {
             bool valueYazildi = false;
             // Belgede SetValue eski yaziyi siler (Not Defteri onceki notu geri acar); belgeye hep sona eklenir.
             bool belge = secili.Tip == KisaTip(ControlType.Document);
-            if (!AyniPencere(win)) return Hata("odak_alinamadi", "Pencere değişti.");
+            if (!AyniPencere(win) || !AyniOge(secili)) return Hata("pencere_degisti", "Pencere veya öğe değişti.");
             if (!belge && secili.Element.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) {
                 var vp = (ValuePattern)pat;
                 if (!vp.Current.IsReadOnly) {
@@ -1002,17 +1113,15 @@ namespace Orkestra {
             }
 
             if (!valueYazildi) {
-                PencereyiOneGetir(win.Hwnd);
+                if (!PencereyiOneGetir(win.Hwnd)) return Hata("odak_alinamadi", "Pencere öne getirilemedi; yazılmadı.");
                 bool odaklandi = false;
                 try {
                     secili.Element.SetFocus();
                     odaklandi = true;
                 } catch { }
-                if (!odaklandi && !secili.Kutu.IsEmpty && secili.Kutu.Width > 0 && secili.Kutu.Height > 0) {
-                    FareIleTikla(secili.Kutu);
-                }
                 Thread.Sleep(60);
-                if (GetForegroundWindow() != win.Hwnd || !AyniPencere(win)) {
+                if (!odaklandi || GetForegroundWindow() != win.Hwnd || !AyniPencere(win) || !AyniOge(secili)
+                    || !Automation.Compare(AutomationElement.FocusedElement, secili.Element)) {
                     var h = Hata("odak_alinamadi", "Pencere öne getirilemedi; hiçbir şey yazılmadı.");
                     h["pencere"] = win.Baslik;
                     return h;
@@ -1037,7 +1146,7 @@ namespace Orkestra {
             ok["ok"] = true;
             ok["pencere"] = win.Baslik;
             ok["surec"] = win.Surec;
-            ok["hedef"] = string.IsNullOrEmpty(secili.Ad) ? secili.Tip : secili.Ad;
+            ok["hedef"] = Kisalt(string.IsNullOrEmpty(secili.Ad) ? secili.Tip : secili.Ad, MAX_TEXT);
             ok["yontem"] = yontem;
             ok["uzunluk"] = metin.Length;
             return ok;
@@ -1134,20 +1243,21 @@ namespace Orkestra {
 }
 '@
 
-try {
-    if (-not ('Orkestra.UiOtomasyon' -as [type])) {
-        Add-Type -TypeDefinition $csCode -ReferencedAssemblies @('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')
-    }
+function Invoke-Ui($req) {
     $eylem = [string]$req.eylem
     if ($eylem -in @('incele', 'tikla', 'yaz', 'tus')) {
         $kimlik = if ($req.denetle) { '' } else { [string]$req.kimlik }
+        [Orkestra.UiOtomasyon]::IstenenKimlik = [string]$req.pencereKimligi
         $kontrol = [Orkestra.UiOtomasyon]::Denetle($eylem, [string]$req.pencere, [string]$req.kisayol, $kimlik, ($req.onayli -eq $true))
         if ($null -ne $kontrol) {
             if ($kontrol.terminal -and $req.kisayol -eq 'ctrl+v') {
                 $kontrol['pano'] = Get-Clipboard -Raw -Format Text
             }
-            Write-JsonOut $kontrol
-            exit 0
+            return $kontrol
+        }
+        $kod = [Orkestra.UiOtomasyon]::PencereDogrula([string]$req.pencereKimligi, [string]$req.beklenenSurec, [string]$req.pencere)
+        if ($kod) {
+            return @{ ok = $false; kod = $kod; hata = 'Hedef pencere tekil veya güvenli değil. Pencereyi seç.' }
         }
     }
     switch ($eylem) {
@@ -1155,7 +1265,7 @@ try {
             $sonuc = [Orkestra.UiOtomasyon]::Pencereler()
         }
         'incele' {
-            $sonuc = [Orkestra.UiOtomasyon]::Incele([string]$req.pencere)
+            $sonuc = [Orkestra.UiOtomasyon]::Incele([string]$req.pencere, [string]$req.hedef)
         }
         'tikla' {
             $sonuc = [Orkestra.UiOtomasyon]::Tikla([string]$req.pencere, [string]$req.hedef)
@@ -1176,7 +1286,46 @@ try {
             $sonuc = @{ ok = $false; kod = 'bilinmeyen_eylem'; hata = 'Desteklenmeyen eylem.' }
         }
     }
-    Write-JsonOut $sonuc
-} catch {
-    Write-JsonOut @{ ok = $false; kod = 'uia_hatasi'; hata = $_.Exception.Message }
+    return $sonuc
+}
+
+function Invoke-Istek([string]$veri, [string]$id) {
+    try {
+        $raw = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($veri))
+        $req = ConvertFrom-Json -InputObject $raw
+    } catch {
+        return @{ ok = $false; kod = 'gecersiz_istek'; hata = 'JSON girdi cozulmedi.' }
+    }
+    try {
+        $sonuc = Invoke-Ui $req
+    } catch {
+        $sonuc = @{ ok = $false; kod = 'uia_hatasi'; hata = $_.Exception.Message }
+    } finally {
+        [Orkestra.UiOtomasyon]::Temizle()
+    }
+    if ($id) { return @{ id = $id; eylem = $req.eylem; sonuc = $sonuc } }
+    return $sonuc
+}
+
+if (-not ('Orkestra.UiOtomasyon' -as [type])) {
+    Add-Type -TypeDefinition $csCode -ReferencedAssemblies @('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')
+}
+$utf8 = New-Object Text.UTF8Encoding($false)
+if ($PSCmdlet.ParameterSetName -eq 'Isci') {
+    [Orkestra.UiOtomasyon]::SunucuyuIzle($SunucuPid)
+    $okur = [IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8)
+    $yazar = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), $utf8)
+    $yazar.AutoFlush = $true
+    while ($null -ne ($satir = $okur.ReadLine())) {
+        if ($satir -notmatch '^([0-9a-f-]{36}) (.+)$') { exit 1 }
+        $yazar.WriteLine((ConvertTo-Json -InputObject (Invoke-Istek $Matches[2] $Matches[1]) -Depth 9 -Compress))
+    }
+} else {
+    $json = ConvertTo-Json -InputObject (Invoke-Istek $PayloadBase64 '') -Depth 8 -Compress
+    if (-not [string]::IsNullOrWhiteSpace($OutFile)) {
+        [IO.File]::WriteAllText($OutFile, $json, $utf8)
+    } else {
+        [Console]::OutputEncoding = $utf8
+        [Console]::Out.Write($json)
+    }
 }

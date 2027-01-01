@@ -12,6 +12,12 @@ import { cliGunlugunuSadele, limitMetniniCoz, ONAY_REDDI_METNI, yedekCalistir, y
 
 const { sorgu, spawn, execFile } = vi.hoisted(() => ({ sorgu: vi.fn(), spawn: vi.fn(), execFile: vi.fn() }));
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: sorgu }));
+// TEMP deponun içinde olsa da Git dışı örnekler üst deponun .git dizinini devralmasın.
+vi.mock('node:fs', async (oku) => {
+  const fs = await oku<typeof import('node:fs')>();
+  const depo = (await import('node:path')).resolve('.git');
+  return { ...fs, existsSync: (yol: import('node:fs').PathLike) => yol !== depo && fs.existsSync(yol) };
+});
 vi.mock('node:child_process', async (gercek) => ({
   ...await gercek<typeof import('node:child_process')>(), spawn, execFile,
 }));
@@ -108,7 +114,7 @@ describe('Yedek şerit', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
-    rmSync(kok, { recursive: true, force: true });
+    rmSync(kok, { recursive: true, force: true, maxRetries: 10 });
   });
 
   function junctionMumkun() {
@@ -500,8 +506,9 @@ describe('Yedek şerit', () => {
       await kapanis;
     }
     expect(baslat).toHaveBeenCalledOnce();
-    expect(is.state).toBe('closed');
-    expect(manager.getAkis(is.id)?.at(-1)?.metin).toContain('devredildi');
+    // Panel kapanırken süren iş kaybolmaz: "yarıda kaldı" diye saklanır.
+    expect(is.state).toBe(islem === 'close' ? 'closed' : 'yarida');
+    expect(manager.getAkis(is.id)?.at(-1)?.metin).toContain(islem === 'close' ? 'devredildi' : 'yarıda kaldı');
   });
 
   it.skipIf(process.platform !== 'win32')('yedek iptali Windows süreç ağacını kapatır ve taskkill yanıtı yerine süreç çıkışını bekler', async () => {
@@ -573,7 +580,10 @@ describe('Yedek şerit', () => {
     expect(sorgu).not.toHaveBeenCalled();
     yuzde = 60;
     await manager.claudeUsage();
-    await vi.waitFor(() => expect(sorguGirdisi).toHaveBeenCalledExactlyOnceWith('Kuyruktaki takip'));
+    await vi.waitFor(() => expect(sorguGirdisi).toHaveBeenCalledOnce());
+    // Yedek rapor vermediyse hiç işlenmemiş ilk istek de Claude'a gider.
+    expect(sorguGirdisi.mock.calls[0]![0]).toMatch(/^Kuyruktaki takip\n\nYarım kalan turun/);
+    expect(sorguGirdisi.mock.calls[0]![0]).toContain('İlk satır');
   });
 
   it('limit tarafından reddedilen denetim turunun notunu ilk başarılı Claude turuna kadar saklar', async () => {
@@ -643,7 +653,7 @@ describe('Yedek şerit', () => {
       rol: 'kod',
       gorev: 'Örnek doğrudan görev',
       proje: klasor,
-      durum: 'durduruldu' as unknown as IsDurumu,
+      durum: 'durduruldu',
       basladi: new Date(sabah).toISOString(),
       bitti: new Date(sabah + 5_000).toISOString(),
       cikis: 0,
@@ -660,7 +670,7 @@ describe('Yedek şerit', () => {
     });
     const durum = merkez.anlik(sabah + 10_000);
     expect(durum.uyarilar.filter((u) => u.tur === 'serit-basarisiz')).toEqual([]);
-    expect(durum.isler.find((x) => x.id === durdurulanDefterIsi.id)?.durum).toBe('kapali');
+    expect(durum.isler.find((x) => x.id === durdurulanDefterIsi.id)?.durum).toBe('durduruldu');
     merkez.kapat();
   });
 

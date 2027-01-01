@@ -57,3 +57,14 @@ export class BostaIzleyici extends EventEmitter<{ aktif: []; bosta: [] }> {
     this.kontrol = undefined;
   }
 }
+
+/** Zamanı gelecek plan, hatırlatma ya da zamanlayıcı varken sunucu boşta kapanmaz; kapanırsa kimse haber veremez. */
+export function zamanliBekleyenVarMi(
+  merkez: { bekleyenPlanVarMi(): boolean },
+  hatirlatmalar: { listele(): readonly unknown[] },
+  katalog: { bekleyenZamanlayici(): number },
+): boolean {
+  if (merkez.bekleyenPlanVarMi() || katalog.bekleyenZamanlayici() > 0) return true;
+  // Dosya okunamıyorsa hatırlatma zaten gösterilemez; açık kalmanın yararı yok, hata da sunucuyu düşürmesin.
+  try { return hatirlatmalar.listele().length > 0; } catch { return false; }
+}

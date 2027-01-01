@@ -1,0 +1,490 @@
+/* Kurtarma yüzeyi: sessiz iş satırı, bağlam cam kartı, katlanan cevaplanmış onaylar,
+   otomatik duraklatılan zamanlı görev nedeni. Kurallar: docs/TASARIM-CAM.md */
+
+/* ==========================================================================
+   1. SESSİZ İŞ SATIRI (iş satırında ve sohbet üstünde tek satır, sakin)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .uygulama #sag .is .is-sessiz {
+  grid-area: sessiz;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 2px 0 0;
+  color: var(--r-amber);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sag .is .is-sessiz[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sag .is .is-sessiz::before,
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-sessiz::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sag .is .is-sessiz[data-tur="arac"],
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-sessiz[data-tur="arac"] {
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sag .is .is-sessiz[data-tur="arac"]::before,
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-sessiz[data-tur="arac"]::before {
+  background: var(--r-mavi);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sag .is[data-teslim="false"] .is-dugme:has(.is-sessiz:not([hidden])) {
+  grid-template-areas: "ajan durum sure" "gorev gorev gorev" "meta meta meta" "sessiz sessiz sessiz";
+}
+
+html.inci.kobalt[data-tema] .uygulama #sag .is[data-teslim="false"]:has(.is-hizli-durdur:not([hidden])) .is-sessiz {
+  margin-right: 44px;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-sessiz {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 2px 0 0;
+  color: var(--r-amber);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-sessiz[hidden] {
+  display: none;
+}
+
+/* ==========================================================================
+   2. BAĞLAM DÜĞMESİ VE KÜÇÜK CAM KART (#sohbet-baglam, #baglam-karti)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .uygulama .sohbet-olcum {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0;
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .uygulama .sohbet-olcum[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ust #sohbet-baglam {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  box-shadow: none;
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: scale var(--h-uzun) var(--h-yay), background-color var(--h-hizli) ease, color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ust #sohbet-baglam:hover {
+  background: var(--m-dolgu-3);
+  color: #ffffff;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ust #sohbet-baglam:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+/* 44px dokunma alanı */
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ust #sohbet-baglam::after {
+  content: "";
+  position: absolute;
+  inset: -10px -4px;
+  border-radius: var(--k-hap);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ust #sohbet-baglam[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti {
+  position: fixed;
+  z-index: 42;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-cam-kalin);
+  backdrop-filter: var(--m-blur);
+  -webkit-backdrop-filter: var(--m-blur);
+  box-shadow: var(--m-kenar), var(--m-golge);
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  transform-origin: top left;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    transform var(--h-uzun) var(--h-yay),
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti[hidden] {
+  display: none;
+  opacity: 0;
+  transform: translateY(-6px) scale(.97);
+  pointer-events: none;
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    transform var(--h-hizli) var(--h-cikis),
+    display var(--h-hizli) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] #baglam-karti:not([hidden]) {
+    opacity: 0;
+    transform: translateY(-8px) scale(.94);
+  }
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-ust {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-govde {
+  display: grid;
+  gap: 12px;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-baslik {
+  margin: 0;
+  font: var(--t-ana);
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-kapat {
+  --govde: var(--d-cam);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k-hap);
+  background-color: transparent;
+  background-image: var(--c-isik), var(--govde);
+  background-repeat: no-repeat;
+  background-size: auto;
+  background-position: 0 0;
+  box-shadow: var(--c-halka), var(--c-dip);
+  color: var(--y-1);
+  font: var(--t-bolum);
+  line-height: 1;
+  cursor: pointer;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-kapat::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: var(--k-hap);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-kapat:hover {
+  --govde: var(--d-cam-ust);
+  --parilti: 64%;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-kapat:active {
+  scale: .96;
+  transition-duration: 90ms;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-kapat:focus-visible {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: 2px;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-ozet {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-yuzde {
+  font: var(--t-baslik);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-token {
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-kart-bos {
+  margin: 0;
+  font: var(--t-govde);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-bar-kap {
+  position: relative;
+  padding: 5px 0;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--k-hap);
+  background: var(--m-dolgu-2);
+  gap: 1px;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-bar-parca {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  flex: 0 0 auto;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-esik-cizgi {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: var(--k-hap);
+  background: var(--r-amber);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-alanlar {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-top: .5px solid var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-alan-satir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 0;
+  border-bottom: .5px solid var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-alan-satir:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-alan-satir dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-alan-satir dd {
+  margin: 0;
+  flex: none;
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-alan-satir dd.baglam-veri-yok {
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] #baglam-karti .baglam-alan-nokta {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* ==========================================================================
+   3. CEVAPLANMIŞ ONAY / SORU KARTI (sohbette tek satıra katlanır)
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli {
+  box-sizing: border-box;
+  width: min(100%, 640px);
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-dolgu);
+  color: var(--y-1);
+  overflow: hidden;
+  transition: background-color var(--h-hizli) ease;
+}
+
+/* Kutu tek yüzeydir: üzerine gelince başlık değil bütün kutu açılır. */
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli:has(> summary:hover) {
+  background: var(--m-dolgu-2);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli > summary.sohbet-kart-ozet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 16px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--y-2);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  border-radius: inherit;
+  background: none;
+  transition: color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli > summary.sohbet-kart-ozet::-webkit-details-marker {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli > summary.sohbet-kart-ozet:hover {
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli > summary.sohbet-kart-ozet:focus-visible {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: -2px;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli > summary.sohbet-kart-ozet::after {
+  content: "›";
+  flex: none;
+  margin-left: auto;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--y-3);
+  transition: transform var(--h-orta) var(--h-yumusak);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli[open] > summary.sohbet-kart-ozet::after {
+  transform: rotate(90deg);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-nokta {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli[data-ton="uyari"] .sohbet-kart-nokta {
+  background: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-katli[data-ton="hata"] .sohbet-kart-nokta {
+  background: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-ozet-yazi {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-kart-govde {
+  display: grid;
+  gap: 12px;
+  padding: 4px 16px 16px;
+  color: var(--y-1);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-soru-cevap-liste {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-soru-cevap-liste dt {
+  font: var(--t-alt);
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet .sohbet-soru-cevap-liste dd {
+  margin: 2px 0 0;
+  font: var(--t-govde);
+  color: var(--y-1);
+}
+
+/* ==========================================================================
+   4. GÖREV MERKEZİ OTOMATİK DURAKLATMA NEDENİ
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] #merkez #merkez-plan .merkez-duraklat-neden {
+  color: var(--r-amber);
+  font: var(--t-alt);
+}
+
+/* ==========================================================================
+   5. HAREKET KAPALI (data-hareket="az")
+   ========================================================================== */
+
+html.inci.kobalt[data-tema][data-hareket="az"] :is(#sohbet-baglam, #baglam-karti, #baglam-karti *, .sohbet-kart-katli, .sohbet-kart-katli *) {
+  transition: none !important;
+  animation: none !important;
+}

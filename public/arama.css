@@ -1,0 +1,597 @@
+/* Nova arama yüzeyi: Ctrl+K hızlı arama penceresi (#arama-pencere) ve Ctrl+F sohbet içi arama (#sohbet-ara-cubuk).
+   Bağlayıcı tasarım kuralları: docs/TASARIM-CAM.md · Temel belirteçler: public/nova-temel.css · Düğme tarifi: public/nova-dugme.css */
+
+html.inci.kobalt[data-tema] {
+  /* Bu şeritte eklenen yerel belirteçler (raporda listelenir) */
+  --arama-secili: rgba(10, 132, 255, .20);
+  --arama-iz-dolgu: rgba(255, 179, 64, .28);
+  --arama-iz-etkin: rgba(10, 132, 255, .52);
+  --arama-iz-etkin-yazi: #ffffff;
+  --arama-iz-kenar: inset 0 0 0 1px rgba(108, 182, 255, .88);
+  --arama-perde: rgba(4, 7, 15, .52);
+  --arama-perde-blur: blur(12px);
+  --arama-ust-bosluk: clamp(20px, 8dvh, 88px);
+}
+
+/* ==========================================================================
+   1. CTRL+K HIZLI ARAMA PENCERESİ (<dialog id="arama-pencere">)
+   Tek mat cam yüzey; iç içe kart yok, düz satırlar ve ince ayraçlar.
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] dialog#arama-pencere {
+  box-sizing: border-box;
+  width: min(620px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(600px, calc(100dvh - var(--arama-ust-bosluk) - 24px));
+  margin: var(--arama-ust-bosluk) auto auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k-pencere);
+  background: var(--m-cam-kalin);
+  backdrop-filter: var(--m-blur);
+  -webkit-backdrop-filter: var(--m-blur);
+  box-shadow: var(--m-kenar), var(--m-golge);
+  color: var(--y-1);
+  font: var(--t-govde);
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-10px) scale(.97);
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    transform var(--h-hizli) var(--h-cikis),
+    overlay var(--h-hizli) allow-discrete,
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere[open] {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: none !important;
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    transform var(--h-uzun) var(--h-yay),
+    overlay var(--h-uzun) allow-discrete,
+    display var(--h-uzun) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] dialog#arama-pencere[open] {
+    opacity: 0;
+    transform: translateY(-12px) scale(.94);
+  }
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere::backdrop {
+  background: var(--arama-perde);
+  backdrop-filter: var(--arama-perde-blur);
+  -webkit-backdrop-filter: var(--arama-perde-blur);
+  opacity: 0;
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    overlay var(--h-hizli) allow-discrete,
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    overlay var(--h-orta) allow-discrete,
+    display var(--h-orta) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] dialog#arama-pencere[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-kutu {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere :is(button, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: 2px;
+}
+
+/* Üst arama satırı */
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-ust {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: .5px solid var(--m-cizgi);
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-simge {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--y-3);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-giris {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  color: var(--y-1);
+  font: var(--t-ana);
+  font-weight: 500;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-giris::placeholder {
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] :is(dialog#arama-pencere .arama-giris, #sohbet-ara-cubuk .sohbet-ara-giris)::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-kapat {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: var(--k-hap);
+  cursor: pointer;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-kapat::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: var(--k-hap);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-kapat svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Durum şeridi (yavaş/hata) */
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-durum {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 18px;
+  border-bottom: .5px solid var(--m-cizgi);
+  color: var(--y-2);
+  font: var(--t-alt);
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-durum[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-durum-yazi {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-tekrar {
+  position: relative;
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-tekrar::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+}
+
+/* Kaydırılabilir sonuç gövdesi */
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-govde {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 8px 10px 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--m-dolgu-3) transparent;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-sonuclar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-sonuclar[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-grup {
+  padding: 10px 10px 4px;
+  color: var(--y-3);
+  font: var(--t-alt);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-grup:first-child {
+  padding-top: 4px;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-satir {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--k-kontrol);
+  color: var(--y-1);
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color var(--h-hizli) ease;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-satir:hover {
+  background: var(--m-dolgu);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-satir[aria-selected="true"] {
+  background: var(--arama-secili);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-nokta {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--k-hap);
+  background: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-nokta[data-durum="calisiyor"] {
+  background: var(--r-yesil);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-nokta[data-durum="bekliyor"] {
+  background: var(--r-amber);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-nokta[data-durum="hata"] {
+  background: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-metinler {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-ana {
+  color: var(--y-1);
+  font: var(--t-ana);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-alt-metin {
+  color: var(--y-2);
+  font: var(--t-alt);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-etiket {
+  flex: none;
+  color: var(--y-3);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-bos {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--y-2);
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-bos[hidden] {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-bos strong {
+  color: var(--y-1);
+  font: var(--t-ana);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-bos span {
+  color: var(--y-3);
+  font: var(--t-alt);
+}
+
+/* Alt bilgi satırı */
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-alt {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: .5px solid var(--m-cizgi);
+  color: var(--y-3);
+  font: var(--t-alt);
+  min-width: 0;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-ipucu {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] dialog#arama-pencere .arama-sayac {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   2. CTRL+F SOHBET İÇİ ARAMA ÇUBUĞU (#sohbet-ara-cubuk) VE EŞLEŞME İZLERİ
+   ========================================================================== */
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk {
+  position: relative;
+  grid-row: 2;
+  justify-self: end;
+  margin: 6px 18px;
+  z-index: 6;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(392px, calc(100% - 36px));
+  max-width: calc(100% - 36px);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--k-kart);
+  background: var(--m-cam-kalin);
+  backdrop-filter: var(--m-blur);
+  -webkit-backdrop-filter: var(--m-blur);
+  box-shadow: var(--m-kenar), var(--m-golge-kucuk);
+  color: var(--y-1);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transform-origin: top right;
+  transition:
+    opacity var(--h-orta) var(--h-yumusak),
+    transform var(--h-uzun) var(--h-yay),
+    display var(--h-hizli) allow-discrete;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk[hidden] {
+  display: none;
+  opacity: 0;
+  transform: translateY(-6px) scale(.97);
+  pointer-events: none;
+  transition:
+    opacity var(--h-hizli) var(--h-cikis),
+    transform var(--h-hizli) var(--h-cikis),
+    display var(--h-hizli) allow-discrete;
+}
+
+@starting-style {
+  html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk:not([hidden]) {
+    opacity: 0;
+    transform: translateY(-8px) scale(.94);
+  }
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-giris {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--k-kontrol);
+  color: var(--y-1);
+  font: var(--t-govde);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-giris::placeholder {
+  color: var(--y-3);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-sayac {
+  flex: none;
+  min-width: 34px;
+  padding: 0 4px;
+  color: var(--y-2);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-sayac:empty {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-sayac[data-bos="true"] {
+  color: var(--r-kirmizi);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-yon,
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-kapat {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: var(--k-hap);
+  cursor: pointer;
+}
+
+/* 44px dokunma alanı */
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk :is(.sohbet-ara-yon, .sohbet-ara-kapat)::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: var(--k-hap);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk :is(.sohbet-ara-yon, .sohbet-ara-kapat) svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Katlanmış/gizli iç adım, içinde arama eşleşmesi varsa açılır (düz metinli sonuc satırında mark satır içi kalsın diye block) */
+html.inci.kobalt[data-tema] .uygulama #sohbet:not([data-ayrinti]) #sohbet-olaylar .sohbet-olay[data-ic][data-arama-acik] {
+  display: block;
+  opacity: 1;
+}
+
+/* Eşleşme vurgusu */
+html.inci.kobalt[data-tema] .uygulama #sohbet mark.sohbet-ara-iz {
+  background: var(--arama-iz-dolgu);
+  color: var(--y-1);
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet mark.sohbet-ara-iz[data-etkin="true"] {
+  background: var(--arama-iz-etkin);
+  color: var(--arama-iz-etkin-yazi);
+  box-shadow: var(--arama-iz-kenar);
+}
+
+/* ==========================================================================
+   3. DUYARLI YERLEŞİM (390px, 1024px, 1440px, 1920px) VE DOKUNMATİK
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  html.inci.kobalt[data-tema] dialog#arama-pencere {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 20px);
+    margin: 10px auto auto;
+    border-radius: 22px;
+  }
+
+  html.inci.kobalt[data-tema] dialog#arama-pencere .arama-ust {
+    padding: 10px 12px 10px 14px;
+    gap: 8px;
+  }
+
+  html.inci.kobalt[data-tema] dialog#arama-pencere .arama-giris {
+    font-size: 16px;
+  }
+
+  html.inci.kobalt[data-tema] dialog#arama-pencere .arama-alt {
+    padding: 10px 14px;
+  }
+
+  html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk {
+    justify-self: stretch;
+    margin-inline: 10px;
+    width: auto;
+    max-width: none;
+  }
+
+  html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-giris {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  html.inci.kobalt[data-tema] dialog#arama-pencere .arama-giris,
+  html.inci.kobalt[data-tema] dialog#arama-pencere .arama-satir,
+  html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-giris {
+    min-height: 44px;
+  }
+
+  html.inci.kobalt[data-tema] dialog#arama-pencere .arama-giris,
+  html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk .sohbet-ara-giris {
+    font-size: 16px;
+  }
+
+  html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-ara-cubuk :is(.sohbet-ara-yon, .sohbet-ara-kapat) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ==========================================================================
+   4. AZALTILMIŞ HAREKET: html[data-hareket=az] İKEN HİÇ HAREKET YOK
+   ========================================================================== */
+
+html.inci.kobalt[data-tema][data-hareket=az] :is(
+  dialog#arama-pencere,
+  dialog#arama-pencere::backdrop,
+  dialog#arama-pencere .arama-satir,
+  #sohbet-ara-cubuk
+) {
+  transition: none !important;
+  animation: none !important;
+}

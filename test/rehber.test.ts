@@ -15,10 +15,11 @@ it('okuma, hatalı yazma, farklı proje ve kapanmış işi ayırır',()=>{
 it('tek oturumun iki görünümünü tek iş sayar',()=>{
   expect(cakismalariBul([{...a,sessionId:'abc'},{...a,id:'oturum:abc'}])).toEqual([]);
 });
-it('ilk kararı ve 15 dakikadır sessiz olan çalışanı bulur',()=>{
+it('ilk kararı ve 3 dakikadır sessiz olan çalışanı bulur',()=>{
   const is = {...a,sonHareket:new Date(0).toISOString()};
+  const yeni = {...a,id:'taze',sonHareket:new Date(120000).toISOString()};
   const eski = {ilkT:'2026-01-01'};
-  const sonuc = sonrakiAdim({isler:[is,b]},[{ilkT:'2026-02-01'},eski],900000);
+  const sonuc = sonrakiAdim({isler:[is,yeni,b]},[{ilkT:'2026-02-01'},eski],180000);
   expect(sonuc.karar).toBe(eski);
   expect(sonuc.takilanlar).toEqual([is]);
 });

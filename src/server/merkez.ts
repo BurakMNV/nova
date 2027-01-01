@@ -25,6 +25,8 @@ export type Plan = {
   sonIsId:string|null;
   sonZaman:number|null;
   sonSonuc:string;
+  ardisikHata:number;
+  duraklatNeden:string;
 };
 
 type PlanSatiri = {
@@ -40,6 +42,9 @@ type PlanSatiri = {
   sonIsId:string|null;
   sonZaman:number|null;
   sonSonuc:string;
+  ardisikHata:number;
+  duraklatNeden:string;
+  islenenIsId:string|null;
 };
 
 type Kayit = { id:string; zaman:number; metin:string; isId:string|null; tur:string };
@@ -57,7 +62,52 @@ type YerelParca = {
 
 const gun = 86400000;
 const ONIKI_SAAT = 12 * 3600000;
+const ARDISIK_HATA_ESIK = 3;
+const LIMIT_METIN_DESEN = /(?:kota(?:s[ıi])?\s*(?:dol|bitti)|limit(?:i|ler|e)?\s*(?:dol|aş[ıi]l|bitti)|rate[\s_-]*limit|resource[_\s-]*exhausted|too\s+many\s+requests|\b429\b|\bquota\b)/iu;
 const SAAT_DESEN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function limitHatasiMi(bilgi:unknown, limitler?:Durum['limitler']): boolean {
+  if(!bilgi) return false;
+  if(typeof bilgi === 'string') return LIMIT_METIN_DESEN.test(bilgi);
+  if(bilgi instanceof Error){
+    const ozel = bilgi as Error & { status?:unknown; code?:unknown; cikis?:unknown };
+    if(ozel.status === 429 || ozel.cikis === 9 || ozel.code === 'LIMIT' || ozel.code === 'QUOTA') return true;
+    return LIMIT_METIN_DESEN.test(bilgi.message || '');
+  }
+  if(typeof bilgi === 'object'){
+    const is = bilgi as {
+      cikis?:unknown;
+      status?:unknown;
+      code?:unknown;
+      hata?:unknown;
+      ozet?:unknown;
+      ajan?:unknown;
+      etkinlik?:Array<{ tur?:string; metin?:string }>;
+    };
+    if(is.cikis === 9 || is.status === 429 || is.code === 'LIMIT' || is.code === 'QUOTA') return true;
+    if(typeof is.hata === 'string' && LIMIT_METIN_DESEN.test(is.hata)) return true;
+    if(typeof is.ozet === 'string' && LIMIT_METIN_DESEN.test(is.ozet)) return true;
+    if(Array.isArray(is.etkinlik)){
+      const sonHata = [...is.etkinlik].reverse().find(e => e?.tur === 'hata' && typeof e.metin === 'string');
+      if(sonHata?.metin && LIMIT_METIN_DESEN.test(sonHata.metin)) return true;
+    }
+    const ajan = is.ajan === 'neon' ? 'gemini' : is.ajan;
+    if((ajan === 'claude' || ajan === 'gpt' || ajan === 'gemini')
+      && !is.hata && !is.ozet
+      && limitler?.[ajan]?.mod === 'DUR'){
+      return true;
+    }
+  }
+  return false;
+}
+
+function duraklatmaNedeniMetni(ayrinti?:string): string {
+  const ilkCumle = ayrinti ? ayrinti.replace(/\s+/g, ' ').trim().split(/[.!?](?:\s|$)/u)[0] || '' : '';
+  const temiz = ilkCumle ? kisa(ilkCumle, 90).replace(/[.!?]+$/u, '') : '';
+  return temiz
+    ? `Art arda ${ARDISIK_HATA_ESIK} kez hata verdiği için duraklatıldı: ${temiz}.`
+    : `Art arda ${ARDISIK_HATA_ESIK} kez hata verdiği için duraklatıldı.`;
+}
 const HAFTA_GUN_HARITA: Record<string, number> = {
   Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6,
 };
@@ -238,6 +288,22 @@ function projeAdi(yol:string){
   return yol.split(/[\\/]/).filter(Boolean).at(-1) || yol;
 }
 
+type Is = Durum['isler'][number];
+
+/** Başkan turu bitince iş "bekliyor"da kalır; son turun sonucu yalnız etkinlik satırındadır. */
+function sonTurSonucu(is:Is){
+  for(const olay of [...(is.etkinlik ?? [])].reverse()){
+    if(olay.turSonucu) return olay.turSonucu;
+    if(olay.tur === 'operator') return undefined;
+  }
+  return undefined;
+}
+
+/** Karar beklemeyen ama son turu hatayla biten iş, hatalı iş gibi sayılır. */
+function etkinDurum(is:Is, karar?:string){
+  return is.durum === 'bekliyor' && !karar && sonTurSonucu(is) === 'hata' ? 'hata' as const : is.durum;
+}
+
 export function rapor(d:Durum, an:number, planlar:Plan[] = [], saatDilimi?:string) {
   const isHarita = new Map(d.isler.map(i => [i.id, i]));
   const calisan = d.isler.filter(i => i.durum === 'calisiyor');
@@ -247,7 +313,13 @@ export function rapor(d:Durum, an:number, planlar:Plan[] = [], saatDilimi?:strin
   ].filter(Boolean);
   const son = d.isler.filter(i => i.bitti && Date.parse(i.bitti) >= an - gun);
   const biten = son.filter(i => i.durum === 'tamam');
-  const sorun = son.filter(i => ['hata','ihlal','yarida'].includes(i.durum));
+  const kararli = new Set(d.bekleyenler.map(k => k.isId));
+  const turuBiten = d.isler.filter(i => i.durum === 'bekliyor' && i.tur === 'baskan' && !i.soru && !kararli.has(i.id)
+    && Date.parse(i.sonHareket || '') >= an - gun && sonTurSonucu(i));
+  const tamamTur = turuBiten.filter(i => sonTurSonucu(i) === 'tamam');
+  const sorunIsler = d.isler.filter(i => ['hata', 'ihlal', 'yarida', 'kota'].includes(i.durum)
+    && Date.parse(i.bitti || i.sonHareket || '') >= an - gun);
+  const sorun = [...turuBiten.filter(i => sonTurSonucu(i) === 'hata'), ...sorunIsler];
 
   const simdi = yerelParcalar(an, saatDilimi);
   const bugunPlanlar = planlar
@@ -267,6 +339,9 @@ export function rapor(d:Durum, an:number, planlar:Plan[] = [], saatDilimi?:strin
   }
   if(biten.length){
     satirlar.push(`Son 24 saatte bitenler (${biten.length}): ${listeMetni(biten.map(i => i.gorev || i.id), 5)}`);
+  }
+  if(tamamTur.length){
+    satirlar.push(`Son 24 saatte turu biten (${tamamTur.length}): ${listeMetni(tamamTur.map(i => i.gorev || i.id), 5)}`);
   }
   if(sorun.length){
     satirlar.push(`Son 24 saatte sorunlu (${sorun.length}): ${listeMetni(sorun.map(i => i.gorev || i.id), 5)}`);
@@ -303,6 +378,8 @@ function satirdanPlan(s:PlanSatiri): Plan {
     sonIsId: s.sonIsId ?? null,
     sonZaman: s.sonZaman ?? null,
     sonSonuc: s.sonSonuc || '',
+    ardisikHata: Number.isFinite(s.ardisikHata) ? Math.max(0, Math.floor(s.ardisikHata)) : 0,
+    duraklatNeden: s.duraklatNeden || '',
   };
 }
 
@@ -310,13 +387,15 @@ function satirdanPlan(s:PlanSatiri): Plan {
 // Başlatma sırasında kesinti olursa ikinci kez göndermek yerine belirsizliği göster.
 export class Merkez {
   private db:DatabaseSync;
+  private sonGorulenTemizlik = 0;
   constructor(dosya:string,private kaynak:Kaynak,readonly surekli=false,private readonly saatDilimi?:string) {
     this.db=new DatabaseSync(dosya);
     this.db.exec(
       "CREATE TABLE IF NOT EXISTS plan(" +
         "id TEXT PRIMARY KEY,proje TEXT,talimat TEXT,zaman INTEGER,gunluk INTEGER," +
         "tekrar TEXT NOT NULL DEFAULT 'tek',saat TEXT NOT NULL DEFAULT '',gunler TEXT NOT NULL DEFAULT ''," +
-        "duraklat INTEGER NOT NULL DEFAULT 0,sonIsId TEXT,sonZaman INTEGER,sonSonuc TEXT NOT NULL DEFAULT ''" +
+        "duraklat INTEGER NOT NULL DEFAULT 0,sonIsId TEXT,sonZaman INTEGER,sonSonuc TEXT NOT NULL DEFAULT ''," +
+        "ardisikHata INTEGER NOT NULL DEFAULT 0,duraklatNeden TEXT NOT NULL DEFAULT '',islenenIsId TEXT" +
       ");" +
       "CREATE TABLE IF NOT EXISTS kayit(id TEXT PRIMARY KEY,zaman INTEGER,metin TEXT,isId TEXT,tur TEXT);" +
       "CREATE TABLE IF NOT EXISTS gorulen(id TEXT PRIMARY KEY,durum TEXT,t INTEGER)"
@@ -335,10 +414,15 @@ export class Merkez {
       ['sonIsId', 'TEXT'],
       ['sonZaman', 'INTEGER'],
       ['sonSonuc', "TEXT NOT NULL DEFAULT ''"],
+      ['ardisikHata', 'INTEGER NOT NULL DEFAULT 0'],
+      ['duraklatNeden', "TEXT NOT NULL DEFAULT ''"],
+      ['islenenIsId', 'TEXT'],
     ];
     for(const [ad, tanim] of ekler){
       if(!sutunlar.has(ad)) this.db.exec(`ALTER TABLE plan ADD COLUMN ${ad} ${tanim}`);
     }
+    // Önceki sürüm başarılı turu, oturumun nihai sonucu işlenmiş gibi işaretliyordu.
+    this.db.exec("UPDATE plan SET islenenIsId='bekliyor:' || sonIsId WHERE sonSonuc='Tur sona erdi' AND islenenIsId=sonIsId");
     const eskiGunlukler = this.db.prepare(
       "SELECT id, zaman, tekrar, saat FROM plan WHERE gunluk=1 AND (tekrar='tek' OR saat='')",
     ).all() as Array<{ id:string; zaman:number; tekrar:string; saat:string }>;
@@ -357,11 +441,32 @@ export class Merkez {
     this.db.prepare('INSERT OR REPLACE INTO kayit VALUES(?,?,?,?,?)').run(id,an,metin,isId,tur);
     this.db.exec('DELETE FROM kayit WHERE rowid NOT IN (SELECT rowid FROM kayit ORDER BY zaman DESC,rowid DESC LIMIT 100)');
   }
-  private planlar(): Plan[] {
-    const satirlar = this.db.prepare(
-      'SELECT id,proje,talimat,zaman,gunluk,tekrar,saat,gunler,duraklat,sonIsId,sonZaman,sonSonuc FROM plan ORDER BY duraklat ASC, zaman ASC',
+  /** Zamanı gelecek (duraklatılmamış) plan var mı? Varken sunucu boşta kapanmaz. */
+  bekleyenPlanVarMi(): boolean {
+    return Boolean(this.db.prepare('SELECT 1 FROM plan WHERE duraklat=0 LIMIT 1').get());
+  }
+  private planSatirlari(): PlanSatiri[] {
+    return this.db.prepare(
+      'SELECT id,proje,talimat,zaman,gunluk,tekrar,saat,gunler,duraklat,sonIsId,sonZaman,sonSonuc,ardisikHata,duraklatNeden,islenenIsId FROM plan ORDER BY duraklat ASC, zaman ASC',
     ).all() as PlanSatiri[];
-    return satirlar.map(satirdanPlan);
+  }
+  private planlar(): Plan[] {
+    return this.planSatirlari().map(satirdanPlan);
+  }
+  private tekrarliHataKaydet(p:Plan, an:number, ayrinti:string, isId:string|null){
+    if(p.gunluk || p.tekrar === 'tek') return;
+    const yeniHata = p.ardisikHata + 1;
+    if(yeniHata >= ARDISIK_HATA_ESIK){
+      const neden = duraklatmaNedeniMetni(ayrinti);
+      this.db.prepare(
+        'UPDATE plan SET ardisikHata=?, duraklat=1, duraklatNeden=?, islenenIsId=COALESCE(?, islenenIsId) WHERE id=?',
+      ).run(yeniHata, neden, isId, p.id);
+      this.kaydet(an, 'Otomatik duraklatıldı', `${kisa(p.talimat, 90)} — ${neden}`, isId);
+      return;
+    }
+    this.db.prepare(
+      'UPDATE plan SET ardisikHata=?, islenenIsId=COALESCE(?, islenenIsId) WHERE id=?',
+    ).run(yeniHata, isId, p.id);
   }
   private islem(fn:()=>void){
     this.db.exec('BEGIN IMMEDIATE');
@@ -373,48 +478,121 @@ export class Merkez {
     const kararlar=new Map(d.bekleyenler.map(k=>[k.isId,k.id]));
     const isHarita=new Map(d.isler.map(i=>[i.id,i]));
     const oku=this.db.prepare('SELECT durum FROM gorulen WHERE id=?');
-    const yaz=this.db.prepare('INSERT OR REPLACE INTO gorulen VALUES(?,?,?)');
     const canliSonuclar = new Set(['İnceleme başlatıldı','Çalışıyor','Karar bekliyor','Tur sona erdi']);
-    const sonSonucGuncelle = this.db.prepare('UPDATE plan SET sonSonuc=? WHERE id=?');
-    this.islem(()=>{
-      for(const i of d.isler){
-        const onceki=oku.get(i.id)?.durum;
-        // Boşta olan bir başkan da "bekliyor" durumundadır. Kararı kimliğiyle izle.
-        const karar=kararlar.get(i.id) ?? i.soru?.id;
-        const adim=karar ? 'karar:'+karar : i.durum;
-        if(onceki===adim)continue;
-        yaz.run(i.id,adim,an);
-        const tur=karar?'Karar bekliyor':({
-          hata:'Hata',ihlal:'Yetki sorunu',yarida:'Yarım kaldı',tamam:'Teslim',
-          calisiyor:'Çalışıyor',bekliyor:'Tur sona erdi'
-        } as Record<string,string>)[i.durum];
-        if(!tur || (!onceki && !karar && Date.parse(i.bitti || i.basladi || '')<an-60000))continue;
-        if(!onceki && !karar && !i.bitti && i.durum!=='calisiyor')continue;
-        const kanit=[
-          i.degisen?.length ? i.degisen.length+' dosya bildirildi' : '',
-          i.raporVar ? 'Rapor mevcut' : '',
-        ].filter(Boolean);
-        this.kaydet(an,tur,[i.gorev.slice(0,160),...kanit].join(' · '),i.id);
+    const degisenIsler: Array<{ i: Durum['isler'][number]; onceki: string | undefined; karar: string | undefined; adim: string }> = [];
+    for(const i of d.isler){
+      const onceki=oku.get(i.id)?.durum as string | undefined;
+      // Boşta olan bir başkan da "bekliyor" durumundadır. Kararı kimliğiyle izle.
+      const karar=kararlar.get(i.id) ?? i.soru?.id;
+      const adim=karar ? 'karar:'+karar : i.durum;
+      if(onceki===adim)continue;
+      degisenIsler.push({ i, onceki, karar, adim });
+    }
+    const planSatirlari = this.planSatirlari();
+    let planDegisik = false;
+    for(const satir of planSatirlari){
+      const p = satirdanPlan(satir);
+      if(!p.sonIsId) continue;
+      const is = isHarita.get(p.sonIsId);
+      if(!is) continue;
+      const karar = kararlar.get(is.id) ?? is.soru?.id;
+      const isDurumu = etkinDurum(is, karar);
+      const yeniSonuc = karar ? 'Karar bekliyor' : ({
+        calisiyor:'Çalışıyor',
+        bekliyor:'Tur sona erdi',
+        tamam:'Tamamlandı',
+        kapali:'Tamamlandı',
+        hata:'Hata',
+        ihlal:'Yetki sorunu',
+        yarida:'Yarım kaldı',
+      } as Record<string,string>)[isDurumu];
+      const limitHata = ['hata','ihlal','yarida'].includes(isDurumu) && limitHatasiMi(is, d.limitler);
+      const gorunenSonuc = limitHata ? 'Limit dolu, hata sayılmadı' : yeniSonuc;
+      if(canliSonuclar.has(p.sonSonuc) && gorunenSonuc && gorunenSonuc !== p.sonSonuc){
+        planDegisik = true;
+        break;
       }
-      for(const p of this.planlar()){
-        if(!p.sonIsId || !canliSonuclar.has(p.sonSonuc)) continue;
-        const is = isHarita.get(p.sonIsId);
-        if(!is) continue;
-        const karar = kararlar.get(is.id) ?? is.soru?.id;
-        const yeniSonuc = karar ? 'Karar bekliyor' : ({
-          calisiyor:'Çalışıyor',
-          bekliyor:'Tur sona erdi',
-          tamam:'Tamamlandı',
-          kapali:'Tamamlandı',
-          hata:'Hata',
-          ihlal:'Yetki sorunu',
-          yarida:'Yarım kaldı',
-        } as Record<string,string>)[is.durum];
-        if(yeniSonuc && yeniSonuc !== p.sonSonuc) sonSonucGuncelle.run(yeniSonuc, p.id);
+      if(p.gunluk || p.tekrar === 'tek' || satir.islenenIsId === p.sonIsId) continue;
+      if(['tamam','kapali','hata','ihlal','yarida'].includes(isDurumu)){
+        planDegisik = true;
+        break;
       }
-      this.db.prepare('DELETE FROM gorulen WHERE t<?').run(an-30*gun);
-    });
-    for(const p of this.planlar()){
+      if(isDurumu === 'bekliyor' && !karar && !is.hata && satir.islenenIsId !== 'bekliyor:'+is.id){
+        planDegisik = true;
+        break;
+      }
+    }
+    let eskiGorulenSil = false;
+    if(this.sonGorulenTemizlik === 0 || an < this.sonGorulenTemizlik || an - this.sonGorulenTemizlik >= 3_600_000){
+      this.sonGorulenTemizlik = an;
+      eskiGorulenSil = Boolean(this.db.prepare('SELECT 1 FROM gorulen WHERE t<? LIMIT 1').get(an - 30 * gun));
+    }
+    if(degisenIsler.length > 0 || planDegisik || eskiGorulenSil){
+      const yaz=this.db.prepare('INSERT OR REPLACE INTO gorulen VALUES(?,?,?)');
+      const sonSonucGuncelle = this.db.prepare('UPDATE plan SET sonSonuc=? WHERE id=?');
+      this.islem(()=>{
+        for(const { i, onceki, karar, adim } of degisenIsler){
+          yaz.run(i.id,adim,an);
+          const tur=karar?'Karar bekliyor':({
+            hata:'Hata',ihlal:'Yetki sorunu',yarida:'Yarım kaldı',tamam:'Teslim',durduruldu:'Durduruldu',
+            calisiyor:'Çalışıyor',bekliyor:'Tur sona erdi'
+          } as Record<string,string>)[etkinDurum(i, karar)];
+          if(!tur || (!onceki && !karar && Date.parse(i.bitti || i.basladi || '')<an-60000))continue;
+          if(!onceki && !karar && !i.bitti && i.durum!=='calisiyor')continue;
+          const kanit=[
+            i.degisen?.length ? i.degisen.length+' dosya bildirildi' : '',
+            i.raporVar ? 'Rapor mevcut' : '',
+          ].filter(Boolean);
+          this.kaydet(an,tur,[i.gorev.slice(0,160),...kanit].join(' · '),i.id);
+        }
+        if(planDegisik){
+          for(const satir of planSatirlari){
+            const p = satirdanPlan(satir);
+            if(!p.sonIsId) continue;
+            const is = isHarita.get(p.sonIsId);
+            if(!is) continue;
+            const karar = kararlar.get(is.id) ?? is.soru?.id;
+            const isDurumu = etkinDurum(is, karar);
+            const yeniSonuc = karar ? 'Karar bekliyor' : ({
+              calisiyor:'Çalışıyor',
+              bekliyor:'Tur sona erdi',
+              tamam:'Tamamlandı',
+              kapali:'Tamamlandı',
+              hata:'Hata',
+              ihlal:'Yetki sorunu',
+              yarida:'Yarım kaldı',
+            } as Record<string,string>)[isDurumu];
+            const limitHata = ['hata','ihlal','yarida'].includes(isDurumu) && limitHatasiMi(is, d.limitler);
+            const gorunenSonuc = limitHata ? 'Limit dolu, hata sayılmadı' : yeniSonuc;
+            if(canliSonuclar.has(p.sonSonuc) && gorunenSonuc && gorunenSonuc !== p.sonSonuc){
+              sonSonucGuncelle.run(gorunenSonuc, p.id);
+            }
+            if(p.gunluk || p.tekrar === 'tek' || satir.islenenIsId === p.sonIsId) continue;
+            if(is.durum === 'tamam' || is.durum === 'kapali'){
+              this.db.prepare('UPDATE plan SET ardisikHata=0, duraklatNeden=?, islenenIsId=? WHERE id=?')
+                .run('', p.sonIsId, p.id);
+            }else if(isDurumu === 'bekliyor' && !karar && !is.hata && satir.islenenIsId !== 'bekliyor:'+is.id){
+              this.db.prepare('UPDATE plan SET ardisikHata=0, duraklatNeden=?, islenenIsId=? WHERE id=?')
+                .run('', 'bekliyor:'+is.id, p.id);
+            }else if(isDurumu === 'hata' || isDurumu === 'ihlal' || isDurumu === 'yarida'){
+              if(limitHata){
+                this.db.prepare('UPDATE plan SET islenenIsId=? WHERE id=?').run(p.sonIsId, p.id);
+              }else{
+                const ayrinti = is.durum === 'bekliyor'
+                  ? is.hata || is.etkinlik?.findLast(e => e.tur === 'hata')?.metin || 'Tur hatayla bitti'
+                  : is.hata || is.ozet || yeniSonuc || 'İş başarısız oldu';
+                this.tekrarliHataKaydet(p, an, ayrinti, p.sonIsId);
+              }
+            }
+          }
+        }
+        if(eskiGorulenSil){
+          this.db.prepare('DELETE FROM gorulen WHERE t<?').run(an-30*gun);
+        }
+      });
+    }
+    const guncelPlanlar = planDegisik ? this.planlar() : planSatirlari.map(satirdanPlan);
+    for(const p of guncelPlanlar){
       if(p.duraklat || p.zaman>an) continue;
       let gonder=false;
       const id=randomUUID();
@@ -475,7 +653,12 @@ export class Merkez {
       if(!gonder)continue;
       if(this.kaynak.izin(p.proje)!==p.proje){
         this.kaydet(an,'Gönderilmedi','Proje erişimi değişti.',null,id);
-        if(tekrarli) this.db.prepare('UPDATE plan SET sonSonuc=? WHERE id=?').run('Proje erişimi değişti', p.id);
+        if(tekrarli){
+          this.islem(()=>{
+            this.db.prepare('UPDATE plan SET sonSonuc=? WHERE id=?').run('Proje erişimi değişti', p.id);
+            this.tekrarliHataKaydet(p, an, 'Proje erişimi değişti', null);
+          });
+        }
         continue;
       }
       try{
@@ -485,9 +668,22 @@ export class Merkez {
           this.db.prepare('UPDATE plan SET sonIsId=?, sonZaman=?, sonSonuc=? WHERE id=?')
             .run(isId, an, 'İnceleme başlatıldı', p.id);
         }
-      }catch{
+      }catch(hata){
+        if(limitHatasiMi(hata, d.limitler)){
+          this.kaydet(an,'Limit dolu','Limit dolduğu için çalışmadı, hata sayılmadı. '+p.talimat.slice(0,100),null,id);
+          if(tekrarli){
+            this.db.prepare('UPDATE plan SET sonSonuc=? WHERE id=?').run('Limit dolu, hata sayılmadı', p.id);
+          }
+          continue;
+        }
         this.kaydet(an,'Kontrol gerekli','Başlatma doğrulanamadı. Oturumları kontrol et.',null,id);
-        if(tekrarli) this.db.prepare('UPDATE plan SET sonSonuc=? WHERE id=?').run('Başlatma doğrulanamadı', p.id);
+        if(tekrarli){
+          const ayrinti = hata instanceof Error && hata.message ? hata.message : 'Başlatma doğrulanamadı';
+          this.islem(()=>{
+            this.db.prepare('UPDATE plan SET sonSonuc=? WHERE id=?').run('Başlatma doğrulanamadı', p.id);
+            this.tekrarliHataKaydet(p, an, ayrinti, null);
+          });
+        }
       }
     }
   }
@@ -502,12 +698,12 @@ export class Merkez {
     if(c.eylem==='duraklat'){
       this.islem(()=>{
         const satir = this.db.prepare(
-          'SELECT id,proje,talimat,zaman,gunluk,tekrar,saat,gunler,duraklat,sonIsId,sonZaman,sonSonuc FROM plan WHERE id=?',
+          'SELECT id,proje,talimat,zaman,gunluk,tekrar,saat,gunler,duraklat,sonIsId,sonZaman,sonSonuc,ardisikHata,duraklatNeden,islenenIsId FROM plan WHERE id=?',
         ).get(c.id) as PlanSatiri | undefined;
         if(!satir) throw new Error('Plan artık beklemiyor.');
         const p = satirdanPlan(satir);
         if(c.duraklat){
-          this.db.prepare('UPDATE plan SET duraklat=1 WHERE id=?').run(c.id);
+          this.db.prepare('UPDATE plan SET duraklat=1, duraklatNeden=? WHERE id=?').run('', c.id);
           return;
         }
         let yeniZaman = p.zaman;
@@ -520,7 +716,8 @@ export class Merkez {
         }else if(p.zaman <= an){
           throw new Error('Bu görevin zamanı geçti.');
         }
-        this.db.prepare('UPDATE plan SET duraklat=0, zaman=? WHERE id=?').run(yeniZaman, c.id);
+        this.db.prepare('UPDATE plan SET duraklat=0, zaman=?, ardisikHata=0, duraklatNeden=? WHERE id=?')
+          .run(yeniZaman, '', c.id);
       });
     }
     if(c.eylem==='gunluk'){

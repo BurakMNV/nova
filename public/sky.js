@@ -1,4 +1,4 @@
-import { kareButcesi } from './kare.js';
+import { kareButcesi, odakYoneticisi } from './kare.js';
 const TAU = 2 * Math.PI;
 const agents = {claude:'Claude',gpt:'GPT',gemini:'Gemini'};
 const labels = {calisiyor:'Çalışıyor',bekliyor:'Karar bekliyor',bosta:'Boşta'};
@@ -26,8 +26,8 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
   const nodes = new Map();
   const speed = document.getElementById('donus');
   speed.addEventListener('change',()=>{last=0;request();});
-  let width=0,height=0,scale=1,tracks=[],time=0,ambient=0,last=0,frame=0,active=null,visible=true;
-  let timer;
+  let width=0,height=0,scale=1,tracks=[],time=0,ambient=0,last=0,frame=0,timer=undefined,active=null,visible=true;
+  let spriteOlcek=0, spriteAtlas=null, haleSpriteleri=[], kivilcimSpriteleri=new Map();
   const sparks = Array.from({length: 12}, (_, i) => ({
     track: i % 3,
     angle: (i / 12) * TAU + (i % 3) * 0.7,
@@ -35,6 +35,94 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
     size: 1.15 + (i % 3) * 0.55,
     phase: i * 1.37,
   }));
+
+  function spriteleriHazirla(olcek) {
+    const sprOlcek = Math.max(2, olcek * 2);
+    if (spriteOlcek === sprOlcek && spriteAtlas) return;
+    spriteOlcek = sprOlcek;
+    const haleR = KOBALT_TEMA ? 13 : 10;
+    const haleMid = KOBALT_TEMA ? '0.56' : '0.42';
+    const tanimlar = [];
+    TRACK_COLORS.forEach(([r, g, b], idx) => {
+      tanimlar.push({
+        tur: 'hale',
+        anahtar: idx,
+        yaricap: haleR,
+        duraklar: [
+          [0, 'rgba(255,252,255,0.95)'],
+          [0.35, `rgba(${r},${g},${b},${haleMid})`],
+          [1, `rgba(${r},${g},${b},0)`],
+        ],
+      });
+    });
+    const gorulen = new Set();
+    for (const sp of sparks) {
+      const renkIdx = sp.track % TRACK_COLORS.length;
+      const anahtar = `${renkIdx}:${sp.size}`;
+      if (gorulen.has(anahtar)) continue;
+      gorulen.add(anahtar);
+      const [r, g, b] = TRACK_COLORS[renkIdx];
+      tanimlar.push({
+        tur: 'kivilcim',
+        anahtar,
+        yaricap: sp.size * 5.2,
+        duraklar: [
+          [0, 'rgba(255,250,244,0.78)'],
+          [0.4, `rgba(${r},${g},${b},0.34)`],
+          [1, `rgba(${r},${g},${b},0)`],
+        ],
+      });
+    }
+    const kutular = tanimlar.map((t) => {
+      const pad = Math.ceil(t.yaricap) + 1;
+      const boyut = Math.max(2, Math.ceil(pad * 2 * sprOlcek));
+      return { ...t, boyut, yarim: boyut / (2 * sprOlcek) };
+    });
+    const toplamEn = kutular.reduce((t, k) => t + k.boyut + 4, 4);
+    const enYuksek = kutular.reduce((m, k) => Math.max(m, k.boyut), 2) + 4;
+    const atlas = document.createElement('canvas');
+    atlas.width = toplamEn;
+    atlas.height = enYuksek;
+    const actx = atlas.getContext('2d');
+    if (!actx) { spriteAtlas = null; haleSpriteleri = []; kivilcimSpriteleri = new Map(); return; }
+    haleSpriteleri = [];
+    kivilcimSpriteleri = new Map();
+    let ox = 2;
+    for (const k of kutular) {
+      const cx = ox + k.boyut / 2;
+      const cy = 2 + k.boyut / 2;
+      actx.save();
+      actx.setTransform(sprOlcek, 0, 0, sprOlcek, cx, cy);
+      const g = actx.createRadialGradient(0, 0, 0, 0, 0, k.yaricap);
+      for (const [konum, renk] of k.duraklar) g.addColorStop(konum, renk);
+      actx.fillStyle = g;
+      actx.beginPath();
+      actx.arc(0, 0, k.yaricap, 0, TAU);
+      actx.fill();
+      actx.restore();
+      const dilim = { sx: ox, sy: 2, sw: k.boyut, sh: k.boyut, yarim: k.yarim };
+      if (k.tur === 'hale') haleSpriteleri[k.anahtar] = dilim;
+      else kivilcimSpriteleri.set(k.anahtar, dilim);
+      ox += k.boyut + 4;
+    }
+    spriteAtlas = atlas;
+  }
+
+  function durdur() {
+    if (frame > 0) cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    frame = 0;
+    timer = undefined;
+    last = 0;
+    butce.sifirla();
+  }
+
+  const odak = odakYoneticisi({
+    onDegisim: ({ durdu }) => {
+      if (durdu) durdur();
+      else { last = 0; butce.sifirla(); request(); }
+    },
+  });
 
   function position(node) {
     if (active===node) return;
@@ -90,14 +178,10 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
           ctx.stroke();
           prevX=x; prevY=y;
         }
-        const halo = ctx.createRadialGradient(hx, hy, 0, hx, hy, KOBALT_TEMA ? 13 : 10);
-        halo.addColorStop(0, `rgba(255,252,255,0.95)`);
-        halo.addColorStop(0.35, `rgba(${r},${g},${b},${KOBALT_TEMA ? '0.56' : '0.42'})`);
-        halo.addColorStop(1, `rgba(${r},${g},${b},0)`);
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(hx, hy, KOBALT_TEMA ? 13 : 10, 0, TAU);
-        ctx.fill();
+        const hale = haleSpriteleri[idx % haleSpriteleri.length];
+        if (spriteAtlas && hale) {
+          ctx.drawImage(spriteAtlas, hale.sx, hale.sy, hale.sw, hale.sh, hx - hale.yarim, hy - hale.yarim, hale.yarim * 2, hale.yarim * 2);
+        }
         if (KOBALT_TEMA) {
           ctx.strokeStyle = 'rgba(240,250,255,0.85)';
           ctx.lineWidth = 0.8;
@@ -139,16 +223,14 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
         const y = lx * tr.sin + ly * tr.cos;
         // Yörüngede iş varken süs yıldızları geri çekilir; göz küçük Nova'lere gitsin.
         const pulse = (0.42 + 0.58 * Math.sin(ambient * 2.1 + sp.phase)) * (nodes.size ? 0.45 : 1);
-        const [r, g, b] = TRACK_COLORS[sp.track % TRACK_COLORS.length];
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, sp.size * 5.2);
-        glow.addColorStop(0, `rgba(255,250,244,${(0.78 * pulse).toFixed(3)})`);
-        glow.addColorStop(0.4, `rgba(${r},${g},${b},${(0.34 * pulse).toFixed(3)})`);
-        glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(x, y, sp.size * 5.2, 0, TAU);
-        ctx.fill();
+        if (pulse <= 0.001) continue;
+        const glowSprite = kivilcimSpriteleri.get(`${sp.track % TRACK_COLORS.length}:${sp.size}`);
+        if (spriteAtlas && glowSprite) {
+          ctx.globalAlpha = Math.min(1, pulse);
+          ctx.drawImage(spriteAtlas, glowSprite.sx, glowSprite.sy, glowSprite.sw, glowSprite.sh, x - glowSprite.yarim, y - glowSprite.yarim, glowSprite.yarim * 2, glowSprite.yarim * 2);
+        }
       }
+      ctx.globalAlpha = 1;
     }
 
     // Soft orbital pulse rings around active job nodes
@@ -173,11 +255,12 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
 
   function tick(now) {
     frame=0;
-    if (!visible || document.hidden || panel.hidden || !width || !height) {last=0;butce.sifirla();return;}
-    // Yörünge çok yavaş hareket eder; 144 Hz ekranda da 30 çizim/sn yeterli.
-    if (!motion.matches && !butce.hazir(now,30)) { request(now); return; }
+    if (!visible || document.hidden || panel.hidden || !width || !height || odak.durdu()) {durdur();return;}
+    // Yörünge çok yavaş hareket eder; odakta 30, odak dışı konuşma/iş varken en çok 12 çizim/sn yeterli.
+    const hedefFps = Math.min(30, odak.azamiFps());
+    if (!motion.matches && !butce.hazir(now,hedefFps)) { request(now); return; }
     const rate = Number(speed.value);
-    const dt = last ? Math.min(50, now - last) * 0.001 : 0;
+    const dt = (last ? Math.min(50, now - last) * 0.001 : 0) * odak.hizCarpani(now);
     const anim = !motion.matches;
     const movingNodes = anim && !active && nodes.size && rate;
     if (anim) ambient += dt * (rate > 0 ? Math.max(0.55, rate) : 0.45);
@@ -185,20 +268,17 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
     last = anim ? now : 0;
     for (const n of nodes.values()) position(n);
     paint();
-    if (anim) request(now);
+    odak.tazele();
+    if (anim && !odak.durdu()) request(now);
   }
   function request(now) {
-    if (frame || timer !== undefined || !visible || document.hidden || panel.hidden) return;
+    if (frame || timer !== undefined || !visible || document.hidden || panel.hidden || odak.durdu()) return;
     if (now === undefined) frame = requestAnimationFrame(tick);
     else timer = butce.sonra(now, () => { timer = undefined; request(); });
   }
   function resetSchedule() {
-    if (frame) cancelAnimationFrame(frame);
-    clearTimeout(timer);
-    frame = 0;
-    timer = undefined;
-    last = 0;
-    butce.sifirla();
+    durdur();
+    odak.tazele();
     request();
   }
   function close(){
@@ -206,7 +286,9 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
     active.button.setAttribute('aria-expanded','false');
     active=null;
     last=0;
-    request();
+    odak.tazele();
+    if (odak.durdu()) { for (const n of nodes.values()) position(n); paint(); }
+    else request();
   }
   function reveal(node) {
     if (node===active) return;
@@ -226,6 +308,7 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
     width=r.width;height=r.height;
     scale=nextScale;
     tuval.width=Math.round(width*scale);tuval.height=Math.round(height*scale);
+    spriteleriHazirla(scale);
     const base=Math.min(height*.5,width*.45);
     const wide=Math.min(width*.45,height*.66);
     tracks=[[wide,base*.49,-.235,.083],[Math.min(wide*.96,base*.99),base*.73,-.14,.063],[Math.min(wide*.90,base*.87),base*.91,-.38,.049]].map(([rx,ry,angle,spd],idx)=>{
@@ -241,7 +324,9 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
       });
       return {rx,ry,angle,tail,markers,color:'rgb('+rgb+')',cos:Math.cos(angle),sin:Math.sin(angle),speed:spd};
     });
-    close();request();
+    close();
+    if (odak.durdu()) { for (const n of nodes.values()) position(n); paint(); }
+    else request();
   }
   function create(id){
     const button=el('button','profil');
@@ -300,7 +385,9 @@ export function sky({kutu, tuval, katman, sec, altYazi}) {
       n.info.textContent=[job.proje?.split(/[\\/]/).pop(),altYazi(job).replace(/^Karar bekliyor · /,'')].filter(Boolean).join(' · ');
       n.button.setAttribute('aria-label',[n.agent.textContent,n.title.textContent,n.state.textContent,n.info.textContent].join(', '));
     });
-    request();
+    odak.tazele();
+    if (odak.durdu()) { for (const n of nodes.values()) position(n); paint(); }
+    else request();
   }
   document.addEventListener('pointerdown',e=>{if(active&&!active.button.contains(e.target))close();});
   document.addEventListener('keydown',e=>{if(active&&e.key==='Escape'){e.preventDefault();close();}},true);

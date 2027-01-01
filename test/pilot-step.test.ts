@@ -8,6 +8,7 @@ it('acknowledges complete UI steps early, skips duplicates and halts after appro
   const kayit = { iptalAraclar: new Set(), aracCalisiyor: false };
   const tur = {};
   const send = vi.fn(() => true);
+  const kureYaz = vi.fn();
   const execute = vi.fn()
     .mockImplementationOnce(async () => ({ ok: true }))
     .mockImplementationOnce(async () => {
@@ -17,9 +18,10 @@ it('acknowledges complete UI steps early, skips duplicates and halts after appro
   const run = runInNewContext(body + '\naraclariYanitla', {
     PILOT_UI_EYLEMLERI: new Set(['tikla', 'yaz', 'tus']),
     pilot: { baslat: vi.fn(), iptalEdildi: () => false, signal: () => undefined, bitir: vi.fn() },
-    oturum: kayit, aracIlerlemesi: () => '', turGecerli: () => true,
+    oturum: kayit, kureYaz, aracIlerlemesi: () => '', turGecerli: () => true,
     ilerlemeYaz: vi.fn(), araciCalistir: execute, aracGunluguKaydet: vi.fn(),
-    bulutVerisiniMaskele: (value: unknown) => value, canliGonder: send, performance,
+    bulutVerisiniMaskele: (value: unknown) => value, yerelSaatlestir: (value: unknown) => value, canliGonder: send, performance,
+    adlariDuzelt: (v: unknown) => v, okunusGerek: () => false, OKUNUS_EKI: '', yanitToplamaMs: 0,
   });
   const step = (id: string, eylem: string) => ({ id, name: 'bilgisayar', args: { eylem } });
   await run(kayit, tur, [
@@ -34,4 +36,5 @@ it('acknowledges complete UI steps early, skips duplicates and halts after appro
   expect(responses[2]?.response).toMatchObject({ ok: false, iptal: true });
   await run(kayit, tur, [step('four', 'tikla')]);
   expect(execute).toHaveBeenCalledTimes(2);
+  expect(kureYaz.mock.calls.filter(([yeni]) => yeni)).toHaveLength(1);
 });

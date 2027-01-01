@@ -438,3 +438,232 @@ describe('sabah brifingi', () => {
     }
   });
 });
+
+describe('tekrarlı görev ardışık hata kurtarma', () => {
+  it('art arda 3 kez hata veren tekrarlı görevi kendini duraklatır, nedenini tek cümleyle yazar ve yeniden açılınca sıfırlar', () => {
+    const { m, d, baslat, oku } = kur({ saatDilimi: 'UTC' });
+    const g1 = Date.UTC(2026, 2, 9, 9, 0, 0);
+    const g2 = Date.UTC(2026, 2, 10, 9, 0, 0);
+    const g3 = Date.UTC(2026, 2, 11, 9, 0, 0);
+    const g4 = Date.UTC(2026, 2, 12, 9, 0, 0);
+    const g5 = Date.UTC(2026, 2, 13, 9, 0, 0);
+
+    m.uygula({ eylem: 'incele', tekrar: 'hergun', saat: '09:00', proje: 'web', talimat: 'Gece denetimi', onay: true }, g1 - saatMs);
+    const id = oku().planlar[0]!.id;
+
+    // 1. çalışma -> hata
+    m.kontrol(g1);
+    d.isler = [{
+      id: 'oturum-1', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Gece denetimi', proje: 'web', durum: 'hata', hata: 'Derleme kırıldı',
+      basladi: new Date(g1).toISOString(), bitti: new Date(g1 + 60000).toISOString(),
+    }];
+    m.kontrol(g1 + 120000);
+    // Aynı hatalı iş tekrar tekrar sayılmaz
+    m.kontrol(g1 + 180000);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 1, duraklat: false, duraklatNeden: '' });
+
+    // 2. çalışma -> hata
+    m.kontrol(g2);
+    d.isler.push({
+      id: 'oturum-2', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Gece denetimi', proje: 'web', durum: 'hata', hata: 'Test başarısız',
+      basladi: new Date(g2).toISOString(), bitti: new Date(g2 + 60000).toISOString(),
+    });
+    m.kontrol(g2 + 120000);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 2, duraklat: false, duraklatNeden: '' });
+
+    // 3. çalışma -> hata => otomatik duraklatılır
+    m.kontrol(g3);
+    d.isler.push({
+      id: 'oturum-3', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Gece denetimi', proje: 'web', durum: 'hata', hata: 'Ağ zaman aşımı',
+      basladi: new Date(g3).toISOString(), bitti: new Date(g3 + 60000).toISOString(),
+    });
+    m.kontrol(g3 + 120000);
+    const durak = oku().planlar[0]!;
+    expect(durak.duraklat).toBe(true);
+    expect(durak.ardisikHata).toBe(3);
+    expect(durak.duraklatNeden).toMatch(/^Art arda 3 kez hata verdiği için duraklatıldı.*Ağ zaman aşımı\.$/);
+    expect(oku().kayitlar[0]?.tur).toBe('Otomatik duraklatıldı');
+
+    // 4. gün çalışmaz
+    m.kontrol(g4);
+    expect(baslat).toHaveBeenCalledTimes(3);
+
+    // Yeniden açılınca sayaç ve neden sıfırlanır, sıradaki günde yeniden çalışır
+    m.uygula({ eylem: 'duraklat', id, duraklat: false }, g4 + 60000);
+    expect(oku().planlar[0]).toMatchObject({ duraklat: false, ardisikHata: 0, duraklatNeden: '' });
+    m.kontrol(g5);
+    expect(baslat).toHaveBeenCalledTimes(4);
+  });
+
+  it('limit/kota dolması hata sayılmaz ve görevi duraklatmaz', () => {
+    const { m, d, baslat, oku } = kur({ saatDilimi: 'UTC' });
+    const g1 = Date.UTC(2026, 2, 9, 9, 0, 0);
+    const g2 = Date.UTC(2026, 2, 10, 9, 0, 0);
+    const g3 = Date.UTC(2026, 2, 11, 9, 0, 0);
+    const g4 = Date.UTC(2026, 2, 12, 9, 0, 0);
+
+    m.uygula({ eylem: 'incele', tekrar: 'hergun', saat: '09:00', proje: 'web', talimat: 'Kota testi', onay: true }, g1 - saatMs);
+
+    // 2 gerçek hata
+    m.kontrol(g1);
+    d.isler = [{
+      id: 'oturum-1', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Kota testi', proje: 'web', durum: 'hata', hata: 'Gerçek hata 1',
+      basladi: new Date(g1).toISOString(), bitti: new Date(g1 + 60000).toISOString(),
+    }];
+    m.kontrol(g1 + 120000);
+
+    m.kontrol(g2);
+    d.isler.push({
+      id: 'oturum-2', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Kota testi', proje: 'web', durum: 'hata', hata: 'Gerçek hata 2',
+      basladi: new Date(g2).toISOString(), bitti: new Date(g2 + 60000).toISOString(),
+    });
+    m.kontrol(g2 + 120000);
+    expect(oku().planlar[0]?.ardisikHata).toBe(2);
+
+    // 3. çalışma çıkış 9 (kota doldu) -> hata sayılmaz, duraklatılmaz!
+    m.kontrol(g3);
+    d.isler.push({
+      id: 'oturum-3', ajan: 'gpt', tur: 'serit', model: 'gpt', rol: 'inceleme',
+      gorev: 'Kota testi', proje: 'web', durum: 'hata', cikis: 9,
+      basladi: new Date(g3).toISOString(), bitti: new Date(g3 + 60000).toISOString(),
+    });
+    m.kontrol(g3 + 120000);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 2, duraklat: false });
+
+    // 4. çalışmada baslat() 429/limit hatası fırlatırsa yine hata sayılmaz, duraklatılmaz!
+    baslat.mockImplementationOnce(() => {
+      throw Object.assign(new Error('Kota doldu (429)'), { status: 429 });
+    });
+    m.kontrol(g4);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 2, duraklat: false });
+    expect(oku().kayitlar[0]?.tur).toBe('Limit dolu');
+  });
+
+  it('2 hata ardından 1 başarı sayacı sıfırlar ve sonraki hata duraklatmaz', () => {
+    const { m, d, oku } = kur({ saatDilimi: 'UTC' });
+    const g1 = Date.UTC(2026, 2, 9, 9, 0, 0);
+    const g2 = Date.UTC(2026, 2, 10, 9, 0, 0);
+    const g3 = Date.UTC(2026, 2, 11, 9, 0, 0);
+    const g4 = Date.UTC(2026, 2, 12, 9, 0, 0);
+
+    m.uygula({ eylem: 'incele', tekrar: 'hergun', saat: '09:00', proje: 'web', talimat: 'Sıfırlama testi', onay: true }, g1 - saatMs);
+
+    // 1. ve 2. hata
+    m.kontrol(g1);
+    d.isler = [{
+      id: 'oturum-1', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Sıfırlama testi', proje: 'web', durum: 'hata', hata: 'Hata 1',
+      basladi: new Date(g1).toISOString(), bitti: new Date(g1 + 60000).toISOString(),
+    }];
+    m.kontrol(g1 + 120000);
+
+    m.kontrol(g2);
+    d.isler.push({
+      id: 'oturum-2', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Sıfırlama testi', proje: 'web', durum: 'hata', hata: 'Hata 2',
+      basladi: new Date(g2).toISOString(), bitti: new Date(g2 + 60000).toISOString(),
+    });
+    m.kontrol(g2 + 120000);
+    expect(oku().planlar[0]?.ardisikHata).toBe(2);
+
+    // 3. çalışma başarılı -> sayaç sıfırlanır
+    m.kontrol(g3);
+    d.isler.push({
+      id: 'oturum-3', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Sıfırlama testi', proje: 'web', durum: 'tamam',
+      basladi: new Date(g3).toISOString(), bitti: new Date(g3 + 60000).toISOString(),
+    });
+    m.kontrol(g3 + 120000);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 0, duraklat: false });
+
+    // 4. çalışma hata -> ardisikHata 1 olur, duraklatılmaz
+    m.kontrol(g4);
+    d.isler.push({
+      id: 'oturum-4', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Sıfırlama testi', proje: 'web', durum: 'hata', hata: 'Yeni hata',
+      basladi: new Date(g4).toISOString(), bitti: new Date(g4 + 60000).toISOString(),
+    });
+    m.kontrol(g4 + 120000);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 1, duraklat: false, duraklatNeden: '' });
+  });
+
+  it('değişmeyen başarılı bekliyor turu tekrar SQLite yazımı yapmaz', () => {
+    const { m, d } = kur({ saatDilimi: 'UTC' });
+    const g1 = Date.UTC(2026, 2, 9, 9, 0, 0);
+    m.uygula({ eylem: 'incele', tekrar: 'hergun', saat: '09:00', proje: 'web', talimat: 'Bekleyen tur', onay: true }, g1 - saatMs);
+    m.kontrol(g1);
+    d.isler = [{
+      id: 'oturum-1', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Bekleyen tur', proje: 'web', durum: 'bekliyor', basladi: new Date(g1).toISOString(),
+    }];
+    m.kontrol(g1 + 15_000);
+    const db = (m as unknown as { db: DatabaseSync }).db;
+    const degisiklik = () => db.prepare('SELECT total_changes() AS toplam').get()?.toplam;
+    const onceki = degisiklik();
+
+    m.kontrol(g1 + 30_000);
+
+    expect(degisiklik()).toBe(onceki);
+  });
+
+  it('bekliyor turundan sonra aynı oturumun hatasını bir kez sayar', () => {
+    const { m, d, oku } = kur({ saatDilimi: 'UTC' });
+    const g1 = Date.UTC(2026, 2, 9, 9, 0, 0);
+    m.uygula({ eylem: 'incele', tekrar: 'hergun', saat: '09:00', proje: 'web', talimat: 'Bekleyen tur', onay: true }, g1 - saatMs);
+    m.kontrol(g1);
+    const is: Durum['isler'][number] = {
+      id: 'oturum-1', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Bekleyen tur', proje: 'web', durum: 'bekliyor', basladi: new Date(g1).toISOString(),
+    };
+    d.isler = [is];
+    m.kontrol(g1 + 15_000);
+    expect(oku().planlar[0]).toMatchObject({ sonSonuc: 'Tur sona erdi', ardisikHata: 0 });
+
+    d.isler = [{ ...is, durum: 'hata', hata: 'Oturum hatası' }];
+    m.kontrol(g1 + 30_000);
+    m.kontrol(g1 + 45_000);
+    expect(oku().planlar[0]).toMatchObject({ sonSonuc: 'Hata', ardisikHata: 1 });
+  });
+
+  it('11) Önceki bekliyor durumundaki başarılı tur sonraki başlatma hatalarının sayacını silmez', () => {
+    const { m, d, baslat, oku } = kur({ saatDilimi: 'UTC' });
+    const g1 = Date.UTC(2026, 2, 9, 9, 0, 0);
+    const g2 = Date.UTC(2026, 2, 10, 9, 0, 0);
+    const g3 = Date.UTC(2026, 2, 11, 9, 0, 0);
+    const g4 = Date.UTC(2026, 2, 12, 9, 0, 0);
+
+    m.uygula({ eylem: 'incele', tekrar: 'hergun', saat: '09:00', proje: 'web', talimat: 'Bekliyor tur testi', onay: true }, g1 - saatMs);
+
+    // İlk tur başarılı olup bekliyor durumunda kalsın.
+    m.kontrol(g1);
+    d.isler = [{
+      id: 'oturum-1', ajan: 'claude', tur: 'baskan', model: 'claude', rol: 'inceleme',
+      gorev: 'Bekliyor tur testi', proje: 'web', durum: 'bekliyor',
+      basladi: new Date(g1).toISOString(),
+    }];
+    m.kontrol(g1 + 15000);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 0, duraklat: false });
+
+    // Sonraki üç başlatma hata versin, arada 15 sn'lik kontroller çalışsın.
+    baslat.mockImplementationOnce(() => { throw new Error('Başlatma hatası 1'); });
+    m.kontrol(g2);
+    m.kontrol(g2 + 15000);
+    expect(oku().planlar[0]?.ardisikHata).toBe(1);
+
+    baslat.mockImplementationOnce(() => { throw new Error('Başlatma hatası 2'); });
+    m.kontrol(g3);
+    m.kontrol(g3 + 15000);
+    expect(oku().planlar[0]?.ardisikHata).toBe(2);
+
+    baslat.mockImplementationOnce(() => { throw new Error('Başlatma hatası 3'); });
+    m.kontrol(g4);
+    m.kontrol(g4 + 15000);
+    expect(oku().planlar[0]).toMatchObject({ ardisikHata: 3, duraklat: true });
+    expect(oku().planlar[0]?.duraklatNeden).toBeTruthy();
+  });
+});

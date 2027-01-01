@@ -2,6 +2,7 @@ param([Parameter(Mandatory = $true)][string]$Chrome)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$port = & (Join-Path $PSScriptRoot 'panel-port.ps1') (Join-Path $root 'config.json')
 $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
 $launcher = Join-Path $PSScriptRoot 'orkestra.vbs'
 $relaunch = '"{0}" "{1}"' -f $wscript, $launcher
@@ -17,7 +18,7 @@ try {
 try {
     $profil = Join-Path $env:LOCALAPPDATA 'Orkestra\chrome-profil'
     New-Item -ItemType Directory -Force -Path $profil | Out-Null
-    $bayrak = "--app=http://127.0.0.1:4545/ --window-size=1440,900 --user-data-dir=`"$profil`" --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows"
+    $bayrak = "--app=http://127.0.0.1:$port/ --window-size=1440,900 --user-data-dir=`"$profil`" --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows"
     Start-Process -FilePath $Chrome -ArgumentList $bayrak `
         -WorkingDirectory $root -WindowStyle Normal
 } catch { exit 1 }

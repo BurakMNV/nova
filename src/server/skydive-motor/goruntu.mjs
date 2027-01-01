@@ -6,6 +6,17 @@ export const AZAMI_KENAR = 1600;
 
 export const asilBaslik = (baslik) => baslik.replace(/^(?:(?:\*|\(\d+\))\s*)+|(?:\s*(?:\*|\(\d+\)))+(?=\s+-\s+|$)/g, '').trim();
 
+/**
+ * Not Defteri gibi uygulamalar pencere adını belgenin ilk satırından alır: "Adsız, Not Defteri" yazarken
+ * "Merhaba düny, Not Defteri" olur. Yeni adın değişen başı yazdığımız metnin başıysa pencere aynıdır.
+ */
+export function yazidanDegisti(eski, yeni, yazilan) {
+  let son = 0;
+  while (son < Math.min(eski.length, yeni.length) && eski.at(-1 - son) === yeni.at(-1 - son)) son++;
+  const bas = yeni.slice(0, yeni.length - son).replace(/(?:…|\.{3})$/, '').trim();
+  return Boolean(bas) && yazilan.trimStart().startsWith(bas);
+}
+
 export function kesisim(a, b) {
   const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
   const en = Math.min(a.x + a.en, b.x + b.en) - x, boy = Math.min(a.y + a.boy, b.y + b.boy) - y;
@@ -33,6 +44,16 @@ export function pngYap(bgra, en, boy) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), parca('IHDR', bas), parca('IDAT', deflateSync(ham, { level: 3 })), parca('IEND', Buffer.alloc(0))]);
 }
 
+/** Kendini arkadan çizdirmeyen uygulama tek renk (çoğunlukla siyah) verir; o görüntüye güvenilmez. */
+export function tekRenkMi(bgra) {
+  const adim = Math.max(4, Math.floor(bgra.length / 4 / 20000) * 4);
+  let farkli = 0;
+  for (let k = adim; k < bgra.length; k += adim) {
+    if (Math.abs(bgra[k] - bgra[0]) + Math.abs(bgra[k + 1] - bgra[1]) + Math.abs(bgra[k + 2] - bgra[2]) > 24 && ++farkli > 20) return false;
+  }
+  return true;
+}
+
 export function goruntuAc() {
   const koffi = createRequire(import.meta.url)('koffi');
   const user = koffi.load('user32.dll');
@@ -42,6 +63,7 @@ export function goruntuAc() {
   const gorunur = user.func('int IsWindowVisible(uintptr_t)');
   const simge = user.func('int IsIconic(uintptr_t)');
   const sinir = user.func('int GetWindowRect(uintptr_t, void *)');
+  const pencereCiz = user.func('int PrintWindow(uintptr_t, uintptr_t, uint32_t)');
   const sahip = user.func('uint32_t GetWindowThreadProcessId(uintptr_t, _Out_ uint32_t *)');
   // Koordinatlar her ekranda gerçek piksel olsun (karışık ölçekli ekranlar dahil).
   user.func('int SetProcessDpiAwarenessContext(intptr_t)')(-4);
@@ -114,5 +136,30 @@ export function goruntuAc() {
       f.sil(resim); f.dcSil(dc); f.dcBirak(0, ekranDc);
     }
   }
-  return { yakala };
+  /** Arkadaki pencerenin yalnız kendi görüntüsü: öne getirilmez, üstündeki pencereler görüntüye girmez. */
+  function yakalaArka(hwnd) {
+    if (!gorunur(hwnd) || simge(hwnd)) throw new Error('Pencere küçültülmüş.');
+    const a = kutu(hwnd);
+    if (a.en < 40 || a.boy < 40) throw new Error('Pencere çok küçük.');
+    const oran = Math.min(1, AZAMI_KENAR / Math.max(a.en, a.boy));
+    const en = Math.round(a.en * oran), boy = Math.round(a.boy * oran);
+    const ekranDc = f.dcAl(0);
+    const tamDc = f.dcYap(ekranDc), dc = f.dcYap(ekranDc);
+    const tamResim = f.resim(ekranDc, a.en, a.boy), resim = f.resim(ekranDc, en, boy);
+    try {
+      const eskiTam = f.sec(tamDc, tamResim), eski = f.sec(dc, resim);
+      const cizildi = pencereCiz(hwnd, tamDc, 2); // PW_RENDERFULLCONTENT
+      f.kip(dc, 4);
+      const tamam = f.kopyala(dc, 0, 0, en, boy, tamDc, 0, 0, a.en, a.boy, 0x00CC0020);
+      f.sec(tamDc, eskiTam); f.sec(dc, eski);
+      const bas = Buffer.alloc(40);
+      bas.writeUInt32LE(40); bas.writeInt32LE(en, 4); bas.writeInt32LE(-boy, 8); bas.writeUInt16LE(1, 12); bas.writeUInt16LE(32, 14);
+      const pikseller = Buffer.alloc(en * boy * 4);
+      if (!cizildi || !tamam || f.oku(dc, resim, 0, boy, pikseller, bas, 0) !== boy || tekRenkMi(pikseller)) throw new Error('Pencere arkadan görüntülenemedi.');
+      return { alan: a, png: pngYap(pikseller, en, boy) };
+    } finally {
+      f.sil(tamResim); f.sil(resim); f.dcSil(tamDc); f.dcSil(dc); f.dcBirak(0, ekranDc);
+    }
+  }
+  return { yakala, yakalaArka };
 }

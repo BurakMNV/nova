@@ -18,7 +18,7 @@ test('bildirim izni istek ve denetim yollarında panel kökeniyle sınırlı', (
     main.slice(main.indexOf('function kokeneCevir('), main.indexOf('function disBaglantiAc(')),
     izinler.slice(0, izinler.indexOf('\n}') + 2),
     'izinleriAyarla();',
-  ].join('\n'), { session: { defaultSession }, HEDEF_KOKEN: origin, URL });
+  ].join('\n'), { session: { defaultSession }, panelKoken: origin, URL });
 
   const panel = { getURL: () => `${origin}/?demo=1` };
   for (const [url, beklenen] of [[`${origin}/`, true], ['https://example.invalid', false], ['http://localhost:4777', false], ['geçersiz', false]]) {

@@ -9,8 +9,8 @@ export type YerelKomut =
   | { tur: 'saat' }
   | { tur: 'tarih' }
   | { tur: 'ses'; yon: 'yukari' | 'asagi'; adim: number }
-  | { tur: 'sessiz' }
-  | { tur: 'medya'; eylem: 'oynat' | 'sonraki' | 'onceki' }
+  | { tur: 'sessiz'; ac?: true }
+  | { tur: 'medya'; eylem: 'oynat' | 'git' | 'duraklat' | 'sonraki' | 'onceki'; uygulama?: string; sorgu?: string }
   | { tur: 'parlaklik'; deger?: number; fark?: number }
   | { tur: 'kilit' }
   | { tur: 'uygulama'; ad: string }
@@ -34,7 +34,7 @@ export interface YerelKomutSecenek {
 }
 
 const HEDEF_DESEN = /^(?:[A-Za-z]:\\[^"'`$;&|<>\r\n]+|[\w.-]+\.exe|[\w-]+:[\w/.?=&-]*|[\w.-]+)$/u;
-const SANAL_TUS = { yukari: 175, asagi: 174, sessiz: 173, oynat: 179, sonraki: 176, onceki: 177 } as const;
+const SANAL_TUS = { yukari: 175, asagi: 174, sonraki: 176, onceki: 177 } as const;
 
 const varsayilanCalistir: KomutCalistir = (dosya, argumanlar) => new Promise((coz, red) => {
   execFile(dosya, [...argumanlar], { windowsHide: true, timeout: 10_000 }, (hata) => (hata ? red(hata) : coz()));
@@ -106,11 +106,13 @@ export class YerelKomutlar {
           await tus(SANAL_TUS[komut.yon], komut.adim);
           return { mesaj: komut.yon === 'yukari' ? 'Sesi açtım.' : 'Sesi kıstım.' };
         case 'sessiz':
-          await tus(SANAL_TUS.sessiz);
-          return { mesaj: 'Sesi kapattım ya da açtım.' };
+          // Sessiz tuşu aç/kapa çalışır; kesin durumu bilgisayar kataloğu uygular (api.ts).
+          throw new YerelKomutHatasi(501, 'Sessiz durumu buradan ayarlanamaz.');
         case 'medya':
+          // Oynat/duraklat tuşu aç/kapa çalışır; kesin durumu ve Spotify gezinmesini bilgisayar kataloğu uygular (api.ts).
+          if (komut.eylem === 'oynat' || komut.eylem === 'duraklat' || komut.eylem === 'git') throw new YerelKomutHatasi(501, 'Oynatma buradan değiştirilemez.');
           await medyaTusu(SANAL_TUS[komut.eylem]);
-          return { mesaj: komut.eylem === 'oynat' ? 'Medya oynatmayı değiştirdim.' : komut.eylem === 'sonraki' ? 'Sonraki parçaya geçtim.' : 'Önceki parçaya döndüm.' };
+          return { mesaj: komut.eylem === 'sonraki' ? 'Sonraki parçaya geçtim.' : 'Önceki parçaya döndüm.' };
         case 'pencere': {
           if (komut.eylem === 'masaustu') {
             await ps('(New-Object -ComObject Shell.Application).ToggleDesktop()');
@@ -129,7 +131,9 @@ export class YerelKomutlar {
             return { mesaj: 'Pencereyi küçülttüm.' };
           }
           if (komut.eylem === 'odakla' && komut.hedef && /^[A-Za-z0-9_.-]{1,32}$/.test(komut.hedef)) {
-            await ps(`Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class AliceWin { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'; $p = Get-Process -Name ${psTirnak(komut.hedef)} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($p) { [AliceWin]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; [AliceWin]::SetForegroundWindow($p.MainWindowHandle) | Out-Null }`);
+            await ps(`Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class AliceWin { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); }'; $p = Get-Process -Name ${psTirnak(komut.hedef)} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if (-not $p) { exit 4 }; $h = $p.MainWindowHandle; if ([AliceWin]::IsIconic($h)) { [AliceWin]::ShowWindow($h, 9) | Out-Null }; foreach ($i in 1..6) { if ([AliceWin]::GetForegroundWindow() -eq $h) { exit 0 }; [AliceWin]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); [AliceWin]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 60 }; if ([AliceWin]::GetForegroundWindow() -ne $h) { exit 3 }`).catch(() => {
+              throw new YerelKomutHatasi(409, `${komut.hedef} penceresini öne getiremedim; açık değil ya da Windows izin vermedi.`);
+            });
             return { mesaj: `${komut.hedef} penceresini öne getirdim.` };
           }
           throw new YerelKomutHatasi(400, 'Pencere hedefi tanınmadı.');

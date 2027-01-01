@@ -54,6 +54,7 @@ export const KOD_OTURUM_BOSTA_MS = 12 * 60 * 60 * 1000;
 export type CalismaModu = 'yerel' | 'is';
 export const SES_ESIK_VARSAYILAN = 0.75;
 export const SES_MODELI = 'wespeaker-voxceleb-resnet34-LM-v1';
+export const KIMLIK_ANAHTAR_DOSYA_ADI = 'alice-kimlik.key';
 
 const kodOzet = (kod: string, tuz: Buffer) => scryptSync(kod.normalize('NFKC'), tuz, 32);
 
@@ -64,6 +65,51 @@ export function kimlikAnahtariOku(deger = process.env.ALICE_KIMLIK_ANAHTARI): Bu
   const hex = /^[0-9a-f]{64}$/i.test(ham) ? Buffer.from(ham, 'hex') : Buffer.from(ham, 'base64');
   if (hex.length !== 32) throw new KimlikHatasi(500, 'ALICE_KIMLIK_ANAHTARI 32 bayt olmalı (64 hex veya base64).');
   return hex;
+}
+
+/**
+ * Yerel şifreleme anahtarını okur: önce ALICE_KIMLIK_ANAHTARI ortam değişkeni,
+ * yoksa data/alice-kimlik.key dosyası. Bozuk anahtar varsa sessizce düşmez, KimlikHatasi fırlatır.
+ */
+export function yerelKimlikAnahtariOku(
+  anahtarDosyasi?: string,
+  envDeger = process.env.ALICE_KIMLIK_ANAHTARI,
+): Buffer | undefined {
+  if (envDeger?.trim()) return kimlikAnahtariOku(envDeger);
+  if (!anahtarDosyasi) return undefined;
+  let ham: string;
+  try {
+    ham = readFileSync(anahtarDosyasi, 'utf8').trim();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new KimlikHatasi(500, 'Yerel şifreleme anahtarı okunamadı.');
+  }
+  if (!ham) throw new KimlikHatasi(500, 'Yerel şifreleme anahtarı boş veya bozuk.');
+  return kimlikAnahtariOku(ham);
+}
+
+/**
+ * Yerel şifreleme anahtarını döndürür; ne ortamda ne dosyada yoksa atomik (wx, 0600) oluşturur.
+ * Var olan ortam değişkeni veya dosya asla ezilmez; anahtar process.env'e ya da loga yazılmaz.
+ */
+export function yerelKimlikAnahtariHazirla(
+  anahtarDosyasi: string,
+  envDeger = process.env.ALICE_KIMLIK_ANAHTARI,
+): Buffer {
+  const mevcut = yerelKimlikAnahtariOku(anahtarDosyasi, envDeger);
+  if (mevcut) return mevcut;
+  mkdirSync(path.dirname(anahtarDosyasi), { recursive: true });
+  const yeni = randomBytes(32);
+  try {
+    writeFileSync(anahtarDosyasi, yeni.toString('hex') + '\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    return yeni;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+      const esZamanli = yerelKimlikAnahtariOku(anahtarDosyasi, envDeger);
+      if (esZamanli) return esZamanli;
+    }
+    throw new KimlikHatasi(500, 'Yerel şifreleme anahtarı oluşturulamadı.');
+  }
 }
 
 export function sifrele(acik: Buffer, anahtar: Buffer): SifreliVeri {

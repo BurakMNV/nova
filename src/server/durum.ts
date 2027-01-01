@@ -5,6 +5,8 @@ import type {
   AliceOnay,
   BekleyenKarar,
   Durum,
+  HaftaOzeti,
+  HaftaSonucu,
   Is,
   IsDurumu,
   Limit,
@@ -15,6 +17,7 @@ import type {
   ProjeGrupGorunumu,
 } from '../shared/model.ts';
 import type { Config } from './config.ts';
+import { Gecisler } from './gecis.ts';
 import { DURUM_ETKINLIK_SINIRI, tekSatir } from './kaynaklar/etkinlik.ts';
 import { DIGER_GRUP, projeKartlariOlustur, yolAnahtari, type ProjeGrupTanimi, type ProjeZamanGirdisi } from './proje.ts';
 import { isOturumuSurdurulebilir, VARSAYILAN_MODEL, type JobRecord } from './runner/jobs.ts';
@@ -39,12 +42,15 @@ export interface DurumKaynaklari {
   /** JobManager'ın güncel bekleyen soru/izin/plan kayıtları (her yayında tam geçmişi kopyalamamak için). */
   baskanBekleyenler?: () => BekleyenKarar[];
   defterIsleri: () => Is[];
+  /** Pencereden çıkmış, son 7 günde bitmiş defter işleri. */
+  defterEskiIsler?: () => Is[];
   oturumIsleri: () => Is[];
   hariciBekleyenler?: (simdi: number) => BekleyenKarar[];
   aliceOnaylari?: (simdi: number) => AliceOnay[];
   limitler: () => Partial<Record<Ajan, Limit>>;
   plan: () => Plan | undefined;
   saglik?: () => SaglikDurumKaydi | SaglikSonuc | undefined;
+  listeUyarisi?: () => Uyari | undefined;
   /** Testler için klasör varlık kontrolü; verilmezse gerçek dosya sistemini kontrol eder. */
   klasorVarMi?: (yol: string) => boolean;
 }
@@ -104,6 +110,34 @@ function baskanIsi(job: JobRecord, canli: boolean): Is {
   };
 }
 
+// Panel oturumu kapatırken dosyaya son bir satır düşebilir; bu, terminalde yeniden başlama sayılmaz.
+const KAPANIS_TOLERANS_MS = 5_000;
+
+const oturumKimligi = (is: Is): string => is.sessionId ?? is.id.replace(/^oturum:/, '');
+const isKapanisi = (job: JobRecord): number => Date.parse(job.endedAt ?? job.updatedAt ?? job.createdAt);
+const isKapaliMi = (job: JobRecord): boolean => job.state === 'closed' || job.state === 'error';
+
+/** Panelde kapalı, terminalde yeniden çalışan oturumlar: iş kimliği → terminal kaydı. Oturumun en son kapanan kartı seçilir. */
+function terminaldeSurenler(
+  joblar: readonly JobRecord[],
+  oturumlar: ReadonlyMap<string, Is>,
+  paneldeSurenler: ReadonlySet<string>,
+): Map<string, Is> {
+  const sonKart = new Map<string, JobRecord>();
+  for (const job of joblar) {
+    if (!job.sessionId || !isKapaliMi(job) || paneldeSurenler.has(job.sessionId)) continue;
+    const onceki = sonKart.get(job.sessionId);
+    if (!onceki || isKapanisi(job) >= isKapanisi(onceki)) sonKart.set(job.sessionId, job);
+  }
+  const sonuc = new Map<string, Is>();
+  for (const [sid, job] of sonKart) {
+    const terminal = oturumlar.get(sid);
+    if (!terminal || terminal.durum === 'kapali') continue;
+    if (Date.parse(terminal.sonHareket ?? terminal.basladi) > isKapanisi(job) + KAPANIS_TOLERANS_MS) sonuc.set(job.id, terminal);
+  }
+  return sonuc;
+}
+
 function aktifMi(durum: IsDurumu): boolean {
   return durum === 'calisiyor' || durum === 'bekliyor';
 }
@@ -152,7 +186,7 @@ export function seritAnaEsle(seritler: Is[], anaAdaylari: Is[], simdi: number): 
       const bulunan = idHarita.get(serit.ana)
         ?? sessionHarita.get(serit.ana)
         ?? idHarita.get(`oturum:${serit.ana}`);
-      return bulunan && bulunan.id !== serit.ana ? { ...serit, ana: bulunan.id } : serit;
+      return { ...serit, ana: bulunan?.id ?? serit.ana, anaKaynak: serit.anaKaynak ?? 'kayit' };
     }
 
     if (!serit.proje) return serit;
@@ -187,7 +221,7 @@ export function seritAnaEsle(seritler: Is[], anaAdaylari: Is[], simdi: number): 
       if (a.sonMs !== b.sonMs) return b.sonMs - a.sonMs;
       return b.basMs - a.basMs;
     });
-    return { ...serit, ana: uygunlar[0]!.ana.id };
+    return { ...serit, ana: uygunlar[0]!.ana.id, anaKaynak: 'tahmin' };
   });
 }
 
@@ -198,6 +232,27 @@ export function projeGrupGorunumu(gruplar: readonly ProjeGrupTanimi[] = []): Pro
   return [...acik, { id: DIGER_GRUP, ad: gruplar.length ? 'Diğer' : 'Tüm projeler' }, ...kapali];
 }
 
+const PROJE_KOK_ONBELLEK_MS = 30_000;
+
+function projeKokAltlariniOku(projeKokleri: readonly string[]): string[] {
+  const kokAltlar: string[] = [];
+  for (const kok of projeKokleri) {
+    let girdiler;
+    try {
+      girdiler = readdirSync(kok, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const g of girdiler) {
+      if (!g.isDirectory()) continue;
+      if (g.name.startsWith('.') || g.name.startsWith('_')) continue;
+      kokAltlar.push(path.join(kok, g.name));
+    }
+  }
+  kokAltlar.sort((a, b) => a.localeCompare(b, 'tr-TR'));
+  return kokAltlar;
+}
+
 function projeleriDerle(
   isler: readonly Is[],
   baskanKayitlari: readonly JobRecord[],
@@ -206,6 +261,7 @@ function projeleriDerle(
   klasorVarMi?: (yol: string) => boolean,
   acilanProjeler: readonly string[] = [],
   gruplar: readonly ProjeGrupTanimi[] = [],
+  kokAltlar?: readonly string[],
 ): { projeler: string[]; projeKartlari: ProjeKarti[] } {
   const adaylar: string[] = [];
 
@@ -225,22 +281,8 @@ function projeleriDerle(
   }
 
   // Sonra projeKokleri'nin birinci düzey alt klasörleri ('.' ve '_' hariç).
-  const kokAltlar: string[] = [];
-  for (const kok of projeKokleri) {
-    let girdiler;
-    try {
-      girdiler = readdirSync(kok, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const g of girdiler) {
-      if (!g.isDirectory()) continue;
-      if (g.name.startsWith('.') || g.name.startsWith('_')) continue;
-      kokAltlar.push(path.join(kok, g.name));
-    }
-  }
-  kokAltlar.sort((a, b) => a.localeCompare(b, 'tr-TR'));
-  for (const alt of kokAltlar) adaylar.push(alt);
+  const altlar = kokAltlar ?? projeKokAltlariniOku(projeKokleri);
+  for (const alt of altlar) adaylar.push(alt);
 
   const zamanKaynaklari: ProjeZamanGirdisi[] = [];
   for (const job of baskanKayitlari) {
@@ -259,14 +301,10 @@ function projeleriDerle(
 
 function limitSifirZamani(limit: Limit | undefined): string | undefined {
   if (!limit) return undefined;
-  let sifir: string | undefined;
-  if (limit.bes.kullanilan >= 95 && limit.bes.sifir) {
-    sifir = limit.bes.sifir;
-  } else if (limit.hafta.kullanilan >= 90 && limit.hafta.sifir) {
-    sifir = limit.hafta.sifir;
-  } else {
-    sifir = limit.bes.sifir ?? limit.hafta.sifir;
-  }
+  // İkisi de doluysa iş ancak geç açılanla başlar.
+  const dolu = [limit.bes.kullanilan >= 95 && limit.bes.sifir, limit.hafta.kullanilan >= 90 && limit.hafta.sifir]
+    .filter((s): s is string => Boolean(s)).sort((a, b) => Date.parse(b) - Date.parse(a));
+  const sifir = dolu[0] ?? limit.bes.sifir ?? limit.hafta.sifir;
   if (!sifir || !Number.isFinite(Date.parse(sifir))) return undefined;
   return sifir;
 }
@@ -288,11 +326,54 @@ function limitAcilisMetni(limit: Limit | undefined, simdi: number): string | und
   return `${gun} gün sonra açılır`;
 }
 
+/** Uyarıda görünen limit cümlesi: ürün adı ve gündelik söz, kod ve mod adı yok. */
+function limitMetni(ajan: Ajan, limit: Limit | undefined, hal: string, simdi: number): string {
+  const not = limit?.not?.trim();
+  if (not) return not.replace(/\bNeon\b/gu, AJAN_ADI.gemini);
+  return [`${AJAN_ADI[ajan]} limiti ${hal}`, limitAcilisMetni(limit, simdi)].filter(Boolean).join(', ');
+}
+
+const HAFTA_MS = 7 * 24 * 3_600_000;
+const HAFTA_BASARISIZ_SINIRI = 20;
+
+function haftaSonucu(is: Is): HaftaSonucu {
+  if (is.durum === 'kota' || is.cikis === 9) return 'limit';
+  if (is.durum === 'tamam' || is.durum === 'durduruldu') return is.durum;
+  return is.durum === 'hata' || is.durum === 'ihlal' || is.durum === 'yarida' ? 'sorunlu' : 'diger';
+}
+
+function haftaOzetiCikar(eskiler: readonly Is[]): HaftaOzeti {
+  const gunler = new Map<string, HaftaOzeti['gunler'][number]>();
+  const basarisizlar: Is[] = [];
+  const bitis = (is: Is) => is.bitti ?? is.sonHareket ?? is.basladi;
+  for (const is of eskiler) {
+    const t = new Date(bitis(is));
+    if (!Number.isFinite(t.getTime())) continue;
+    const gun = [t.getFullYear(), t.getMonth() + 1, t.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    const ajan: Ajan = is.ajan;
+    const sonuc = haftaSonucu(is);
+    const anahtar = `${gun}|${ajan}|${sonuc}`;
+    const kayit = gunler.get(anahtar);
+    if (kayit) kayit.adet++;
+    else gunler.set(anahtar, { gun, ajan, sonuc, adet: 1 });
+    if (sonuc === 'sorunlu') basarisizlar.push(is);
+  }
+  basarisizlar.sort((a, b) => Date.parse(bitis(b)) - Date.parse(bitis(a)));
+  return {
+    gunler: [...gunler.values()].sort((a, b) => a.gun.localeCompare(b.gun) || a.ajan.localeCompare(b.ajan)),
+    basarisizlar: basarisizlar.slice(0, HAFTA_BASARISIZ_SINIRI).map((is) => ({
+      id: is.id, ajan: is.ajan, tur: is.tur, model: is.model, gorev: is.gorev, proje: is.proje, durum: is.durum,
+      basladi: is.basladi, bitti: bitis(is), ozet: is.ozet, hata: is.hata, cikis: is.cikis,
+    })),
+  };
+}
+
 function bekleyenlerUret(
   baskanKayitlari: readonly JobRecord[],
   baskanBekleyenler: (() => BekleyenKarar[]) | undefined,
   hariciler: readonly BekleyenKarar[],
   canliBaskanSessionlari: ReadonlySet<string>,
+  oturumlar: readonly Is[],
 ): BekleyenKarar[] {
   const sonuc: BekleyenKarar[] = [];
   const gorulen = new Set<string>();
@@ -362,14 +443,19 @@ function bekleyenlerUret(
     }
   }
 
+  const oturumIdleri = new Map(hariciler.length ? oturumlar.map((is) => [oturumKimligi(is), is.id]) : []);
   for (const h of hariciler) {
+    if (gorulen.has(h.id)) continue;
+    let karar = h;
     if (h.id.startsWith('harici:')) {
       const sid = h.id.split(':')[1];
       if (sid && canliBaskanSessionlari.has(sid)) continue;
+      // Oturum okuyucusu isId'yi boş bırakır. Yalnız birebir kayıt varsa bağla.
+      const isId = sid && oturumIdleri.get(sid);
+      if (isId && !h.isId) karar = { ...h, isId };
     }
-    if (gorulen.has(h.id)) continue;
     gorulen.add(h.id);
-    sonuc.push(h);
+    sonuc.push(karar);
   }
 
   // Eskiden yeniye sırala.
@@ -388,9 +474,8 @@ function seritKisaSebep(is: Is): string {
   if (is.hata?.trim()) return tekSatir(is.hata, 120);
   if (is.durum === 'ihlal') return 'yetki alanı ihlali';
   if (is.durum === 'yarida') return 'yarıda kesildi';
-  if (is.cikis === 9) return 'kota doldu (çıkış 9)';
-  if (is.cikis !== undefined) return `çıkış kodu ${is.cikis}`;
-  return 'hata ile bitti';
+  if (is.cikis === 9) return 'kullanım limiti doldu';
+  return 'iş hata verip durdu';
 }
 
 function seritBaslik(is: Is): string {
@@ -416,8 +501,9 @@ function uyarilarUret(
   simdi: number,
   kesintiBaslangic: Map<Ajan, string>,
   saglik?: SaglikDurumKaydi | SaglikSonuc,
+  listeUyarisi?: Uyari,
 ): Uyari[] {
-  const sonuc: Uyari[] = [];
+  const sonuc: Uyari[] = listeUyarisi ? [listeUyarisi] : [];
   const sonTamamMs: Partial<Record<Ajan, number>> = {};
   const sonKotaKaydi: Partial<Record<'gpt' | 'gemini', { is: Is; refIso: string; refMs: number }>> = {};
 
@@ -434,9 +520,19 @@ function uyarilarUret(
       continue;
     }
 
-    if ((is.durum as string) === 'durduruldu') continue;
-    if (is.durum !== 'hata' && is.durum !== 'ihlal' && is.durum !== 'yarida') continue;
+    const kotaMi = is.durum === 'kota' || is.cikis === 9;
+    if (!kotaMi && is.durum !== 'hata' && is.durum !== 'ihlal' && is.durum !== 'yarida') continue;
     if (!Number.isFinite(refMs) || simdi - refMs > SERIT_UYARI_PENCERE_MS) continue;
+
+    if (kotaMi) {
+      if (ajan === 'gpt' || ajan === 'gemini') {
+        const onceki = sonKotaKaydi[ajan];
+        if (!onceki || refMs > onceki.refMs) {
+          sonKotaKaydi[ajan] = { is, refIso, refMs };
+        }
+      }
+      continue;
+    }
 
     sonuc.push({
       id: `serit:${is.id}`,
@@ -446,13 +542,6 @@ function uyarilarUret(
       t: refIso,
       isId: is.id,
     });
-
-    if ((is.ajan === 'gpt' || is.ajan === 'gemini') && is.cikis === 9) {
-      const onceki = sonKotaKaydi[is.ajan];
-      if (!onceki || refMs > onceki.refMs) {
-        sonKotaKaydi[is.ajan] = { is, refIso, refMs };
-      }
-    }
   }
 
   const simdiIso = new Date(simdi).toISOString();
@@ -460,10 +549,7 @@ function uyarilarUret(
   const claudeLimit = limitler.claude;
   if (claudeLimit && (claudeLimit.mod === 'SIKI' || claudeLimit.mod === 'DUR')) {
     const acilis = limitAcilisMetni(claudeLimit, simdi);
-    const metin = claudeLimit.not?.trim()
-      || (acilis
-        ? `Claude limiti ${claudeLimit.mod} durumunda, ${acilis}`
-        : `Claude limiti ${claudeLimit.mod} durumunda`);
+    const metin = limitMetni('claude', claudeLimit, claudeLimit.mod === 'DUR' ? 'doldu' : 'azaldı', simdi);
     const kimlikZaman = limitSifirZamani(claudeLimit)
       ?? kesintiBaslangiciAl(kesintiBaslangic, 'claude', claudeLimit.okundu || simdiIso);
     sonuc.push({
@@ -480,11 +566,7 @@ function uyarilarUret(
   for (const ajan of ['gpt', 'gemini'] as const) {
     const lim = limitler[ajan];
     if (lim && lim.mod === 'DUR') {
-      const acilis = limitAcilisMetni(lim, simdi);
-      const metin = lim.not?.trim()
-        || (acilis
-          ? `${AJAN_ADI[ajan]} limiti DUR durumunda, ${acilis}`
-          : `${AJAN_ADI[ajan]} limiti DUR durumunda`);
+      const metin = limitMetni(ajan, lim, 'doldu', simdi);
       const kimlikZaman = limitSifirZamani(lim)
         ?? kesintiBaslangiciAl(kesintiBaslangic, ajan, lim.okundu || simdiIso);
       sonuc.push({
@@ -502,11 +584,7 @@ function uyarilarUret(
     const kota = sonKotaKaydi[ajan];
     const tamamMs = sonTamamMs[ajan];
     if (kota && (tamamMs === undefined || kota.refMs > tamamMs)) {
-      const acilis = limitAcilisMetni(lim, simdi);
-      const metin = lim?.not?.trim()
-        || (acilis
-          ? `${AJAN_ADI[ajan]} kotası doldu (çıkış 9), ${acilis}`
-          : `${AJAN_ADI[ajan]} kotası doldu (çıkış 9)`);
+      const metin = limitMetni(ajan, lim, 'doldu', simdi);
       sonuc.push({
         id: `limit:${ajan}:${kota.refIso}`,
         tur: 'limit',
@@ -553,54 +631,103 @@ export class DurumMerkezi {
   private readonly aboneler = new Set<(mesaj: SunucuMesaji) => void>();
   private readonly acilanProjeler = new Set<string>();
   private readonly limitKesintiBaslangic = new Map<Ajan, string>();
+  private readonly gecisler = new Gecisler();
+  private kokAltOnbellek?: { anahtar: string; an: number; altlar: string[] };
   private planlandi = false;
   private sonImza = '';
+  private terminalIsleri = new Map<string, string>();
   private kapali = false;
 
   constructor(private readonly kaynaklar: DurumKaynaklari) {}
 
   projeEkle(yol: string): void {
     this.acilanProjeler.add(yol);
+    this.kokAltOnbellek = undefined;
     this.bildir();
   }
 
-  anlik(simdi = Date.now()): Durum {
+  private kokAltlariniOku(simdi: number): string[] {
+    const kokler = this.kaynaklar.config.projeKokleri;
+    if (kokler.length === 0) return [];
+    const anahtar = kokler.join('\0');
+    const mevcut = this.kokAltOnbellek;
+    if (mevcut && mevcut.anahtar === anahtar && simdi >= mevcut.an && simdi - mevcut.an < PROJE_KOK_ONBELLEK_MS) {
+      return mevcut.altlar;
+    }
+    const altlar = projeKokAltlariniOku(kokler);
+    this.kokAltOnbellek = { anahtar, an: simdi, altlar };
+    return altlar;
+  }
+
+  /** Kart panelde kapalı ama oturum terminalde sürüyorsa oturum kimliği: akış oradan okunur. */
+  terminaldeSurenOturum(isId: string): string | undefined {
+    return this.terminalIsleri.get(isId);
+  }
+
+  private isleriOku(simdi: number) {
     const baskanKayitlari = this.kaynaklar.baskanlar();
     const baskanSessionlari = new Set<string>();
     const canliBaskanSessionlari = new Set<string>();
     const esikMs = this.kaynaklar.config.bitenSaat * 3_600_000;
 
-    const baskanIsleri: Is[] = [];
+    const tumOturumlar = this.kaynaklar.oturumIsleri();
     for (const job of baskanKayitlari) {
-      if (job.sessionId) {
-        baskanSessionlari.add(job.sessionId);
-        if (job.state !== 'closed' && job.state !== 'error') {
-          canliBaskanSessionlari.add(job.sessionId);
-        }
+      if (!job.sessionId) continue;
+      baskanSessionlari.add(job.sessionId);
+      if (!isKapaliMi(job)) canliBaskanSessionlari.add(job.sessionId);
+    }
+    const surenler = terminaldeSurenler(
+      baskanKayitlari, new Map(tumOturumlar.map((is) => [oturumKimligi(is), is])), canliBaskanSessionlari,
+    );
+    const surenSessionlar = new Set([...surenler.values()].map(oturumKimligi));
+    this.terminalIsleri = new Map([...surenler].map(([id, is]) => [id, oturumKimligi(is)]));
+
+    const baskanIsleri: Is[] = [];
+    const tasinanlar: Is[] = [];
+    const eskiler = [...(this.kaynaklar.defterEskiIsler?.() ?? [])];
+    for (const job of baskanKayitlari) {
+      const terminal = surenler.get(job.id);
+      if (terminal) {
+        tasinanlar.push({ ...terminal, id: job.id, gorev: job.title });
+        continue;
       }
+      if (job.sessionId && surenSessionlar.has(job.sessionId)) continue; // Aynı oturumun daha eski kapalı kartı.
       const is = baskanIsi(job, this.kaynaklar.baskanCanliMi(job.id));
       if (!aktifMi(is.durum)) {
         const refMs = Date.parse(is.bitti ?? is.sonHareket ?? is.basladi);
-        if (Number.isFinite(refMs) && simdi - refMs > esikMs) continue;
+        if (Number.isFinite(refMs) && simdi - refMs > esikMs) {
+          if (simdi - refMs <= HAFTA_MS) eskiler.push(is);
+          continue;
+        }
       }
       baskanIsleri.push(is);
     }
 
-    const oturumIsleri = this.kaynaklar.oturumIsleri().filter((is) => {
-      const sid = is.id.startsWith('oturum:') ? is.id.slice('oturum:'.length) : is.id;
-      return !baskanSessionlari.has(sid);
-    });
+    baskanIsleri.push(...tasinanlar);
+
+    const oturumIsleri = tumOturumlar.filter((is) => !baskanSessionlari.has(oturumKimligi(is)));
     const defterIsleri = seritAnaEsle(
       this.kaynaklar.defterIsleri().map((is) => {
-        const durum: IsDurumu = (is.durum as string) === 'durduruldu' ? 'kapali' : is.durum;
-        if (is.tur === 'serit') return { ...is, durum, kaynak: 'serit' };
-        return durum !== is.durum ? { ...is, durum } : is;
+        return is.tur === 'serit' ? { ...is, kaynak: 'serit' } : is;
       }),
       [...baskanIsleri, ...oturumIsleri],
       simdi,
     );
 
-    const isler = isleriSirala([...baskanIsleri, ...defterIsleri, ...oturumIsleri]);
+    const bekleyenler = bekleyenlerUret(
+      baskanKayitlari,
+      this.kaynaklar.baskanBekleyenler,
+      this.kaynaklar.hariciBekleyenler?.(simdi) ?? [],
+      canliBaskanSessionlari,
+      [...oturumIsleri, ...tasinanlar],
+    );
+    const izlenen = this.gecisler.izle([...baskanIsleri, ...defterIsleri, ...oturumIsleri], bekleyenler, simdi);
+    return { izlenen, bekleyenler, baskanKayitlari, defterIsleri, oturumIsleri, eskiler };
+  }
+
+  anlik(simdi = Date.now()): Durum {
+    const { izlenen, bekleyenler, baskanKayitlari, defterIsleri, oturumIsleri, eskiler } = this.isleriOku(simdi);
+    const isler = isleriSirala(izlenen);
 
     const sayac: Record<Ajan, number> = { claude: 0, gpt: 0, gemini: 0 };
     for (const is of isler) {
@@ -609,19 +736,13 @@ export class DurumMerkezi {
 
     const limitler = this.kaynaklar.limitler();
     const plan = this.kaynaklar.plan();
-    const hariciler = this.kaynaklar.hariciBekleyenler?.(simdi) ?? [];
-    const bekleyenler = bekleyenlerUret(
-      baskanKayitlari,
-      this.kaynaklar.baskanBekleyenler,
-      hariciler,
-      canliBaskanSessionlari,
-    );
     const uyarilar = uyarilarUret(
       defterIsleri,
       limitler,
       simdi,
       this.limitKesintiBaslangic,
       this.kaynaklar.saglik?.(),
+      this.kaynaklar.listeUyarisi?.(),
     );
     const aliceOnaylari = this.kaynaklar.aliceOnaylari?.(simdi) ?? [];
 
@@ -633,6 +754,7 @@ export class DurumMerkezi {
       this.kaynaklar.klasorVarMi,
       [...this.acilanProjeler],
       this.kaynaklar.config.projeGruplari,
+      this.kokAltlariniOku(simdi),
     );
     const projeGruplari = projeGrupGorunumu(this.kaynaklar.config.projeGruplari);
 
@@ -646,6 +768,7 @@ export class DurumMerkezi {
       projeKartlari,
       projeGruplari,
       bekleyenler,
+      hafta: haftaOzetiCikar(eskiler),
       uyarilar,
       aliceOnaylari,
     };
@@ -669,11 +792,13 @@ export class DurumMerkezi {
 
   /** Kaynaklardan biri değiştiğinde çağrılır: aynı tikteki çağrıları tek mikro-görevde toplar. */
   bildir(): void {
-    if (this.kapali || this.aboneler.size === 0 || this.planlandi) return;
+    if (this.kapali || this.planlandi) return;
     this.planlandi = true;
     queueMicrotask(() => {
       this.planlandi = false;
-      this.yayinla();
+      // Panel kapalıyken de geçişleri izle, proje ve limit taraması yapma.
+      if (!this.kapali && !this.aboneler.size) this.isleriOku(Date.now());
+      else this.yayinla();
     });
   }
 
@@ -693,6 +818,7 @@ export class DurumMerkezi {
     this.kapali = true;
     this.planlandi = false;
     this.sonImza = '';
+    this.kokAltOnbellek = undefined;
     this.limitKesintiBaslangic.clear();
     this.aboneler.clear();
   }
@@ -707,6 +833,7 @@ export class DurumMerkezi {
       projeKartlari: durum.projeKartlari,
       projeGruplari: durum.projeGruplari,
       bekleyenler: durum.bekleyenler,
+      hafta: durum.hafta,
       uyarilar: durum.uyarilar,
       aliceOnaylari: durum.aliceOnaylari,
     });

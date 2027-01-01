@@ -1,6 +1,5 @@
 Option Explicit
 
-Const PanelUrl = "http://127.0.0.1:4545/"
 Const ChromeKey = "\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe\"
 
 Dim shell, files, scripts, root, chrome
@@ -11,9 +10,7 @@ root = files.GetParentFolderName(scripts)
 chrome = FindChrome()
 
 If chrome = "" Then Fail "Google Chrome bulunamad" & ChrW(305) & "."
-If Not ServerReady() Then
-    If Not StartServer() Then Fail "Orkestra sunucusu ba" & ChrW(351) & "lat" & ChrW(305) & "lamad" & ChrW(305) & "."
-End If
+If Not StartServer() Then Fail "Orkestra sunucusu ba" & ChrW(351) & "lat" & ChrW(305) & "lamad" & ChrW(305) & "."
 If Not OpenPanel(chrome) Then Fail "Orkestra penceresi a" & ChrW(231) & ChrW(305) & "lamad" & ChrW(305) & "."
 
 Function FindChrome()
@@ -30,19 +27,6 @@ Function FindChrome()
     Next
     candidate = shell.ExpandEnvironmentStrings("%ProgramFiles%\Google\Chrome\Application\chrome.exe")
     If files.FileExists(candidate) Then FindChrome = candidate
-End Function
-
-Function ServerReady()
-    Dim request
-    ServerReady = False
-    On Error Resume Next
-    Set request = CreateObject("WinHttp.WinHttpRequest.5.1")
-    request.SetProxy 1
-    request.SetTimeouts 400, 400, 400, 400
-    request.Open "GET", PanelUrl & "api/durum", False
-    request.Option(6) = False
-    request.Send
-    If Err.Number = 0 Then ServerReady = (request.Status = 200)
 End Function
 
 Function StartServer()

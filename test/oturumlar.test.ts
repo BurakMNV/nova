@@ -1,7 +1,8 @@
-import { appendFileSync, mkdtempSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { appendFileSync, mkdtempSync, mkdirSync, renameSync, rmSync, statSync, utimesSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   OturumKaynagi,
   oturumAkisOku,
@@ -9,6 +10,11 @@ import {
   oturumlariListele,
   projeKlasorKodu,
 } from '../src/server/kaynaklar/oturumlar.ts';
+
+vi.mock('node:fs', async (asil) => {
+  const fs = await asil<typeof import('node:fs')>();
+  return { ...fs, watch: vi.fn(fs.watch) };
+});
 
 const geciciKlasorler: string[] = [];
 
@@ -193,12 +199,43 @@ describe('kisaBaslik ve kanca metinleri', () => {
     ].join('\n');
     const kayit = oturumDokumuOku(metin, { sessionId: 's1', sonHareket: '2026-12-09T18:01:00.000Z', basladiFallback: '2026-12-09T18:00:00.000Z' } as never);
     expect(kayit?.is.gorev).toBe('Adsız oturum');
-    const adli = oturumDokumuOku(metin + '\n' + satir({ type: 'custom-title', customTitle: 'Belyaotomotiv site açılmama sorunu' }), { sessionId: 's1', sonHareket: '2026-12-09T18:01:00.000Z', basladiFallback: '2026-12-09T18:00:00.000Z' } as never);
-    expect(adli?.is.gorev).toBe('Belyaotomotiv site açılmama sorunu');
+    const adli = oturumDokumuOku(metin + '\n' + satir({ type: 'custom-title', customTitle: 'Ornekmagaza site açılmama sorunu' }), { sessionId: 's1', sonHareket: '2026-12-09T18:01:00.000Z', basladiFallback: '2026-12-09T18:00:00.000Z' } as never);
+    expect(adli?.is.gorev).toBe('Ornekmagaza site açılmama sorunu');
   });
 });
 
 describe('OturumKaynagi anlık izleme ve artımlı okuma', () => {
+  it('Bölüm 5.8: iki klasördeki aynı oturumun en güncel kartını ve beklemesini gösterir', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-oturum-kopya-'));
+    geciciKlasorler.push(dir);
+    const simdi = Date.now();
+    for (const [proje, metin, an] of [['a', 'Eski başlık', simdi - 30_000], ['b', 'Yeni başlık', simdi - 10_000]] as const) {
+      const klasor = path.join(dir, 'projects', proje);
+      mkdirSync(klasor, { recursive: true });
+      const dosya = path.join(klasor, 'sess-kopya.jsonl');
+      const timestamp = new Date(an).toISOString();
+      const ortak = { sessionId: 'sess-kopya', cwd: dir, timestamp };
+      writeFileSync(dosya, [
+        { ...ortak, type: 'user', message: { role: 'user', content: metin } },
+        { ...ortak, type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet',
+          content: [{ type: 'tool_use', id: proje, name: 'AskUserQuestion', input: { questions: [{ question: metin }] } }] } },
+      ].map((satir) => JSON.stringify(satir)).join('\n') + '\n');
+      // Eski kopyanın dosya zamanı daha yeni olsa bile son oturum olayını seç.
+      const mtime = new Date(proje === 'a' ? simdi : an);
+      utimesSync(dosya, mtime, mtime);
+    }
+    const kaynak = new OturumKaynagi(dir, 60, () => new Set(), () => {});
+    try {
+      kaynak.tara();
+      expect(kaynak.isler()).toHaveLength(1);
+      expect(kaynak.isler()[0]?.gorev).toBe('Yeni başlık');
+      expect(kaynak.hariciBekleyenler()).toHaveLength(1);
+      expect(kaynak.hariciBekleyenler()[0]?.ozet).toContain('Yeni başlık');
+    } finally {
+      kaynak.kapat();
+    }
+  });
+
   it('oturum jsonl dosyasına satır eklenince ≤ 500 ms içinde onChange çağırır ve yeni etkinliği gösterir', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-oturum-'));
     geciciKlasorler.push(dir);
@@ -811,6 +848,71 @@ describe('Harici oturum beklemesi (AskUserQuestion / ExitPlanMode)', () => {
       expect(kaynak.hariciBekleyenler()).toEqual([]);
     } finally {
       kaynak.kapat();
+    }
+  });
+
+  it('fs.watch sağlıklıyken yedek taramayı 60 sn yapar; hata verirse 15 sn hızına döner', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'oturum-watch-'));
+    geciciKlasorler.push(dir);
+    mkdirSync(path.join(dir, 'projects'), { recursive: true });
+    const araliklar: number[] = [];
+    const spy = vi.spyOn(globalThis, 'setInterval').mockImplementation(((_fn: unknown, ms?: number) => {
+      araliklar.push(Number(ms));
+      return { unref() {} } as unknown as ReturnType<typeof setInterval>;
+    }) as typeof setInterval);
+    const kaynak = new OturumKaynagi(dir, 1440, () => new Set(), () => {});
+    try {
+      kaynak.baslat();
+      expect(araliklar.at(-1)).toBe(60_000);
+      const izleyici = (kaynak as unknown as { izleyici?: { emit: (olay: string, err: Error) => void } }).izleyici;
+      expect(izleyici).toBeDefined();
+      izleyici!.emit('error', new Error('watch-bozuldu'));
+      expect(araliklar.at(-1)).toBe(15_000);
+    } finally {
+      kaynak.kapat();
+      spy.mockRestore();
+    }
+  });
+
+  it.each(['klasör bildirimi', 'bildirim yok'])('Windows oturum keşfi: %s', (senaryo) => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'oturum-watch-'));
+    geciciKlasorler.push(dir);
+    const kok = path.join(dir, 'projects');
+    const proje = path.join(kok, 'yeni-proje');
+    mkdirSync(kok);
+    const watcher = Object.assign(new EventEmitter(), { close() {} }) as FSWatcher;
+    let bildir!: (olay: string, ad: string) => void;
+    vi.mocked(watch).mockImplementationOnce(((_yol: string, _ayar: object, geriCagir: typeof bildir) => {
+      bildir = geriCagir;
+      return watcher;
+    }) as typeof watch);
+    vi.useFakeTimers();
+    const kaynak = new OturumKaynagi(dir, 1440, () => new Set(), () => {});
+    try {
+      kaynak.baslat();
+      mkdirSync(proje);
+      const dosya = path.join(proje, 'yeni.jsonl');
+      writeFileSync(dosya, JSON.stringify({
+        type: 'user', sessionId: 'yeni', cwd: 'C:/Projeler/ornek', timestamp: new Date().toISOString(),
+        message: { role: 'user', content: 'Yeni görev' },
+      }) + '\n');
+      if (senaryo === 'klasör bildirimi') {
+        bildir('rename', 'yeni-proje');
+        vi.advanceTimersByTime(200);
+      } else {
+        vi.advanceTimersByTime(59_999);
+        expect(kaynak.isler()).toHaveLength(0);
+        vi.advanceTimersByTime(1);
+      }
+      expect(kaynak.isler()).toHaveLength(1);
+
+      renameSync(dosya, path.join(proje, 'yeni.tmp'));
+      bildir('rename', 'yeni-proje\\yeni.tmp');
+      vi.advanceTimersByTime(200);
+      expect(kaynak.isler()).toHaveLength(0);
+    } finally {
+      kaynak.kapat();
+      vi.useRealTimers();
     }
   });
 });

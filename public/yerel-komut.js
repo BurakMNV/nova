@@ -111,7 +111,7 @@ function mutlakDuzeyCoz(parca) {
 /**
  * Sözü yerel komuta çevirir; değilse undefined. Uzun ya da birden fazla iş içeren cümleler yerel sayılmaz,
  * Nova'ya (modele) gider.
- * @returns {{tur:'saat'}|{tur:'tarih'}|{tur:'ses',yon:'yukari'|'asagi',adim:number}|{tur:'ses',seviye:number}|{tur:'sessiz'}|{tur:'medya',eylem:'oynat'|'sonraki'|'onceki'}|{tur:'parlaklik',deger?:number,fark?:number}|{tur:'kilit'}|{tur:'uygulama',ad:string}|{tur:'pencere',eylem:'masaustu'|'tam_ekran'|'yeni_sekme'|'kucult'|'odakla',hedef?:string}|undefined}
+ * @returns {{tur:'saat'}|{tur:'tarih'}|{tur:'ses',yon:'yukari'|'asagi',adim:number}|{tur:'ses',seviye:number}|{tur:'sessiz',ac?:true}|{tur:'medya',eylem:'oynat'|'duraklat'|'sonraki'|'onceki',uygulama?:string}|{tur:'parlaklik',deger?:number,fark?:number}|{tur:'kilit'}|{tur:'uygulama',ad:string}|{tur:'pencere',eylem:'masaustu'|'tam_ekran'|'yeni_sekme'|'kucult'|'odakla',hedef?:string}|undefined}
  */
 function uygulamaKapatBul(soz, uygulamalar) {
   const m = soz.match(/^(.+?)(?: i| u| yi| yu| ni| nu| programini| uygulamasini)? kapat$/u);
@@ -140,7 +140,7 @@ function klasorAcBul(soz) {
     [/^(?:belgeler(?:i|im|imi| klasorunu)?|documents(?: i)?) ac$/u, 'belgeler'],
     [/^(?:resimler(?:i|im|imi| klasorunu)?|pictures(?: i)?) ac$/u, 'resimler'],
     [/^(?:videolar(?:i|im|imi| klasorunu)?|videos(?: i)?) ac$/u, 'videolar'],
-    [/^(?:muzik(?:i|ler|leri| klasorunu)?|music(?: i)?) ac$/u, 'muzik'],
+    [/^(?:muzik(?:ler)? klasorunu|muzikler(?:i|im|imi)?) ac$/u, 'muzik'],
   ];
   for (const [re, hedef] of eslesme) {
     if (re.test(soz)) return { tur: 'ac', hedef };
@@ -227,7 +227,8 @@ export function yerelKomutCoz(sozHam, uygulamalar = VARSAYILAN_UYGULAMALAR) {
   if (/^(?:saat kac|saati soyle|su an saat kac|saat ne|kac saat)$/u.test(soz)) return { tur: 'saat' };
   if (/^(?:bugun (?:gunlerden ne|ayin kaci|tarih ne)|tarih ne|bugunun tarihi ne|bugun ne)$/u.test(soz)) return { tur: 'tarih' };
 
-  if (/^(?:sesi (?:kapat|kis tamamen)|sessize al|sesi sustur|sesi ac sessizden)$/u.test(soz)) return { tur: 'sessiz' };
+  if (/^(?:sesi (?:kapat|kis tamamen)|sessize al|sesi sustur)$/u.test(soz)) return { tur: 'sessiz' };
+  if (/^sesi ac sessizden$/u.test(soz)) return { tur: 'sessiz', ac: true };
   if (/^sesi? (?:\d{1,2} (?:kademe|adim|tik) )?(?:ac|artir|yukselt|arttir|biraz ac|biraz artir|yukari)$/u.test(soz)) {
     return { tur: 'ses', yon: 'yukari', adim: adimOku(soz, 5) };
   }
@@ -240,6 +241,17 @@ export function yerelKomutCoz(sozHam, uygulamalar = VARSAYILAN_UYGULAMALAR) {
     if (seviye !== undefined) return { tur: 'ses', seviye };
   }
 
+  // "Müziği aç" klasör ya da uygulama değil, çalma isteğidir.
+  const muzikAc = soz.match(/^(?:(spotify)(?: da| dan)? )?(?:muzik|muzigi|sarki|sarkiyi|music) ac$/u);
+  if (muzikAc) return { tur: 'medya', eylem: 'oynat', ...(muzikAc[1] ? { uygulama: muzikAc[1] } : {}) };
+
+  // Spotify Beğenilen Şarkılar / koleksiyon gezinme ve çalma komutları
+  const begenilenEs = soz.match(/^(?:spotify(?: da| dan| a)? )?(?:benim )?(?:begenilen(?:ler(?:im|ime|imi|i)?| sarki(?:lar(?:im|ima|imi|i)?)?)|liked songs?)(?: liste(?:m|me|mi|si|sine|sini))? (git|ac|goster|cal|oynat|dinle|baslat)$/u);
+  if (begenilenEs) {
+    const eylem = /^(?:cal|oynat|dinle|baslat)$/u.test(begenilenEs[1]) ? 'oynat' : 'git';
+    return { tur: 'medya', eylem, uygulama: 'spotify', sorgu: 'beğenilenler' };
+  }
+
   // Medya oynat/duraklat: yalnız açık medya nesnesi + durdur/oynat eylemi; şarkı/sanatçı/proje cümleleri Nova'ya gider.
   const medyaNesnesi = /\b(?:muzik|muzigi|sarki|sarkiyi|parca|parcayi|video|videoyu|dizi|diziyi|film|filmi|bolum|bolumu|medya|medyayi|oynatma|oynatmayi|yayin|yayini|podcast|podcasti|acik dili)\b/u.test(soz);
   const medyaPlatformu = /\b(?:youtube|netflix|spotify)\b/u.test(soz);
@@ -248,7 +260,12 @@ export function yerelKomutCoz(sozHam, uygulamalar = VARSAYILAN_UYGULAMALAR) {
   const MEDYA_KELIMESI = /^(?:muzik|muzigi|sarki|sarkiyi|parca|parcayi|video|videoyu|dizi|diziyi|film|filmi|bolum|bolumu|medya|medyayi|oynatma|oynatmayi|yayin|yayini|podcast|podcasti|chrome|chromeda|tarayici|tarayicida|youtube|youtubeda|youtubeta|netflix|netflixte|spotify|spotifyda|da|de|ta|te|daki|deki|taki|teki|i|u|yi|yu|arkada|arka|planda|bilgisayarda|sekmede|acik|olan|calan|oynayan|durdurmustum|duraklatmistim|durmus|kalan|bu|o|bunu|dili|tekrar|yeniden|geri|durdur|durdursana|durdursam|duraklat|devam|ettir|et|oynat|oynatsana|baslat|baslatsana|cal|calsana)$/u;
   if (((medyaNesnesi && medyaEylemi) || (medyaPlatformu && medyaDurdurDevam)) &&
       soz.split(' ').every((k) => MEDYA_KELIMESI.test(k))) {
-    return { tur: 'medya', eylem: 'oynat' };
+    const duraklat = /\b(?:durdur|durdursana|durdursam|duraklat)\b/u.test(soz);
+    const oynat = /\b(?:devam|oynat|oynatsana|baslat|baslatsana|cal|calsana)\b/u.test(soz);
+    if (duraklat === oynat) return undefined;
+    // Site adı tarayıcıdan daha belirgindir: "Chrome'da YouTube videosunu durdur" → youtube.
+    const uygulama = ['youtube', 'netflix', 'spotify', 'chrome', 'tarayici'].find((ad) => soz.includes(ad));
+    return { tur: 'medya', eylem: duraklat ? 'duraklat' : 'oynat', ...(uygulama ? { uygulama } : {}) };
   }
   if (/^(?:sonraki (?:sarki|parca|video|bolum)(?:ya|e|a)?(?: gec)?|sarkiyi gec|parcayi gec|videoyu gec|siradaki (?:sarki|parca|video|bolum))$/u.test(soz)) return { tur: 'medya', eylem: 'sonraki' };
   if (/^(?:onceki (?:sarki|parca|video|bolum)(?:ya|e|a)?(?: don| gec)?|onceki sarki)$/u.test(soz)) return { tur: 'medya', eylem: 'onceki' };
@@ -301,8 +318,8 @@ export function yerelKomutAdi(komut) {
     case 'saat': return 'Saat';
     case 'tarih': return 'Tarih';
     case 'ses': return typeof komut.seviye === 'number' ? `Ses %${komut.seviye}` : (komut.yon === 'yukari' ? 'Sesi aç' : 'Sesi kıs');
-    case 'sessiz': return 'Sessize al';
-    case 'medya': return komut.eylem === 'oynat' ? 'Oynat / duraklat' : komut.eylem === 'sonraki' ? 'Sonraki parça' : 'Önceki parça';
+    case 'sessiz': return komut.ac ? 'Sesi aç' : 'Sessize al';
+    case 'medya': return komut.eylem === 'git' ? (komut.sorgu ? `Spotify · ${komut.sorgu}` : 'Spotify aç') : komut.eylem === 'oynat' ? 'Oynat' : komut.eylem === 'duraklat' ? 'Duraklat' : komut.eylem === 'sonraki' ? 'Sonraki parça' : 'Önceki parça';
     case 'parlaklik': return 'Parlaklık';
     case 'kilit': return 'Bilgisayarı kilitle';
     case 'uygulama': return komut.ad + ' aç';

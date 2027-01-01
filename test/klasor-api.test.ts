@@ -54,6 +54,13 @@ describe('Nova klasör API’si', () => {
     return app.inject({ method: 'GET', url: '/api/klasor?' + sorgu, headers: yetkili ? headers : { host } });
   }
 
+  it('panelin ara filtresi Türkçe harf ve ayraç farkıyla proje adını bulur', async () => {
+    mkdirSync(path.join(kok, 'isletme-listesi'));
+    mkdirSync(path.join(kok, 'diger'));
+    const yanit = await listele(kok, 'İşletme Listesi');
+    expect(yanit.json().ogeler).toEqual([expect.objectContaining({ ad: 'isletme-listesi', tur: 'klasor' })]);
+  });
+
   it('izinli ve normalize edilen yolda alt klasörleri oluşturup projeyi kaydeder ve işi başlatır', async () => {
     const proje = path.join(kok, 'Üretim', 'Yeni video');
     const yanit = await app.inject({ method: 'POST', url: '/api/komut', headers, payload: {

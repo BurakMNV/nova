@@ -14,7 +14,7 @@ describe('panelde çalışma modu', () => {
   it('mod sunucuya yazılır, eski "Elle seç" Manuel olarak taşınır, Manuel dışında Nova önerir', () => {
     expect(app).toContain("istek('/api/baskan', degisiklik)");
     expect(app).toContain("if (oku('dagit') === 'elle') return baskanAyariGonder({ mod: 'manuel' })");
-    expect(app).toContain("dagit.value !== 'manuel' && yonlendirme");
+    expect(app).toContain("(calismaModu || dagit.value) !== 'manuel' && yonlendirme");
   });
   it('kaydedilemezse yeniden deneme döngüsüne girmez', () => {
     const blok = app.slice(app.indexOf('async function baskanAyariGonder'), app.indexOf('async function baskanAyariOku'));

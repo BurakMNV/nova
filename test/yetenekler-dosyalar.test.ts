@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bulanikPuan, dosyaOnbellegiTemizle, projeDosyalariAra } from '../src/server/kaynaklar/dosyalar.ts';
 import { frontmatterOku, yetenekleriTopla } from '../src/server/kaynaklar/yetenekler.ts';
 import { projeYoluDogrula, sessionIdGecerliMi } from '../src/server/proje.ts';
@@ -10,9 +10,10 @@ import { projeYoluDogrula, sessionIdGecerliMi } from '../src/server/proje.ts';
 const geciciKlasorler: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   dosyaOnbellegiTemizle();
   while (geciciKlasorler.length > 0) {
-    rmSync(geciciKlasorler.pop()!, { recursive: true, force: true });
+    rmSync(geciciKlasorler.pop()!, { recursive: true, force: true, maxRetries: 10 });
   }
 });
 
@@ -128,6 +129,7 @@ describe('yetenekleriTopla ve frontmatterOku', () => {
 describe('projeDosyalariAra', () => {
   it('git dışı klasörde nokta klasörleri ve yok sayılanları atlar, bulanık eşleştirir ve en çok 40 dosya döndürür', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-files-'));
+    vi.stubEnv('GIT_CEILING_DIRECTORIES', path.dirname(dir));
     geciciKlasorler.push(dir);
 
     for (const yoksay of ['node_modules', '.git', 'dist', 'build', '.next', 'data', '.orkestra', '.vscode']) {

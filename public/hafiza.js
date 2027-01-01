@@ -53,8 +53,18 @@ export function hafizaKur({ istek, demo }) {
 
   function yaz(v) {
     const uyandirma = 'Hey Nova';
-    liste($('hafiza-notlar'), v.notlar ?? [], `Henüz not yok. “${uyandirma}, şunu unutma…” dediğinde burada görünür.`, (li, n) =>
+    liste($('hafiza-notlar'), v.notlar ?? [], v.notHata || `Henüz not yok. “${uyandirma}, şunu unutma…” dediğinde burada görünür.`, (li, n) =>
       satir(li, n.not, tarihYaz(n.tarih), silDugmesi('Not: ' + n.not.slice(0, 40), () => istek('/api/alice/hafiza', { islem: 'sil', id: n.id }))));
+    const kisayolKutu = $('hafiza-kisayollar');
+    if (kisayolKutu) {
+      liste(kisayolKutu, v.kisayollar ?? [], v.kisayolHata || 'Henüz sözlü kısayol yok. “Şunu dersem bunu yap” dediğinde burada görünür.', (li, k) =>
+        satir(
+          li,
+          `“${k.soz}” → ${k.is}`,
+          k.kalici ? `${k.tur} · kalıcı` : `${k.tur} · geçici${k.bitis ? ` (${tarihYaz(k.bitis)} / kapanınca biter)` : ''}`,
+          silDugmesi('Kısayol: ' + k.soz.slice(0, 40), () => istek('/api/alice/kisayol', { islem: 'sil', id: k.id })),
+        ));
+    }
     liste($('hafiza-hatirlatmalar'), v.hatirlatmalar ?? [], 'Bekleyen hatırlatma yok.', (li, h) =>
       satir(li, h.metin, tarihYaz(h.zaman) + (h.bildirildi ? ' · bildirildi' : ''), silDugmesi('Hatırlatma: ' + h.metin.slice(0, 40), () => istek('/api/alice/hatirlatma', { islem: 'sil', id: h.id }))));
     liste($('hafiza-olaylar'), v.olaylar ?? [], v.kasa === false ? 'Kasa kapalı.' : 'Kasada henüz olay yok.', (li, o) => satir(li, o));

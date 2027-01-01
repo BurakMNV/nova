@@ -25,3 +25,16 @@ html.kapsul .ekran-karti { inset: 6px; width: auto; transform: none; }
 .ekran-karti button.onayla:hover { background: #4a82ff; }
 .ekran-karti button:disabled { opacity: 0.55; cursor: default; }
 .ekran-karti [hidden] { display: none !important; }
+html.inci.kobalt[data-tema] #ayarlar #kure-ayar {
+  margin-inline-start: auto;
+  min-height: 36px;
+  padding: 0 12px;
+  color-scheme: dark;
+  font: var(--t-govde);
+  color: var(--y-1);
+  background-image: var(--d-cam-ic);
+  background-color: var(--m-dolgu);
+  border: 0;
+  border-radius: var(--k-kontrol);
+  box-shadow: var(--c-halka);
+}

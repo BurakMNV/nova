@@ -2,7 +2,7 @@
 import { el, t } from './kurulum.js';
 
 const token = document.querySelector('meta[name="orkestra-token"]')?.content || '';
-const demo = new URLSearchParams(location.search).has('demo');
+const demo = Boolean(document.documentElement?.hasAttribute?.('data-demo')) || new URLSearchParams(location.search).has('demo');
 let demoAcik = false;
 const AD = t('Ekran kontrolü', 'Screen control');
 

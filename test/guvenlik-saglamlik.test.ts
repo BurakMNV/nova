@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, expect, it, vi } from 'vitest';
-import { apiKaydet, uyandirmaGunluguYaz, type AliceGunlukBag } from '../src/server/api.ts';
+import { apiKaydet, uyandirmaGunluguBosalt, uyandirmaGunluguYaz, type AliceGunlukBag } from '../src/server/api.ts';
 import { BilgisayarKatalogServisi } from '../src/server/bilgisayar-katalog.ts';
 import { BilgisayarUi, BilgisayarUiHatasi } from '../src/server/bilgisayar-ui.ts';
 import { sesIziUygunMu } from '../src/server/dikte.ts';
@@ -12,7 +12,7 @@ import { baglamDogrula } from '../src/server/ekip.ts';
 import { EkranGoreviServisi, planCoz } from '../src/server/ekran-gorevi.ts';
 import { gizliDosyaMi, serbestOkumaMi } from '../src/server/klasor.ts';
 import * as projeYollari from '../src/server/proje.ts';
-import { cleanEnv, seritOrtami } from '../src/server/runner/env.ts';
+import { claudeOrtami, cleanEnv, seritOrtami } from '../src/server/runner/env.ts';
 import { SkydiveMotoru, type MotorSureci, type OnPencere } from '../src/server/skydive.ts';
 
 const { altSurec } = vi.hoisted(() => ({ altSurec: vi.fn() }));
@@ -33,7 +33,7 @@ function gecici() {
 function sunucu() {
   const app = Fastify();
   temizlik.push(() => app.close());
-  const psCalistir = vi.fn(async (_girdi: object) => ({ ok: true }));
+  const psCalistir = vi.fn(async (girdi: { eylem?: unknown }) => ({ ok: true, ...(girdi.eylem === 'uygulama_ac' ? { onde: true } : {}) }));
   const hedef = { denetim: true, surec: 'pwsh', pencere: 'Rapor', kimlik: '1:2', pano: 'tam metin\nikinci satır' };
   const uygulanan: object[] = [];
   const ui = new BilgisayarUi({ platform: 'win32', calistir: async (istek, kontrol) => {
@@ -105,7 +105,7 @@ it('2 · ağ yolu diske gitmez, Alice gizli ve bağlantılı projeleri açamaz',
   expect((await gonder({ kaynak: 'panel', proje: kok, metin: 'oku' }, '/api/komut')).statusCode).toBe(200);
 });
 
-it('5 · ses anahtarı işçilere geçmez, Gemini kendi anahtarını alır, konuşma kayda girmez', () => {
+it('5 · ses anahtarı işçilere geçmez, Gemini kendi anahtarını alır, konuşma kayda girmez', async () => {
   const kaynak = { ALICE_KIMLIK_ANAHTARI: 'örnek', GEMINI_API_KEY: 'gemini' };
   for (const env of [cleanEnv(kaynak), seritOrtami('GPT', kaynak), seritOrtami('Gemini', kaynak)]) {
     expect(env).not.toHaveProperty('ALICE_KIMLIK_ANAHTARI');
@@ -115,6 +115,7 @@ it('5 · ses anahtarı işçilere geçmez, Gemini kendi anahtarını alır, konu
   const yol = path.join(gecici(), 'uyan.jsonl');
   writeFileSync(yol, '{"metin":"eski"}\n');
   uyandirmaGunluguYaz({ metin: 'özel söz' }, yol);
+  await uyandirmaGunluguBosalt(yol);
   expect(readFileSync(yol, 'utf8').trim().split('\n').map(s => JSON.parse(s))).toEqual([{ uzunluk: 4 }, { uzunluk: 8 }]);
 });
 
@@ -206,7 +207,7 @@ function ekran(planlar: object[]) {
   } });
   const planla = vi.fn(async () => planCoz(JSON.stringify(planlar.shift() ?? { eylem: 'bitti' })));
   const servis = new EkranGoreviServisi({
-    skydive: motor, platform: 'win32', acikMi: () => true, beklemeMs: 1, yoklamaMs: 1, planla,
+    skydive: motor, platform: 'win32', acikMi: () => true, hedefMs: 10, beklemeMs: 1, yoklamaMs: 1, planla,
     calistir: async istek => {
       if (istek.eylem === 'incele') return { ogeler: [{ parola: hassas }] };
       if (istek.eylem === 'tikla') throw new BilgisayarUiHatasi(404, 'yok', 'hedef_bulunamadi');
@@ -240,18 +241,14 @@ it('3 · yanıltıcı özet yerine kartta gerçek süreç, başlık, tuş ve tam
   expect((await s.kart(ilk.no)).amac).toContain('enter');
 });
 
-it('4 · iş izni kritik metne, bulunamayan hedefe ve başka uygulamaya taşınmaz', async () => {
-  const tik = { eylem: 'cift_tikla', nokta: [12, 21] };
-  const s = ekran([tik, { eylem: 'yaz', koru: true, metin: 'hemen gönder' },
-    { eylem: 'tikla', hedef: 'simge', nokta: [30, 40] }, { eylem: 'pencere_odakla', ad: 'Editör' }, tik]);
+it('4 · sıradan adımlar ve yazılan söz sorulmaz, yalnız silme adımı bir kez sorulur', async () => {
+  const s = ekran([{ eylem: 'cift_tikla', hedef: 'dosya', nokta: [12, 21] }, { eylem: 'yaz', koru: true, metin: 'hemen gönder' },
+    { eylem: 'tikla', hedef: 'simge', nokta: [30, 40] }, { eylem: 'pencere_odakla', ad: 'Editör' }, { eylem: 'tikla', hedef: 'Sil', nokta: [50, 60] }]);
   await s.basla();
-  let no = 0;
-  for (const tek of [false, true, true, false]) {
-    const kart = await s.kart(no);
-    expect(kart.tekSefer).toBe(tek);
-    no = kart.no;
-    s.kabul(no);
-  }
+  const kart = await s.kart(0);
+  expect(kart).toMatchObject({ tekSefer: true, amac: expect.stringContaining('x=60, y=50') });
+  expect(s.yapilan).toHaveLength(3);
+  s.kabul(kart.no);
   await s.bekle('bitti');
   expect(s.yapilan).toHaveLength(4);
 });
@@ -272,8 +269,8 @@ it('7 · yeni başlık yeni kart ister, sayaç ve yıldız onayı bozmaz', async
   expect(s.yapilan).toHaveLength(1);
 });
 
-it('4 · ön uygulama kendiliğinden değiştiğinde iş izni sıfırlanır', async () => {
-  const adim = { eylem: 'cift_tikla', nokta: [1, 1] };
+it('4 · bir kritik adımın onayı öne gelen başka uygulamaya geçmez', async () => {
+  const adim = { eylem: 'cift_tikla', nokta: [1, 1], kritik: true };
   const s = ekran([adim, { eylem: 'bekle' }, adim]);
   s.planla.mockImplementationOnce(async () => planCoz(JSON.stringify(adim)));
   s.planla.mockImplementationOnce(async () => {
@@ -303,7 +300,7 @@ it('9 · aynı ekranda banka veya şifre penceresi ve önde Nova varken planlay�
     if (surec === 'Nova') s.on.surec = surec;
     else s.yan.push({ surec, baslik: surec === 'chrome' ? 'Banka' : 'Kayıtlar' });
     await s.basla();
-    await s.bekle('durdu');
+    await s.bekle(surec === 'Nova' ? 'soru' : 'durdu');
     expect(s.planla).not.toHaveBeenCalled();
   }
 });
@@ -333,4 +330,12 @@ it('salt okunur uzman kendi klasöründe kartsız okur; gizli dosya, bağlantı 
     ['Read', { file_path: '.env' }], ['Read', { file_path: '../baska/a.txt' }], ['Read', { file_path: 'C:\\Windows\\win.ini' }],
     ['Glob', { pattern: '../**' }], ['Grep', { pattern: 'a', glob: '**/.env' }], ['Read', { file_path: '\\\\sunucu\\a' }], ['Bash', { command: 'ls' }],
   ] as const) expect(oku(arac, girdi, kok), arac + JSON.stringify(girdi)).toBe(false);
+});
+
+it('G11 · Claude işi başka sağlayıcının anahtarını almaz, proje değişkenlerini alır', () => {
+  const env = claudeOrtami('oturum-1', { PATH: 'x', OPENAI_API_KEY: 'a', codex_api_key: 'b', GEMINI_API_KEY: 'c', DATABASE_URL: 'd', ANTHROPIC_API_KEY: 'e' } as never);
+  expect(Object.keys(env)).not.toEqual(expect.arrayContaining(['OPENAI_API_KEY']));
+  expect(env).not.toHaveProperty('codex_api_key');
+  expect(env).not.toHaveProperty('GEMINI_API_KEY');
+  expect(env).toMatchObject({ DATABASE_URL: 'd', ANTHROPIC_API_KEY: 'e', ORKESTRA_ANA_OTURUM: 'oturum-1' });
 });

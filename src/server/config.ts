@@ -51,7 +51,7 @@ const OpsiyonelYol = z.string().transform((v) => {
 });
 
 const ConfigSchema = z.object({
-  port: z.number().int().min(1024).max(65535).default(4545),
+  port: z.number().int().min(1024).max(65535).catch(4545),
   /** ~/.claude — projects/ (Claude Code oturum dökümleri) ve orkestra/defter.jsonl burada */
   claudeHome: Yol.default(() => path.join(homedir(), '.claude')),
   /** Komut kutusundaki proje listesi: bu köklerin bir alt klasörleri */

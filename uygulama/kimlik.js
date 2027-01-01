@@ -8,6 +8,8 @@ const { t } = require('./dil.js');
 const NOVA_AUMID = 'Nova.Panel';
 const ALICE_AUMID = NOVA_AUMID;
 const ORCHESTRA_AUMID = NOVA_AUMID;
+// Bildirime tıklanınca Windows'un Nova'yı bulduğu sabit kimlik; Nova.lnk de aynısını taşır.
+const NOVA_BILDIRIM_CLSID = '{7B0E6C52-3F1D-4C1B-9A57-6E2C0F4D8A31}';
 const PID_DOSYA_ADI = 'uygulama.pid';
 
 function gecerliPid(pid) {
@@ -37,25 +39,28 @@ function kimlikBelirle(argv = [], { appDataYolu = '', varsayilanUserData = '' } 
   };
 }
 
+
 function tepsiCikisEtiketi({ uyandirmaAcik = false, ortak = false } = {}) {
   const temel = ortak ? t('Pencereden çık', 'Close window') : t('Tamamen çık', 'Quit');
   return uyandirmaAcik ? `${temel} · ${t('Mikrofonu kapat', 'Turn off microphone')}` : temel;
 }
 
-function tepsiSablonu({ orchestra = false, uyandirmaAcik = false, ortak = false, ac, yenidenDene, cik }) {
+function tepsiSablonu({ orchestra = false, uyandirmaAcik = false, ortak = false, ac, kureGoster, yenidenDene, cik }) {
   if (orchestra) {
     return [
       { label: t("Nova'yı aç", 'Open Nova'), click: ac },
+      ...(kureGoster ? [{ label: t('Küreyi göster', 'Show orb'), click: kureGoster }] : []),
       ...(uyandirmaAcik ? [
         { label: t('Dinleme açık · Hey Nova', 'Listening · Hey Nova'), enabled: false },
         { label: t('Dinlemeyi yeniden dene', 'Retry listening'), click: yenidenDene },
       ] : []),
       { type: 'separator' },
-      { label: uyandirmaAcik ? t("Nova'dan çık · Mikrofonu kapat", 'Quit Nova · Turn off microphone') : t("Nova'dan çık", 'Quit Nova'), click: cik },
+      { label: t('Tamamen çık', 'Quit'), click: cik },
     ];
   }
   return [
     { label: t("Nova'yı aç", 'Open Nova'), click: ac },
+    ...(kureGoster ? [{ label: t('Küreyi göster', 'Show orb'), click: kureGoster }] : []),
     ...(uyandirmaAcik ? [{ label: t('Dinlemeyi yeniden dene', 'Retry listening'), click: yenidenDene }] : []),
     { type: 'separator' },
     { label: tepsiCikisEtiketi({ uyandirmaAcik, ortak }), click: cik },
@@ -205,7 +210,24 @@ function gorevCubuguBilgisi({ paketli = false, execPath, uygulamaDizini, kimlik 
   };
 }
 
+/**
+ * Electron o kısayolu süreç başına bir kez, bildirim altyapısı kurulurken yazar. Altyapı pencereden önce kurdurulup
+ * kopya hemen silinir; sonradan silmek yetmez, Windows açık düğmenin simgesini tazelemiyor.
+ */
+async function electronKisayolunuOnle({ bildirimiHazirla, beklemeMs = 1500, araMs = 20, ...ayar }) {
+  electronKisayolunuKaldir(ayar);
+  try { bildirimiHazirla(); } catch { return false; }
+  const bitis = Date.now() + beklemeMs;
+  while (Date.now() < bitis) {
+    if (electronKisayolunuKaldir(ayar)) return true;
+    await new Promise((coz) => setTimeout(coz, araMs));
+  }
+  return false;
+}
+
 module.exports = {
+  electronKisayolunuOnle,
+  NOVA_BILDIRIM_CLSID,
   electronKisayolunuKaldir,
   gorevCubuguBilgisi,
   ALICE_AUMID,

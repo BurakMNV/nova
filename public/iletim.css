@@ -1,0 +1,221 @@
+html.inci.kobalt[data-tema] :is(.iletim-ayrinti, #ben-yokken, #ben-yokken-liste) {
+  font-variant-numeric: tabular-nums;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Ben yokken satırı açıkken sohbet ve pano yükseklikleri kalan alana sığar; komut kutusuna binmez. */
+html.inci.kobalt[data-tema] .uygulama:has(:is(#sohbet, #orkestra-sekme-panel):not([hidden])) > .orta {
+  display: flex;
+  flex-direction: column;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet:not([hidden]) {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  margin-block: 0;
+}
+
+html.inci.kobalt[data-tema] .uygulama #orkestra-sekme-panel:not([hidden]) {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti {
+  margin-block-start: 4px;
+  border-block-start: 1px solid var(--m-cizgi);
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-olaylar .sohbet-olay[data-tur="operator"]:has(> .iletim-soz) {
+  padding: 0;
+  background: none;
+  min-inline-size: min(240px, 100%);
+}
+
+html.inci.kobalt[data-tema] .uygulama #sohbet #sohbet-olaylar .sohbet-olay:has(.iletim-ayrinti):focus-within {
+  content-visibility: visible;
+}
+
+html.inci.kobalt[data-tema] .iletim-soz {
+  padding: 10px 15px;
+  border-radius: 20px 20px 6px 20px;
+  background: var(--r-mavi);
+  overflow-wrap: anywhere;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  min-block-size: 44px;
+  padding: 10px 6px;
+  border-radius: var(--k-kontrol);
+  list-style: none;
+  cursor: pointer;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti summary::-webkit-details-marker {
+  display: none;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti summary::before {
+  content: "›";
+  display: inline-block;
+  flex: none;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--y-2);
+  transition: transform var(--h-orta) var(--h-yumusak);
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+html.inci.kobalt[data-tema][data-hareket="az"] .iletim-ayrinti summary::before {
+  transition: none;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding-block: 6px;
+  border-block-start: 1px solid var(--m-cizgi);
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti li > span:first-child {
+  flex: 1 1 10ch;
+  min-inline-size: 0;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti .pano-dugme {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  margin-block: 6px;
+  white-space: normal;
+  font: inherit;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken:not([hidden]) {
+  position: relative;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--y-1);
+  font: var(--t-alt);
+  font-variant-numeric: tabular-nums;
+}
+
+html.inci.kobalt[data-tema] :is(#ben-yokken, #ben-yokken-liste) :is(button, a) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken #ben-yokken-kapat {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste .pano-karar .pano-dugme.karar {
+  min-block-size: 44px;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste .pano-karar {
+  background: none;
+  border-block-start: 1px solid var(--m-cizgi);
+  border-radius: 0;
+  margin-block-start: 0;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste {
+  scroll-margin-block-start: 28px;
+  border-radius: var(--k-kart);
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste[data-kod-odak]:is(:focus, :focus-visible) {
+  outline: none;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste:not([data-kod-odak]):focus-visible {
+  outline: 1.5px solid var(--r-mavi);
+  outline-offset: 2px;
+  border-radius: var(--k-kart);
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste :is(.pano-satir, a):focus-visible {
+  outline: 1.5px solid var(--r-mavi);
+  outline-offset: -2px;
+  border-radius: var(--k-kart);
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste .pano-dugme:focus-visible {
+  outline: 1.5px solid var(--r-mavi);
+  outline-offset: 2px;
+  border-radius: var(--k-hap);
+}
+
+html.inci.kobalt[data-tema] #ben-yokken > :is(button, a) {
+  font: inherit;
+  white-space: normal;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-ac {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 8px 8px 18px;
+  border-radius: var(--k-hap) 0 0 var(--k-hap);
+  color: inherit;
+  font-weight: 500;
+  text-align: start;
+  text-decoration: none;
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-liste :is(.pano-satir-baslik, .pano-satir-alt, .pano-satir-proje) {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+html.inci.kobalt[data-tema] .iletim-ayrinti summary:focus-visible {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: -2px;
+  border-radius: var(--k-kontrol);
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-ac:focus-visible {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: -2px;
+  border-radius: var(--k-hap);
+}
+
+html.inci.kobalt[data-tema] #ben-yokken-kapat:focus-visible {
+  outline: 2px solid var(--r-mavi);
+  outline-offset: -3px;
+  border-radius: var(--k-hap);
+}

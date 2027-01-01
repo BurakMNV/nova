@@ -45,6 +45,7 @@ const TAM_OKUMASI_AZAMI_BAYT = 16 * 1024 * 1024;
 const CALISIYOR_ESIK_MS = 2 * 60_000;
 export const HARICI_BEKLEYEN_ESIK_MS = 30 * 60_000;
 const YEDEK_TARAMA_MS = 15_000;
+const YEDEK_TARAMA_IZLEYICILI_MS = 60_000;
 const IZLEME_DEBOUNCE_MS = 100;
 const IZLEME_AZAMI_BEKLEME_MS = 200;
 
@@ -1196,6 +1197,7 @@ export class OturumKaynagi {
   private maxWaitTimer?: ReturnType<typeof setTimeout>;
   private tamTaramaBekliyor = false;
   private timer?: ReturnType<typeof setInterval>;
+  private taramaAraligiMs = 0;
   private bosta?: BostaIzleyici;
   private basladi = false;
   private kapali = false;
@@ -1223,11 +1225,33 @@ export class OturumKaynagi {
   duraklat = (): void => {
     clearInterval(this.timer);
     this.timer = undefined;
+    this.taramaAraligiMs = 0;
   };
 
   surdur = (): void => {
     this.tamTaramayiBaslat(true);
   };
+
+  private yedekAralikMs(): number {
+    return this.izleyici ? YEDEK_TARAMA_IZLEYICILI_MS : YEDEK_TARAMA_MS;
+  }
+
+  private yedekZamanlayiciKur(): void {
+    if (this.kapali || (this.bosta && !this.bosta.aktifMi())) return;
+    const hedef = this.yedekAralikMs();
+    if (this.timer && this.taramaAraligiMs === hedef) return;
+    clearInterval(this.timer);
+    this.taramaAraligiMs = hedef;
+    this.timer = setInterval(() => {
+      if (this.kapali) return;
+      if (!this.izleyici) {
+        this.izleyiciBaslat();
+        this.yedekZamanlayiciKur();
+      }
+      this.tara(true);
+    }, hedef);
+    this.timer.unref();
+  }
 
   private tamTaramayiBaslat(bildir: boolean): void {
     if (this.kapali || this.timer) return;
@@ -1235,12 +1259,7 @@ export class OturumKaynagi {
     this.tamTaramaBekliyor = false;
     this.bekleyenDosyalar.clear();
     this.tara(bildir);
-    this.timer = setInterval(() => {
-      if (this.kapali) return;
-      if (!this.izleyici) this.izleyiciBaslat();
-      this.tara(true);
-    }, YEDEK_TARAMA_MS);
-    this.timer.unref();
+    this.yedekZamanlayiciKur();
   }
 
   isler(): Is[] {
@@ -1251,7 +1270,7 @@ export class OturumKaynagi {
   hariciBekleyenler(simdi = Date.now()): BekleyenKarar[] {
     const atlanacak = this.baskanOturumlari();
     const sonuc: BekleyenKarar[] = [];
-    for (const girdi of this.onbellek.values()) {
+    for (const girdi of this.tekilGirdiler()) {
       if (!girdi.durum || !girdi.kayit || girdi.kayit.is.durum === 'kapali') continue;
       if (atlanacak.has(girdi.kayit.sessionId)) continue;
       const hb = hariciBekleyenOlustur(girdi.durum, etkinlikMs(girdi.durum, girdi.mtimeMs), simdi);
@@ -1337,7 +1356,7 @@ export class OturumKaynagi {
   private izleyiciBaslat(): void {
     if (this.kapali || this.izleyici) return;
     try {
-      const izleyici = watch(this.kok, { recursive: true, persistent: false }, (_olay, dosyaAdi) => {
+      const izleyici = watch(this.kok, { recursive: true, persistent: false }, (olay, dosyaAdi) => {
         if (this.kapali) return;
         if (!dosyaAdi) {
           this.tamTaramaPlanla();
@@ -1345,12 +1364,15 @@ export class OturumKaynagi {
         }
         const ad = typeof dosyaAdi === 'string' ? dosyaAdi : String(dosyaAdi);
         const parcalar = ad.split(/[\\/]+/).filter(Boolean);
-        if (parcalar.length !== 2 || !parcalar[1]!.endsWith('.jsonl')) return;
-        const tamYol = path.join(this.kok, parcalar[0]!, parcalar[1]!);
-        this.dosyaDegisikligiPlanla(tamYol);
+        if (parcalar.length === 2 && parcalar[1]!.endsWith('.jsonl')) {
+          this.dosyaDegisikligiPlanla(path.join(this.kok, parcalar[0]!, parcalar[1]!));
+        } else if (olay === 'rename' && parcalar.length <= 2) {
+          this.tamTaramaPlanla();
+        }
       });
       izleyici.on('error', () => {
         this.izleyiciKapat();
+        if (this.timer) this.yedekZamanlayiciKur();
       });
       this.izleyici = izleyici;
     } catch {
@@ -1578,16 +1600,16 @@ export class OturumKaynagi {
     surecYasiyorMu: (sessionId: string) => boolean | undefined,
     bildir: boolean,
   ): void {
+    for (const [anahtar, { kayit, mtimeMs }] of this.onbellek) {
+      if (!kayit || atlanacak.has(kayit.sessionId)) continue;
+      if (simdi - mtimeMs > pencereMs && surecYasiyorMu(kayit.sessionId) !== true) this.onbellek.delete(anahtar);
+    }
     const sonuc: Is[] = [];
     const hariciler: BekleyenKarar[] = [];
-    for (const [anahtar, girdi] of this.onbellek) {
+    for (const girdi of this.tekilGirdiler()) {
       const kayit = girdi.kayit;
       if (!kayit || atlanacak.has(kayit.sessionId)) continue;
       const surecYasiyor = surecYasiyorMu(kayit.sessionId);
-      if (simdi - girdi.mtimeMs > pencereMs && surecYasiyor !== true) {
-        this.onbellek.delete(anahtar);
-        continue;
-      }
       const sonEtkinlikMs = etkinlikMs(girdi.durum, girdi.mtimeMs);
       const durum = surecYasiyor === false
         ? 'kapali'
@@ -1604,6 +1626,19 @@ export class OturumKaynagi {
       }
     }
     this.guncelle(sonuc, hariciler, bildir);
+  }
+
+  /** Aynı oturumun dosyası iki proje klasöründe durabilir: son olayı en yeni olan alınır. */
+  private tekilGirdiler() {
+    const secilen = new Map<string, OnbellekGirdisi>();
+    for (const girdi of this.onbellek.values()) {
+      if (!girdi.kayit) continue;
+      const onceki = secilen.get(girdi.kayit.sessionId);
+      if (!onceki || etkinlikMs(girdi.durum, girdi.mtimeMs) > etkinlikMs(onceki.durum, onceki.mtimeMs)) {
+        secilen.set(girdi.kayit.sessionId, girdi);
+      }
+    }
+    return secilen.values();
   }
 
   private guncelle(yeni: Is[], hariciler: BekleyenKarar[], bildir: boolean): void {

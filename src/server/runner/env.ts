@@ -1,6 +1,19 @@
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
+/** .cmd/.bat doğrudan başlatılamaz. Yalnız sabit bayraklar ve model adları kabuğa geçer. */
+export function aracKomutu(yol: string, args: string[]) {
+  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(yol)) return { yol, args, secenek: {} };
+  if (/["%\r\n\0]/.test(yol) || args.some(arg => !/^[a-zA-Z0-9_.:-]+$/.test(arg))) {
+    throw new Error('Windows betiği için geçersiz yol ya da argüman.');
+  }
+  return {
+    yol: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'),
+    args: ['/d', '/v:off', '/s', '/c', '""' + yol + '" ' + args.join(' ') + '"'],
+    secenek: { windowsVerbatimArguments: true },
+  };
+}
+
 /**
  * Panel sunucusu bir Claude oturumunun içinden başlatılırsa (ör. masaüstü
  * uygulamasının kabuğu) o oturumun değişkenlerini miras alır: masaüstü vekilinin
@@ -52,6 +65,13 @@ export function cleanEnv(
     env.ORKESTRA_ANA_OTURUM = anaOturum;
     env.CLAUDE_SESSION_ID = anaOturum;
   }
+  return env;
+}
+
+/** Claude işi başka sağlayıcının anahtarını almaz; kendi girişi ve proje değişkenleri kalır. */
+export function claudeOrtami(anaOturum?: string, kaynak = process.env): Record<string, string> {
+  const env = cleanEnv(kaynak, packagedNpmDirs(), anaOturum);
+  for (const ad of Object.keys(env)) if (/^(OPENAI|CODEX)_API_KEY$/i.test(ad)) delete env[ad];
   return env;
 }
 

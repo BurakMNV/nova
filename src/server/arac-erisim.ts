@@ -4,6 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { agYoluMu } from './klasor.ts';
 
 export type ErisimAjani = 'codex' | 'claude' | 'gemini';
 
@@ -94,6 +95,7 @@ export async function envanterBul(
   const projeler = claude && typeof claude === 'object' ? (claude as Record<string, unknown>).projects : undefined;
   if (projeler && typeof projeler === 'object') {
     for (const [yol, ayar] of Object.entries(projeler as Record<string, unknown>).slice(0, PROJE_SINIRI)) {
+      if (agYoluMu(yol)) continue; // Ağdaki bilgisayara bağlanma.
       if (!path.isAbsolute(yol) && !/^[A-Za-z]:[\\/]/.test(yol)) continue;
       const projeDosyasi = jsonCoz(await oku(path.join(yol, '.mcp.json')));
       const gorulen = new Set<string>();

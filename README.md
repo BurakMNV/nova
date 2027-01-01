@@ -36,7 +36,13 @@ work goes to the right agent while you watch it run.**
 - **Computer abilities.** Everyday actions (open an app or file, volume, brightness, media, windows,
   screenshots, clipboard, timers, power) and in-app clicking and typing, with approval for anything
   risky — see [safety](#computer-abilities-and-safety).
-- **Desktop app.** An Electron window with a tray icon and background listening for the wake word.
+- **Desktop app.** An Electron window with a tray icon, a floating desktop orb and background listening for the wake word.
+- **Single-brain screen tasks.** Multi-step desktop work runs through one reasoning loop that sees the screen, uses apps, PowerShell and the web, and adapts if a step fails.
+- **Voice shortcuts.** Teach Nova custom triggers ("when I say X, do Y") for music, sites, computer actions or team jobs.
+- **Music and video playback.** Play songs, playlists or videos on Spotify and YouTube and control active Windows media sessions.
+- **Quick search (Ctrl+K).** Jump across screens, projects, sessions, jobs, resources, presets and `/commands` from one palette, plus in-chat search.
+- **Token usage and live diagram.** Track daily token consumption, cache share and parallel time saved in Analysis, and switch Agents to a live orchestration diagram.
+- **Window tiling, network repair and 30 voices.** Arrange open windows side by side or in a grid, diagnose and repair local internet/Wi-Fi issues, and pick from 30 live voices with previews.
 
 Everything runs on your own computer. The panel listens on `127.0.0.1` only.
 

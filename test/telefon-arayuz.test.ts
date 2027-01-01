@@ -160,6 +160,7 @@ function ortamKur(opts: {
   hash?: string;
   ua?: string;
   token?: string;
+  bekleyen?: Record<string, unknown>;
   preYukseklik?: { scrollHeight: number; clientHeight: number };
   fetchFn: (yol: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 }) {
@@ -198,6 +199,7 @@ function ortamKur(opts: {
 
   const depo = new Map<string, string>();
   if (opts.token) depo.set('nova-telefon-token-v1', opts.token);
+  if (opts.bekleyen) depo.set('nova-telefon-bekleyen-v1', JSON.stringify(opts.bekleyen));
   const depoYazilanlar: Array<{ k: string; v: string }> = [];
   const replaceCalls: string[] = [];
   const locationObj = { hash: opts.hash || '', pathname: '/', search: '' };
@@ -273,6 +275,9 @@ function ortamKur(opts: {
     locationObj,
     windowTetikle: (tur: string) => {
       for (const fn of winListeners[tur] || []) fn();
+    },
+    docTetikle: (tur: string) => {
+      for (const fn of docListeners[tur] || []) fn();
     },
   };
 }
@@ -443,6 +448,138 @@ describe('telefon arayüzü davranışları (vm)', () => {
     for (const kayit of depoYazilanlar) {
       expect(kayit.v).not.toContain('123456');
     }
+  });
+
+  it('G7 · bir işe yazılan taslak başka işe geçmez, dönünce yerinde durur', async () => {
+    const giden: Array<Record<string, unknown>> = [];
+    const { byId } = ortamKur({
+      token: 'tok-1',
+      fetchFn: async (yol, init) => {
+        if (yol === '/islem') giden.push(JSON.parse(String(init?.body)));
+        return { ok: true, status: 200, json: async () => yol === '/durum' ? {
+          pc: 'PC', cihaz: { ad: 'iPhone' }, projeler: [],
+          isler: ['a', 'b'].map((id) => ({ id, baslik: 'İş ' + id, proje: 'P', ajan: 'claude', durum: 'idle', mod: 'plan', guncellendi: '', bekleyen: [] })),
+        } : yol === '/islem' ? { durum: 'tamam' } : { olaylar: [] } };
+      },
+    });
+    await bekle();
+    const isAc = async (sira: number) => { byId.get('is-listesi')!.children[sira]!.children[0]!.click(); await bekle(); };
+    const girdi = byId.get('mesaj-girdi')!;
+    await isAc(0);
+    girdi.value = 'A için yazdım';
+    byId.get('is-geri')!.click();
+    await isAc(1);
+    expect(girdi.value).toBe('');
+    byId.get('mesaj-form')!.dispatch('submit');
+    expect(giden).toHaveLength(0);
+    byId.get('is-geri')!.click();
+    await isAc(0);
+    expect(girdi.value).toBe('A için yazdım');
+    byId.get('mesaj-form')!.dispatch('submit');
+    await bekle();
+    expect(giden[0]).toMatchObject({ is: 'a', metin: 'A için yazdım' });
+    expect(girdi.value).toBe('');
+  });
+
+  it('G8 · yeniden dene, başka sekmenin değil bu sekmenin isteğini gönderir', async () => {
+    const giden: Array<Record<string, unknown>> = [];
+    const { byId, depo } = ortamKur({
+      token: 'tok-1',
+      fetchFn: async (yol, init) => {
+        if (yol === '/islem') {
+          giden.push(JSON.parse(String(init?.body)));
+          if (giden.length === 1) throw new Error('koptu');
+        }
+        return { ok: true, status: 200, json: async () => yol === '/durum' ? {
+          pc: 'PC', cihaz: { ad: 'iPhone' }, projeler: [],
+          isler: [{ id: 'a', baslik: 'A', proje: 'P', ajan: 'claude', durum: 'idle', mod: 'plan', guncellendi: '', bekleyen: [] }],
+        } : yol === '/islem' ? { durum: 'tamam' } : { olaylar: [] } };
+      },
+    });
+    await bekle();
+    byId.get('is-listesi')!.children[0]!.children[0]!.click();
+    await bekle();
+    byId.get('mesaj-girdi')!.value = 'Birinci sekme';
+    byId.get('mesaj-form')!.dispatch('submit');
+    await bekle();
+    const baska = JSON.stringify({ id: 'baska', govde: { islem: 'mesaj', is: 'b', metin: 'İkinci sekme' }, denendi: true });
+    depo.set('orkestra-telefon-bekleyen-v1', baska);
+    byId.get('tekrar-dene')!.click();
+    await bekle();
+    expect(giden[1]).toMatchObject({ id: giden[0]!.id, metin: 'Birinci sekme' });
+    // Birinci sekme başarıyla bitince başka sekmenin bekleyen isteği bu sekmede yeniden dene çubuğunu açmamalı.
+    expect(byId.get('tekrar-cubuk')!.hidden).toBe(true);
+    expect(depo.get('orkestra-telefon-bekleyen-v1')).toBe(baska);
+  });
+
+  it('G8 · başka sekmenin koptuğu istek bu sekmenin yoklamasında ya da yenilemeden sonra görünmez', async () => {
+    const giden: Array<Record<string, unknown>> = [];
+    const durumYanit = {
+      pc: 'PC', cihaz: { ad: 'iPhone' }, projeler: [],
+      isler: [{ id: 'a', baslik: 'A', proje: 'P', ajan: 'claude', durum: 'idle', mod: 'plan', guncellendi: '', bekleyen: [] }],
+    };
+    const fetchFn = async (yol: string, init?: RequestInit) => {
+      if (yol === '/islem') giden.push(JSON.parse(String(init?.body)));
+      return { ok: true, status: 200, json: async () => (yol === '/durum' ? durumYanit : yol === '/islem' ? { durum: 'tamam' } : { olaylar: [] }) };
+    };
+
+    // 1. Hiç hata almamış sekme başka sekmenin depoya yazdığı isteği kendi yoklamasında devralmaz.
+    const temiz = ortamKur({ token: 'tok-1', fetchFn });
+    await bekle();
+    const baska = JSON.stringify({ id: 'baska-id', govde: { islem: 'mesaj', is: 'b', metin: 'Öbür sekme' }, denendi: true });
+    temiz.depo.set('orkestra-telefon-bekleyen-v1', baska);
+    temiz.docTetikle('visibilitychange');
+    await bekle();
+    expect(temiz.byId.get('tekrar-cubuk')!.hidden).toBe(true);
+
+    // 2. Yenilemeyle depodan yüklenen sekme, başka sekme depoyu ezse bile ilk yüklediği isteği gönderir.
+    const yenilenmis = ortamKur({
+      token: 'tok-1',
+      bekleyen: { id: 'ilk-id', govde: { islem: 'mesaj', is: 'a', metin: 'Benim isteğim' }, denendi: true },
+      fetchFn,
+    });
+    await bekle();
+    yenilenmis.depo.set('orkestra-telefon-bekleyen-v1', baska);
+    yenilenmis.byId.get('tekrar-dene')!.click();
+    await bekle();
+    expect(giden).toHaveLength(1);
+    expect(giden[0]).toMatchObject({ id: 'ilk-id', is: 'a', metin: 'Benim isteğim' });
+    expect(yenilenmis.byId.get('tekrar-cubuk')!.hidden).toBe(true);
+    expect(yenilenmis.depo.get('orkestra-telefon-bekleyen-v1')).toBe(baska);
+  });
+
+  it('G3 · telefon plan kartında onayla birlikte yazılan not ajana koşul olarak gönderilir', async () => {
+    const giden: Array<Record<string, unknown>> = [];
+    const { byId } = ortamKur({
+      token: 'tok-1',
+      fetchFn: async (yol, init) => {
+        if (yol === '/islem') giden.push(JSON.parse(String(init?.body)));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => yol === '/durum' ? {
+            pc: 'PC', cihaz: { ad: 'iPhone' }, projeler: [],
+            isler: [{
+              id: 'is-p', baslik: 'Plan işi', proje: 'P', ajan: 'claude', durum: 'running', mod: 'plan', guncellendi: '',
+              bekleyen: [{ tur: 'plan', id: 'p1', tam: '# Plan\nAdım 1' }],
+            }],
+          } : yol === '/islem' ? { durum: 'tamam' } : { olaylar: [] },
+        };
+      },
+    });
+    await bekle();
+    byId.get('is-listesi')!.children[0]!.children[0]!.click();
+    await bekle();
+    const kart = byId.get('is-kartlar')!.children[0]!;
+    const notGirdi = kart.querySelector('.alan')!.children.find((c) => c.tagName === 'TEXTAREA')!;
+    notGirdi.value = '  Yalnız testleri değiştir  ';
+    const onayBtn = kart.querySelectorAll('button').find((b) => b.textContent === 'Onayla')!;
+    onayBtn.click();
+    expect(byId.get('pin-pencere')!.open).toBe(true);
+    byId.get('pin-girdi')!.value = '123456';
+    byId.get('pin-form')!.dispatch('submit');
+    await bekle();
+    expect(giden[0]).toMatchObject({ islem: 'plan', is: 'is-p', onay: 'p1', karar: 'onay', not: 'Yalnız testleri değiştir' });
   });
 
   it('pcden izin kartında yalnızca Reddet vardır; 409 cevaplandi kartı kaldırır', async () => {
@@ -910,6 +1047,32 @@ describe('kurulum telefon günlüğü biçimleme', () => {
       ['Permission decision', 'Must approve on PC'],
       ['custom-op', 'red:custom'],
     ]);
+  });
+
+  it('telefon iş listesi ISO guncellendi zamanına göre en yeniden eskiye sıralanır (bulgu 8)', async () => {
+    const o = ortamKur({
+      token: 'tok',
+      fetchFn: async (yol) => {
+        if (yol === '/durum') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              pc: 'PC',
+              isler: [
+                { id: 'eski', baslik: 'Eski iş', proje: 'p', ajan: 'claude', durum: 'idle', guncellendi: '2026-12-29T10:00:00.000Z', bekleyen: [] },
+                { id: 'yeni', baslik: 'Yeni iş', proje: 'p', ajan: 'claude', durum: 'idle', guncellendi: '2026-12-30T15:30:00.000Z', bekleyen: [] },
+                { id: 'orta', baslik: 'Orta iş', proje: 'p', ajan: 'claude', durum: 'idle', guncellendi: '2026-12-30T09:00:00.000Z', bekleyen: [] },
+              ],
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      },
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    const basliklar = o.byId.get('is-listesi')!.querySelectorAll('.is-satir-baslik').map((el) => el.textContent);
+    expect(basliklar).toEqual(['Yeni iş', 'Orta iş', 'Eski iş']);
   });
 });
 

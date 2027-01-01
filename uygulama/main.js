@@ -4,10 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { pencereyiTepsiyeGonder } = require('./tepsi.js');
-const { app, BrowserWindow, dialog, Menu, Notification, Tray, session, shell, screen, ipcMain, nativeImage } = require('electron');
+const { kureKur } = require('./kure.js');
+const { tamEkranMi } = require('./on-plan.js');
+const { app, BrowserWindow, dialog, Menu, Notification, Tray, session, shell, screen, ipcMain, nativeImage, powerMonitor } = require('electron');
 const {
   ilkWindowsTercihiniKur,
   tercihOku,
+  tercihYaz,
   komutDogrula,
   loginOgeleriOlustur,
   uyandirmaAyariniUygulaYordami,
@@ -22,20 +25,22 @@ const {
 } = require('./ekran-tercihi.js');
 const {
   kimlikBelirle,
+  NOVA_AUMID,
   tepsiSablonu,
   tepsiIpucu,
   pidKaydet,
   pidTemizle,
   kardesSurecCanliMi,
-  electronKisayolunuKaldir,
   gorevCubuguBilgisi,
+  electronKisayolunuOnle,
+  NOVA_BILDIRIM_CLSID,
 } = require('./kimlik.js');
 const { t } = require('./dil.js');
-const { kapsulOlustur } = require('./kapsul.js');
 const { sdkHazirla } = require('./sdk.js');
 const { guncellemeBul, kurulumuIndir, kurulumuDogrula, kurulumuBaslat, guncellemeKarari } = require('./guncelleme.js');
 
-const PANEL_URL = `${HEDEF_KOKEN}/`;
+// Eski portta süren sunucuya bağlanılırsa panel de izinler de o adresi kullanır.
+let panelKoken = HEDEF_KOKEN;
 const YOKLAMA_ARALIK_MS = 500;
 const ACILIS_GORUNUR_MS = 1150;
 const YOKLAMA_SURE_MS = 60_000;
@@ -48,7 +53,7 @@ const YUKLENIYOR_URL = pathToFileURL(YUKLENIYOR_YOL).href;
 const IKON_YOL = path.join(__dirname, '..', 'assets', 'nova.ico');
 const NOVA_IKON_YOL = IKON_YOL;
 const kimlik = kimlikBelirle(process.argv, {
-  appDataYolu: process.env.NOVA_APPDATA || app.getPath('appData'), // deneme kurulumu ayrı profil kullanır
+  appDataYolu: process.env?.NOVA_APPDATA || app.getPath('appData'), // deneme kurulumu ayrı profil kullanır
   varsayilanUserData: app.getPath('userData'),
 });
 app.setName(kimlik.ad);
@@ -57,6 +62,7 @@ if (kimlik.userDataYolu) {
 }
 if (process.platform === 'win32') {
   app.setAppUserModelId(kimlik.appUserModelId);
+  if (kimlik.appUserModelId === NOVA_AUMID) app.setToastActivatorCLSID?.(NOVA_BILDIRIM_CLSID);
 }
 const KOK = path.resolve(__dirname, '..');
 // Kurulu uygulamada veri, güncellemede silinen program klasöründe değil profil klasöründe durur.
@@ -64,7 +70,7 @@ if (app.isPackaged) {
   process.env.NOVA_VERI = path.join(app.getPath('userData'), 'veri');
   fs.mkdirSync(process.env.NOVA_VERI, { recursive: true });
 }
-const panelAdresi = () => PANEL_URL;
+const panelAdresi = () => `${panelKoken}/`;
 const DUMAN_MODU = process.argv.includes('--duman');
 const BEKLE_MODU = process.argv.includes('--uyandirma-bekle');
 const kardesAcikMi = () => kardesSurecCanliMi(kimlik.kardesPidDosyasi, {
@@ -73,6 +79,7 @@ const kardesAcikMi = () => kardesSurecCanliMi(kimlik.kardesPidDosyasi, {
 let uyandirmaDosyasi, tepsi, tepside = false;
 let uyandirmaTercihi = { arka: false, oturum: false };
 let uyandirmaDurumu = 'off';
+let mikrofon = true;
 const tepsiMetni = {
   off: t('Dinleme kapalı · Açmak için çift tıkla', 'Listening off · Double-click to open'),
   listening: t(`Hey ${kimlik.ad} bekleniyor`, `Waiting for Hey ${kimlik.ad}`),
@@ -88,6 +95,7 @@ function tepsiGuncelle() {
       uyandirmaAcik: uyandirmaTercihi.arka && uyandirmaDurumu !== 'off',
       ortak: Boolean(sunucu?.ortakMi?.()),
       ac: () => tepsidenAc(),
+      kureGoster: kure?.gizliMi?.() ? () => kure.goster() : undefined,
       yenidenDene: () => sayfayaTepsideBildir(true),
       cik: () => void kapanisAkisi(),
     })));
@@ -104,11 +112,41 @@ function tepsidenAc() {
   if (anaPencere.isMinimized()) anaPencere.restore();
   anaPencere.show();
   anaPencere.focus();
+  // Windows foreground lock klavye odağını vermeyebilir. Üstte kilitleme.
+  if (!anaPencere.isFocused()) {
+    anaPencere.moveTop();
+  }
   sayfayaTepsideBildir(false);
   // Pencere tepsideyken sunucu kapandıysa kısayol onu yeniden başlatır.
-  if (!DUMAN_MODU) sunucu.hazirMi().then((hazir) => {
-    if (!hazir && !yoklamaZamanlayici && anaPencere && !anaPencere.isDestroyed()) return baglanVeYukle(anaPencere);
-  }).catch(() => {});
+  if (!DUMAN_MODU) void sunucuHazirla().catch(() => {});
+}
+
+// Yeniden yüklemek bekleyen sesi ve açılan konuşmayı kaybettirir.
+let hazirlaniyor;
+function sunucuHazirla() {
+  if (!sunucu || kapanisSuruyor || kapanisBitti) return Promise.resolve(false);
+  const oncekiKoken = panelKoken;
+  return hazirlaniyor ??= sunucuyuBekle().then((hazir) => {
+    // Açılış hatası ekranda kaldıysa ya da sunucu başka porta geçtiyse panele geç; açık panel yeniden yüklenmez.
+    if (hazir && (hataEkrani || panelKoken !== oncekiKoken) && anaPencere && !anaPencere.isDestroyed()) {
+      hataEkrani = false;
+      void anaPencere.loadURL(panelAdresi()).catch(() => { hataEkrani = true; });
+    }
+    return hazir;
+  }).finally(() => { hazirlaniyor = undefined; });
+}
+async function sunucuyuBekle() {
+  if (await sunucu.hazirMi()) return true;
+  if (kapanisSuruyor || kapanisBitti) return false;
+  const baslatma = await sunucu.baslat();
+  if (!baslatma.ok) return false;
+  panelKoken = baslatma.koken ?? HEDEF_KOKEN;
+  const son = Date.now() + YOKLAMA_SURE_MS;
+  while (!kapanisSuruyor && !kapanisBitti && Date.now() < son) {
+    if (await sunucu.hazirMi()) return true;
+    await new Promise(coz => setTimeout(coz, YOKLAMA_ARALIK_MS));
+  }
+  return false;
 }
 function tepsiyeAl() {
   if (process.platform !== 'win32' || DUMAN_MODU || kapanisSuruyor || kapanisBitti) return false;
@@ -127,6 +165,12 @@ function tepsiyeAl() {
     return false;
   }
 }
+function arkaPlandaHazirla() {
+  if (kapanisSuruyor || kapanisBitti) return;
+  if (anaPencere && !anaPencere.isDestroyed()) return;
+  if (!tepside && !tepsiyeAl()) { tepsidenAc(); return; }
+  pencereOlustur();
+}
 function paneliTepsiyeAl(pencere) {
   let bellekKb = 0;
   try {
@@ -134,8 +178,8 @@ function paneliTepsiyeAl(pencere) {
     const metric = pid ? app.getAppMetrics?.().find((m) => m.pid === pid) : null;
     bellekKb = metric?.memory?.workingSetSize || 0;
   } catch {}
-  // "Hey Nova"yı gizli sayfa bekler; dinleme açıkken pencere bellek için de olsa yok edilmez.
-  return pencereyiTepsiyeGonder(pencere, tepsiyeAl, { bellekKb: uyandirmaTercihi.arka ? 0 : bellekKb });
+  // "Hey Nova"yı gizli sayfa bekler; dinleme veya süren konuşma/iş açıkken pencere bellek için de olsa yok edilmez.
+  return pencereyiTepsiyeGonder(pencere, tepsiyeAl, { bellekKb: (uyandirmaTercihi.arka || kure?.etkinMi?.()) ? 0 : bellekKb });
 }
 function uyandirmaLoginAyarla(acik) {
   app.setLoginItemSettings(loginOgeleriOlustur({
@@ -158,13 +202,28 @@ function uyandirmaAyariniUygula(istek) {
   uyandirmaTercihi = tercih;
   return yanit;
 }
+function mikrofonAyarla(acik) {
+  if (mikrofon === acik) return;
+  mikrofon = acik;
+  uyandirmaTercihi = { ...uyandirmaTercihi, mikrofon };
+  if (!acik) {
+    uyandirmaDurumu = 'off';
+    tepsiGuncelle();
+  }
+  if (!DUMAN_MODU) {
+    try { tercihYaz(uyandirmaDosyasi, uyandirmaTercihi); }
+    catch { console.error('Mikrofon tercihi yalnız bu oturum için değiştirildi.'); }
+  }
+}
 let ekranTercihiDosyasi;
 let ekranTercihi;
 let ekranSirasi = Promise.resolve();
 
 let anaPencere = null;
+let kure;
 let yoklamaZamanlayici = null;
 let baglantiSurumu = 0;
+let hataEkrani = false;
 let kapanisSuruyor = false;
 let kapanisBitti = false;
 
@@ -177,6 +236,7 @@ const sunucu = DUMAN_MODU
         nodeYoluBulFn: () => path.join(KOK, 'node', 'node.exe'),
       } : {}),
       kardesAcikMiFn: kardesAcikMi,
+      eskiSurumSorFn: eskiSurumSor,
     });
 
 // Duman testi disinda tek ornek kilidi zorunludur; userData ve AppUserModelId onceden ayarlanir.
@@ -208,7 +268,7 @@ function kokeneCevir(hamUrl) {
 }
 
 function izinVerilsinMi(kaynakUrl, izin) {
-  return kokeneCevir(kaynakUrl) === HEDEF_KOKEN && IZINLI_IZINLER.has(izin);
+  return kokeneCevir(kaynakUrl) === panelKoken && IZINLI_IZINLER.has(izin);
 }
 
 function disBaglantiAc(hamUrl) {
@@ -231,25 +291,66 @@ function yoklamayiDurdur() {
 
 async function yukleniyorGoster(pencere, hata = false, neden = '') {
   if (pencere.isDestroyed()) return;
+  hataEkrani = hata;
   const query = { tema: 'kobalt' };
   if (hata) query.hata = '1';
   if (neden) query.neden = neden;
   await pencere.loadFile(YUKLENIYOR_YOL, { query });
 }
 
-async function kapatmaOnayiIste(calisanSayisi) {
+function soruSor(secenekler) {
+  return anaPencere && !anaPencere.isDestroyed() && anaPencere.isVisible()
+    ? dialog.showMessageBox(anaPencere, secenekler)
+    : dialog.showMessageBox(secenekler);
+}
+
+/** Arkada kalan sunucu eski kodla çalışıyor ve işi var. İş yalnız operatör açıkça isterse kesilir. */
+async function eskiSurumSor(isler) {
+  const sonuc = await soruSor({
+    type: 'question',
+    title: kimlik.ad,
+    message: isler
+      ? t(`Nova güncellendi ama arkada ${isler.length} iş sürüyor.`, `Nova was updated, but ${isler.length} jobs are still running in the background.`)
+      : t('Nova güncellendi ama arkada süren iş olabilir.', 'Nova was updated, but jobs may still be running in the background.'),
+    detail: [
+      ...(isler ?? []).slice(0, 5).map((is) => `• ${is.ad || is.id}`),
+      t('İşler bitene kadar eski sürümle devam edebilirsin. Yeni sürüm, iş yokken Nova’yı yeniden açınca gelir.', 'You can keep using the previous version until they finish. The new version loads next time you reopen Nova with no running jobs.'),
+    ].join('\n'),
+    buttons: [t('İşler sürsün', 'Keep jobs running'), t('İşleri durdur ve yenile', 'Stop jobs and reload')],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return sonuc.response === 1 ? 'yenile' : 'surdur';
+}
+
+async function kapatmaOnayiIste(calisanSayisi, isler = []) {
+  const ekran = isler.filter((is) => is.ekran).length;
+  if (ekran && ekran === calisanSayisi) {
+    const sonuc = await soruSor({
+      type: 'warning',
+      title: kimlik.ad,
+      message: t('Ekranda bir iş sürüyor.', 'A screen task is running.'),
+      detail: t('Nova kapanınca bu iş durur.', 'Closing Nova stops this task.'),
+      buttons: [t('İşi durdur ve kapat', 'Stop task and close'), t('Vazgeç', 'Cancel')],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    return sonuc.response === 0 ? 'durdur' : 'vazgec';
+  }
+  const panelSayi = calisanSayisi - ekran;
   const secenekler = {
     type: 'warning',
     title: kimlik.ad,
-    message: t(`${calisanSayisi} panel işi çalışıyor. Claude uygulamasındaki oturumlar etkilenmez.`, `${calisanSayisi} panel jobs are running. Sessions in the Claude app are not affected.`),
+    message: t(`${panelSayi} panel işi çalışıyor. Claude uygulamasındaki oturumlar etkilenmez.`, `${panelSayi} panel jobs are running. Sessions in the Claude app are not affected.`),
+    ...(ekran ? { detail: t('Ekranda süren iş arka planda devam edemez, durdurulur.', 'The running screen task cannot continue in the background and will be stopped.') } : {}),
     buttons: [t('Arka planda sürsün', 'Keep running in background'), t('İşleri durdur ve kapat', 'Stop jobs and close'), t('Vazgeç', 'Cancel')],
     defaultId: 0,
     cancelId: 2,
     noLink: true,
   };
-  const sonuc = anaPencere && !anaPencere.isDestroyed()
-    ? await dialog.showMessageBox(anaPencere, secenekler)
-    : await dialog.showMessageBox(secenekler);
+  const sonuc = await soruSor(secenekler);
   if (sonuc.response === 0) return 'arka-plan';
   if (sonuc.response === 1) return 'durdur';
   return 'vazgec';
@@ -270,7 +371,7 @@ async function guncellemeOnayiIste(calisanSayisi) {
 let guncelleme = null; // { surum, sayfa, adres, ozet, durum: 'var' | 'iniyor' | 'hata', yuzde, yol }
 const guncellemeKlasoru = () => path.join(app.getPath('userData'), 'guncelleme');
 const guncellemeOzeti = () => guncelleme && {
-  surum: guncelleme.surum, mevcut: app.getVersion(), sayfa: guncelleme.sayfa,
+  surum: guncelleme.surum, mevcut: app.getVersion?.() || '', sayfa: guncelleme.sayfa,
   durum: guncelleme.durum, yuzde: guncelleme.yuzde, kurulabilir: app.isPackaged,
 };
 function guncellemeDurumu(degisen) {
@@ -278,7 +379,7 @@ function guncellemeDurumu(degisen) {
   if (anaPencere && !anaPencere.isDestroyed()) anaPencere.webContents.send('nova:guncelleme-durum', guncellemeOzeti());
 }
 async function guncellemeyiYokla() {
-  if (guncelleme?.durum === 'iniyor') return;
+  if (guncelleme?.durum === 'iniyor' || typeof app.getVersion !== 'function') return;
   try {
     const yeni = await guncellemeBul(app.getVersion());
     if (!yeni || yeni.surum === guncelleme?.surum || guncelleme?.durum === 'iniyor') return;
@@ -348,11 +449,7 @@ async function kapanisAkisi(kurulumDosyasi, ozet) {
     kapanisBitti = true;
     if (kurulumDosyasi) kurulumuBaslat(kurulumDosyasi, ozet);
     app.exit(0);
-  } catch (hata) {
-    if (kurulumDosyasi && !kapanisBitti) {
-      kapanisSuruyor = false;
-      throw hata;
-    }
+  } catch {
     if (sunucu) sunucu.acilTemizleSenkron();
     pidTemizle(kimlik.pidDosyasi, process.pid);
     kapanisBitti = true;
@@ -369,6 +466,7 @@ async function baglanVeYukle(pencere) {
   if (DUMAN_MODU) {
     if (await sunucuHazirMi()) {
       if (pencere.isDestroyed() || surum !== baglantiSurumu) return;
+      hataEkrani = false;
       await pencere.loadURL(panelAdresi());
       return;
     }
@@ -397,9 +495,11 @@ async function baglanVeYukle(pencere) {
     await yukleniyorGoster(pencere, true, baslatma.neden || '');
     return;
   }
+  panelKoken = baslatma.koken ?? HEDEF_KOKEN;
   // Sunucu zaten hazır / ortaksa açılış ekranında yapay 1150 ms bekletme yapma (#18).
-  if (baslatma.ortak && (await sunucu.hazirMi())) {
+  if ((baslatma.ortak || baslatma.hazir) && (await sunucu.hazirMi())) {
     if (pencere.isDestroyed() || surum !== baglantiSurumu) return;
+    hataEkrani = false;
     await pencere.loadURL(panelAdresi());
     return;
   }
@@ -444,7 +544,7 @@ async function baglanVeYukle(pencere) {
 async function yenidenYukle(pencere) {
   if (pencere.isDestroyed()) return;
   const hazir = sunucu ? await sunucu.hazirMi() : await sunucuHazirMi();
-  if (kokeneCevir(pencere.webContents.getURL()) === HEDEF_KOKEN && hazir) {
+  if (kokeneCevir(pencere.webContents.getURL()) === panelKoken && hazir) {
     if (!pencere.isDestroyed()) pencere.webContents.reload();
     return;
   }
@@ -536,7 +636,8 @@ function ekranUygula(win, istek) {
 function panelIpcYetkiliMi(event, pencere) {
   return event.sender === pencere.webContents
     && event.senderFrame === pencere.webContents.mainFrame
-    && kokeneCevir(event.senderFrame?.url) === HEDEF_KOKEN;
+    && kokeneCevir(event.senderFrame?.url) === panelKoken
+    && ['/', '/orchestra'].includes(new URL(event.senderFrame.url).pathname);
 }
 
 function pencereOlustur() {
@@ -558,13 +659,13 @@ function pencereOlustur() {
     paintWhenInitiallyHidden: !tepside,
     backgroundColor: '#040c1d',
     autoHideMenuBar: true,
-    icon: nativeImage.createFromPath(NOVA_IKON_YOL),
+    icon: nativeImage?.createFromPath ? nativeImage.createFromPath(NOVA_IKON_YOL) : NOVA_IKON_YOL,
     webPreferences: {
       preload: path.join(__dirname, 'ekran.js'),
       contextIsolation: true,
       sandbox: true,
       autoplayPolicy: 'no-user-gesture-required',
-      backgroundThrottling: true,
+      backgroundThrottling: false,
     },
   });
 
@@ -586,9 +687,17 @@ function pencereOlustur() {
   });
   ipcMain.handle('orkestra:wake-prefs', (event, ayar) => {
     if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
-    if (ayar === null) return { ...uyandirmaTercihi, durum: uyandirmaDurumu, tepside };
+    if (ayar === null) return { ...uyandirmaTercihi, durum: uyandirmaDurumu, tepside, mikrofon };
     return uyandirmaAyariniUygula(ayar);
   });
+  ipcMain.handle('orkestra:wake-server', event => {
+    if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
+    return sunucuHazirla();
+  });
+  const mikrofonTercihi = (event, acik) => {
+    if (panelIpcYetkiliMi(event, pencere) && typeof acik === 'boolean') mikrofonAyarla(acik);
+  };
+  ipcMain.on('orkestra:wake-mic', mikrofonTercihi);
   ipcMain.handle('orkestra:tray-close', (event) => {
     if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
     // Let the IPC reply reach the renderer before its window is destroyed.
@@ -601,13 +710,52 @@ function pencereOlustur() {
     if (istek === 'kur') void guncellemeyiKur();
     return guncellemeOzeti();
   });
-  const kapsul = kapsulOlustur({ BrowserWindow, screen, koken: HEDEF_KOKEN });
+  kure ??= kureKur({
+    BrowserWindow, screen, ipcMain, Menu, koken: () => panelKoken, dizin: app.getPath('userData'),
+    panel: () => anaPencere, ac: tepsidenAc, hazirla: arkaPlandaHazirla,
+    sustur: () => mikrofonAyarla(false), disBaglanti: disBaglantiAc, durumDegisti: tepsiGuncelle,
+  });
+  for (const olay of ['focus', 'blur', 'hide', 'minimize', 'restore', 'show']) pencere.on(olay, kure.guncelle);
+  if (!DUMAN_MODU) pencere.webContents.on('did-finish-load', () => { kure.guncelle(); });
+  ipcMain.handle('nova:kure-ayar', (event, deger) => {
+    if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
+    return kure.ayarla(deger);
+  });
+  const kureDurumu = (event, kod, yeni) => {
+    if (!panelIpcYetkiliMi(event, pencere)) return;
+    if (kod === 'hazir') kure.hazir();
+    else kure.durum(kod, yeni);
+  };
+  const kureSeviye = (event, deger) => {
+    if (!panelIpcYetkiliMi(event, pencere)) return;
+    kure.seviye(deger);
+  };
+  const kureYazi = (event, veri) => {
+    if (!panelIpcYetkiliMi(event, pencere)) return;
+    kure.yazi(veri);
+  };
+  const kureOzelKart = (event, veri) => {
+    if (!panelIpcYetkiliMi(event, pencere)) return;
+    kure.ozelKart(veri);
+  };
+  const pencereAc = (event) => {
+    if (!panelIpcYetkiliMi(event, pencere)) return;
+    tepsidenAc();
+  };
+  ipcMain.on('nova:kure-durum', kureDurumu);
+  ipcMain.on('nova:kure-seviye', kureSeviye);
+  ipcMain.on('nova:kure-yazi', kureYazi);
+  ipcMain.on('nova:kure-kart', kureOzelKart);
+  ipcMain.on('nova:pencere-ac', pencereAc);
   ipcMain.handle('nova:kapsul', (event, ac) => {
     if (!panelIpcYetkiliMi(event, pencere)) throw new Error('Yetkisiz pencere');
-    if (ac === true) kapsul.ac(); else kapsul.kapat();
+    kure.kart(ac === true);
   });
   const uyandirmaGoster = (event) => {
-    if (panelIpcYetkiliMi(event, pencere) && (tepside || pencere.isMinimized())) tepsidenAc();
+    if (!panelIpcYetkiliMi(event, pencere) || !mikrofon || (tepside && !uyandirmaTercihi.arka)) return;
+    if (!tepside && !pencere.isMinimized() && pencere.isVisible() && pencere.isFocused()) return;
+    if (kure.uyandir()) return;
+    if (!tamEkranMi()) tepsidenAc();
   };
   const uyandirmaDurumuYaz = (event, durum) => {
     if (!panelIpcYetkiliMi(event, pencere) || !Object.hasOwn(tepsiMetni, durum)) return;
@@ -620,9 +768,16 @@ function pencereOlustur() {
     ipcMain.removeHandler('orkestra:display');
     ipcMain.removeHandler('orkestra:wake-prefs');
     ipcMain.removeHandler('nova:guncelleme');
+    ipcMain.removeHandler('orkestra:wake-server');
+    ipcMain.off('orkestra:wake-mic', mikrofonTercihi);
     // Pencere tepsiye alınırsa iş sürer; onay ve Durdur kartı açık kalır, iş bitince kendini kapatır.
     ipcMain.removeHandler('nova:kapsul');
-    if (!tepside) kapsul.kapat();
+    ipcMain.removeHandler('nova:kure-ayar');
+    ipcMain.off('nova:kure-durum', kureDurumu);
+    ipcMain.off('nova:kure-seviye', kureSeviye);
+    ipcMain.off('nova:kure-yazi', kureYazi);
+    ipcMain.off('nova:kure-kart', kureOzelKart);
+    ipcMain.off('nova:pencere-ac', pencereAc);
     ipcMain.off('orkestra:wake-show', uyandirmaGoster);
     ipcMain.off('orkestra:wake-state', uyandirmaDurumuYaz);
     ipcMain.removeHandler('orkestra:tray-close');
@@ -649,6 +804,17 @@ function pencereOlustur() {
   pencere.on('closed', () => {
     yoklamayiDurdur();
     if (anaPencere === pencere) anaPencere = null;
+    kure?.guncelle?.();
+    if (tepside && uyandirmaTercihi.arka && mikrofon) setImmediate(() => {
+      if (tepside && !anaPencere && !kapanisSuruyor && !kapanisBitti) {
+        uyandirmaDurumu = 'retrying';
+        tepsiGuncelle();
+        pencereOlustur();
+      }
+    });
+  });
+  pencere.webContents.on('render-process-gone', () => {
+    if (tepside && uyandirmaTercihi.arka && mikrofon && !kapanisSuruyor && !kapanisBitti) pencere.destroy();
   });
 
   // Kisayollar: F11 tam ekran, Ctrl+R yenile, Ctrl+Shift+I gelistirici araclari, Ctrl+Q cik.
@@ -691,7 +857,7 @@ function pencereOlustur() {
   });
 
   pencere.webContents.on('will-navigate', (event, url) => {
-    if (kokeneCevir(url) === HEDEF_KOKEN) return;
+    if (kokeneCevir(url) === panelKoken) return;
     if (url.startsWith(YUKLENIYOR_URL)) return;
     event.preventDefault();
     disBaglantiAc(url);
@@ -759,10 +925,18 @@ if (kilitAlindi) {
     void kapanisAkisi();
   });
 
-  app.whenReady().then(() => {
-    if (process.platform === 'win32' && !DUMAN_MODU) {
-      electronKisayolunuKaldir({
-        programlar: path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+  app.whenReady().then(async () => {
+    powerMonitor.on('resume', () => {
+      if (kapanisSuruyor || kapanisBitti) return;
+      void sunucuHazirla().catch(() => {});
+      if (!uyandirmaTercihi.arka || !mikrofon) return;
+      if (tepside && anaPencere && !anaPencere.isDestroyed()) anaPencere.webContents.send('orkestra:resume');
+    });
+    if (process.platform === 'win32' && shell && !DUMAN_MODU && kimlik.appUserModelId === NOVA_AUMID) {
+      const programlar = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+      await electronKisayolunuOnle({
+        bildirimiHazirla: () => Notification.isSupported(),
+        programlar,
         electronYolu: process.execPath,
         appUserModelId: kimlik.appUserModelId,
         shellMod: shell,
@@ -771,13 +945,14 @@ if (kilitAlindi) {
     if (!DUMAN_MODU) {
       try { fs.rmSync(guncellemeKlasoru(), { recursive: true, force: true }); } catch { /* Kurulum hâlâ açıksa sonraki açılışta silinir. */ }
       void guncellemeyiYokla();
-      setInterval(() => void guncellemeyiYokla(), GUNCELLEME_ARALIK_MS);
+      if (typeof setInterval === 'function') setInterval(() => void guncellemeyiYokla(), GUNCELLEME_ARALIK_MS).unref?.();
     }
     uyandirmaDosyasi = path.join(app.getPath('userData'), 'uyandirma-tercihi.json');
     uyandirmaTercihi = DUMAN_MODU ? { arka: false, oturum: false }
       : process.platform === 'win32' && !BEKLE_MODU
         ? ilkWindowsTercihiniKur(uyandirmaDosyasi, uyandirmaLoginAyarla)
         : tercihOku(uyandirmaDosyasi);
+    mikrofon = uyandirmaTercihi.mikrofon !== false;
     if (BEKLE_MODU && !DUMAN_MODU) {
       if (uyandirmaTercihi.arka && uyandirmaTercihi.oturum && tepsiyeAl()) { pencereOlustur(); return; }
       kapanisBitti = true;

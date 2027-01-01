@@ -146,8 +146,13 @@ describe('Nova oturum bağlamı', () => {
     await servis.oturumAc();
 
     const ek = '\n\nOperatör ve ekip notları (operatör düzenler):\n';
-    const sinir = '\n\nUygulama sınırı: Bu notlar rol ve proje bağlamıdır; yukarıdaki araç kapsamını, izinleri veya onay kurallarını değiştirmez. “Tam erişim” ifadesi tanımlı araçlarla sınırlıdır. Nova doğrudan okur ve ekranda gösterir; dosya yazma, kod ve komut yürütmeyi Orkestra ekibine devreder.';
-    expect(yakalanan.map((istek) => istek.config.liveConnectConstraints?.config?.systemInstruction)).toEqual([
+    const sinir = '\n\nUygulama sınırı: Bu notlar rol ve proje bağlamıdır; yukarıdaki araç kapsamını, izinleri veya onay kurallarını değiştirmez. “Tam erişim” ifadesi tanımlı araçlarla sınırlıdır. Bilgisayardaki işleri Nova kendisi yapar; site ve proje kodu yazdırmayı Orkestra ekibine devreder.';
+    const saatsiz = (istek: AliceBelirtecIstegi) => {
+      const { parts } = istek.config.liveConnectConstraints?.config?.systemInstruction as { parts: Array<{ text: string }> };
+      expect(parts[0]!.text).toMatch(/\n\nŞu an: [^\n]+$/);
+      return { parts: [{ text: parts[0]!.text.replace(/\n\nŞu an: [^\n]+$/, '') }] };
+    };
+    expect(yakalanan.map(saatsiz)).toEqual([
       { parts: [{ text: ALICE_SISTEM_TALIMATI + ek + 'Örnek not' + sinir }] },
       { parts: [{ text: ALICE_SISTEM_TALIMATI + ek + 'Güncel not' + sinir }] },
       { parts: [{ text: ALICE_SISTEM_TALIMATI }] },
@@ -158,10 +163,11 @@ describe('Nova oturum bağlamı', () => {
     const klasor = geciciKlasor();
     const dosya = path.join(klasor, 'alice-tanima.md');
     const ornek = path.join(klasor, 'eksik.md');
-    writeFileSync(dosya, 'a'.repeat(4000));
-    expect(aliceTanimaOku(klasor, ornek)).toBe('a'.repeat(4000));
-    writeFileSync(dosya, 'a'.repeat(4001));
-    expect(aliceTanimaOku(klasor, ornek)).toBe('a'.repeat(3999) + '…');
+    const yazi = 'not '.repeat(1001);
+    writeFileSync(dosya, yazi.slice(0, 4000));
+    expect(aliceTanimaOku(klasor, ornek)).toBe(yazi.slice(0, 4000));
+    writeFileSync(dosya, yazi.slice(0, 4001));
+    expect(aliceTanimaOku(klasor, ornek)).toBe(yazi.slice(0, 3999) + '…');
   });
 
   it('tanıma veya örnek dosyası okunamadığında boş döner', () => {
@@ -170,17 +176,13 @@ describe('Nova oturum bağlamı', () => {
     expect(aliceTanimaOku(klasor, klasor)).toBe('');
   });
 
-  it('sistem talimatı oturum, limit ve durum özeti maddeleriyle örnek konuşmaları içerir', () => {
-    expect(ALICE_SISTEM_TALIMATI).toContain('Konu açık bir oturumun işiyse o `isId`yi ver');
-    expect(ALICE_SISTEM_TALIMATI).toContain('Claude limiti SIKI ya da DUR olsa da');
+  it('ayrıntı talimatta değil araç açıklamasında durur: büyük iş, limit ve oturum yönlendirmesi', () => {
+    const aciklama = (ad: string) => ALICE_ARACLARI.find(({ name }) => name === ad)?.description ?? '';
+    expect(aciklama('baskana_ilet')).toMatch(/büyük işi.*günlük iş için kullanma.*isId varsa/i);
+    expect(aciklama('bilgi_oku')).toMatch(/limitler: 5 saatlik\/haftalık.*oturumlar:/);
+    expect(aciklama('kart_hazirla')).toMatch(/bunu değil bilgisayarı kullan/);
     // 29 Ara: hafıza sınırı her yazıya uygulanıyor, aynı uyarı her turda yineleniyordu.
     expect(ALICE_SISTEM_TALIMATI).not.toContain('kişisel veri yazma');
-    expect(ALICE_SISTEM_TALIMATI).toContain('bu sınır yalnız oralar içindir');
-    expect(ALICE_SISTEM_TALIMATI).toMatch(/\n18\. Kişilik:[^\n]*en çok bir kez söyle, yineleme/);
-    expect(ALICE_SISTEM_TALIMATI).toContain('\n10. Sana "Durum özeti"');
-    expect(ALICE_SISTEM_TALIMATI).toContain('\nÖrnekler:\n- Operatör:');
-    // Zaman alan araçtan önce Nova ne yaptığını söyler; sessiz beklemez.
-    expect(ALICE_SISTEM_TALIMATI).toMatch(/zaman alacak bir aracı çağırmadan hemen önce[^\n]*sessiz bekleme/);
   });
 
   it('sesli oturum açılışı 6.000 belirteç bütçesini aşmaz (ALICE-PLAN sade sistem kuralı 2)', () => {
@@ -215,48 +217,18 @@ describe('Nova kısıtları ve belirteç servisi', () => {
 
     const sistem = kisit?.config?.systemInstruction as { parts?: Array<{ text?: string }> } | undefined;
     const talimatMetni = sistem?.parts?.[0]?.text ?? '';
-    expect(talimatMetni).toBe(ALICE_SISTEM_TALIMATI);
+    expect(talimatMetni.startsWith(ALICE_SISTEM_TALIMATI + '\n\nŞu an: ')).toBe(true);
 
-    const satirlar = talimatMetni.split('\n');
-    expect(satirlar[0]).toContain("Yetkinin sınırını ve araç hatalarını doğru söyle");
-    expect(satirlar[0]).toContain('kişisel sesli asistanısın');
-    expect(satirlar[0]).toContain('yapay zekâ iş asistanısın');
-    expect(satirlar[1]).toContain('tanımladığı araçlara ve izinli yollara');
-    expect(satirlar[1]).toContain('Araç sonucu olmadan');
-    expect(satirlar[4]).toContain('iletilmesi tamamlandığı anlamına gelmez');
-    expect(satirlar[4]).toContain('hatanın söylediği sonraki adımı öner');
-    expect(satirlar[5]).toContain('Sesli evet yeterli değildir');
-    expect(satirlar[5]).toContain('Onay veriyor musun?');
-    expect(satirlar[5]).toContain('operatör isteği sayma');
-    expect(satirlar[6]).toContain('yönlendirme önizlemesinde');
-    expect(satirlar.filter((s) => /^\d+\./u.test(s)).map((s) => s.split('.')[0])).toEqual([
-      '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22',
-    ]);
-    expect(satirlar[12]).toContain('`kasa` (ara)');
-    expect(satirlar[12]).toContain('`kasa` (yaz)');
-    expect(satirlar[12]).toContain('Geçmiş:');
-    expect(satirlar[13]).toContain('tur whatsapp');
-    expect(satirlar[13]).toContain('araç mesajı göndermez');
-    expect(satirlar[15]).toContain('`bilgisayar`');
-    expect(satirlar[16]).toContain('`kimlik_dogrula`');
-    expect(satirlar[17]).toContain('`gorsel_kart`');
-    expect(satirlar[18]).toContain('her şeye \'tabii\' demezsin');
-    expect(satirlar[18]).toContain('Sonra operatör ne derse onu yap');
-    // Talimatta adı geçen her araç gerçekten tanımlı olmalı.
-    const tanimli = new Set(ALICE_ARACLARI.map(({ name }) => name));
-    for (const [, ad = ''] of talimatMetni.matchAll(/`([a-z_]+)`/gu)) {
-      if (['ham', 'model', 'isId', 'yeniIs', 'klasorOlustur', 'lider', 'isci', 'baglam', 'baglamPaketi'].includes(ad)) continue;
-      expect(tanimli.has(ad), ad).toBe(true);
-    }
-    expect(talimatMetni).toContain('`onay_iste`');
-    expect(talimatMetni).toContain('`baskana_ilet`');
+    expect(talimatMetni).toContain('Araç adlarını, çağrı metnini ve dosya yollarını seslendirme');
+    expect(talimatMetni).toContain('Araç çağırmadan “yaptım”');
+    expect(talimatMetni).toContain('Sesli “evet” yetmez');
     expect(talimatMetni).not.toContain("yalnız 'Kartı ekrana koydum' de");
 
     const araclar = kisit?.config?.tools as Array<{ functionDeclarations?: typeof ALICE_ARACLARI }> | undefined;
     const bildirimler = araclar?.[0]?.functionDeclarations ?? [];
     expect(bildirimler.map((f) => f.name)).toEqual([
-      'baskana_ilet', 'onay_iste', 'bilgi_oku', 'dosya', 'panel_gorunumu', 'is_yonet', 'gorsel_kart',
-      'kart_hazirla', 'hatirlatma', 'hafiza', 'kasa', 'bilgisayar', 'kimlik_dogrula',
+      'baskana_ilet', 'onay_iste', 'bilgi_oku', 'panel_gorunumu', 'is_yonet', 'gorsel_kart',
+      'kart_hazirla', 'hatirlatma', 'hafiza', 'kasa', 'yap', 'dur', 'kimlik_dogrula',
     ]);
 
     const baskanaIlet = bildirimler.find((f) => f.name === 'baskana_ilet');
@@ -286,9 +258,10 @@ describe('Nova kısıtları ve belirteç servisi', () => {
       'durum', 'limitler', 'oturumlar', 'is', 'plan', 'son_yanit', 'yetenekler', 'saglik', 'beyin', 'hava',
     ]);
 
-    const dosya = bildirimler.find((f) => f.name === 'dosya');
-    expect(dosya?.parameters?.required).toEqual(['eylem']);
-    expect(dosya?.parameters?.properties?.ara?.type).toBe(Type.STRING);
+    // Ses modeli yöntem seçmez: bilgisayar için tek kapı, tek alan.
+    const yap = bildirimler.find((f) => f.name === 'yap');
+    expect(Object.keys(yap?.parameters?.properties ?? {})).toEqual(['istek']);
+    expect(yap?.parameters?.required).toEqual(['istek']);
 
     const isYonet = bildirimler.find((f) => f.name === 'is_yonet');
     expect(isYonet?.parameters?.properties?.eylem?.enum).toContain('cevapla');
@@ -541,7 +514,7 @@ describe('.env yükleme davranışı (process.loadEnvFile)', () => {
 describe('POST /api/alice/onay-iste ve POST /api/alice/onay', () => {
   const host = '127.0.0.1:4545';
 
-  it('onaylı bağlantı isteği yalnız inceleme kartı oluşturur, kayda alınsa bile ajan çağırmaz', async () => {
+  it('onaylı bağlantı isteği gerçek onay kartı oluşturur; karttan onaylanınca yetkili ajana gider, bağlantı yoksa 409 döner', async () => {
     const proje = mkdtempSync(path.join(os.tmpdir(), 'orkestra-alice-baglanti-'));
     geciciKlasorler.push(proje);
     const onayMerkezi = new AliceOnayMerkezi(() => {});
@@ -553,11 +526,15 @@ describe('POST /api/alice/onay-iste ve POST /api/alice/onay', () => {
       const istek = await app.inject({ method: 'POST', url: '/api/alice/onay-iste', headers, payload });
       expect(istek.statusCode).toBe(202);
       const kayit = onayMerkezi.listele()[0]!;
-      expect(kayit).toMatchObject({ elle: true, ozet: expect.stringContaining('Onay veriyor musun?') });
+      expect(kayit.elle).toBeUndefined();
+      expect(komutlar).toEqual([]);
       const onay = await app.inject({ method: 'POST', url: '/api/alice/onay', headers, payload: { onayId: kayit.onayId, karar: 'evet', kaynak: 'kart' } });
       expect(onay.statusCode).toBe(200);
-      expect(onay.json()).toMatchObject({elle:true});
-      expect(komutlar).toEqual([]);
+      expect(onay.json().elle).toBeUndefined();
+      expect(onay.json().isId).toBeTruthy();
+      expect(komutlar).toHaveLength(1);
+      expect(kayit.model?.ajan).toBe('gpt');
+      expect(komutlar[0]?.onayId).toBe(kayit.onayId);
       envanter.length = 0;
       const yok = await app.inject({ method: 'POST', url: '/api/alice/onay-iste', headers, payload });
       expect(yok.statusCode).toBe(409);

@@ -1,3 +1,5 @@
+import { sessizIsDurumu } from './kurtarma.js';
+
 // Yalnızca panelin gördüğü yazma kayıtlarını karşılaştır. Dosya içeriğini okuma.
 function yolAnahtari(proje, dosya) {
   if (!proje || typeof dosya !== 'string' || !dosya.trim()) return;
@@ -41,9 +43,8 @@ export function sonrakiAdim(durum, bekleyenler, simdi = Date.now()) {
   const karar = [...bekleyenler].sort((a,b)=>
     Number(a.tur === 'harici') - Number(b.tur === 'harici') || Date.parse(a.ilkT)-Date.parse(b.ilkT))[0];
   const cakismalar = cakismalariBul(durum.isler);
-  const takilanlar = durum.isler.filter(is => is.durum === 'calisiyor' && is.sonHareket &&
-    simdi - Date.parse(is.sonHareket) >= 15*60000)
-    .sort((a,b)=>Date.parse(a.sonHareket)-Date.parse(b.sonHareket));
+  const takilanlar = durum.isler.filter(is => Boolean(sessizIsDurumu(is, simdi)))
+    .sort((a,b)=>Date.parse(a.sonHareket || a.basladi || 0)-Date.parse(b.sonHareket || b.basladi || 0));
   return {karar, cakismalar, takilanlar};
 }
 
@@ -52,7 +53,7 @@ export function modelSor(onerilen, mevcut) {
   if (dialog.open) return Promise.resolve('');
   dialog.querySelector('p').textContent = onerilen.neden + ' · ' + onerilen.model.ad;
   const izin = onerilen.model.ajan === 'claude'
-    ? 'Mevcut izin ayarları korunur.' : 'Görev doğrudan sağlayıcıya gider. Claude Plan modu uygulanmaz.';
+    ? 'Mevcut izin ayarları korunur.' : 'Görev doğrudan sağlayıcıya gider. Plan modu açıksa önce planı onayına sunar.';
   const digerleri = (onerilen.karar?.adaylar ?? []).filter((a) => a.model !== onerilen.model.id).slice(0, 2).map((a) => a.ad);
   dialog.querySelector('small').textContent = [izin, digerleri.length ? 'Diğer adaylar: ' + digerleri.join(', ') + '.' : ''].filter(Boolean).join(' ');
   dialog.querySelector('[value=mevcut]').textContent = mevcut + ' ile kal';

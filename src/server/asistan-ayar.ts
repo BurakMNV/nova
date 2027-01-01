@@ -7,6 +7,8 @@ import { configGuncelle, VERI_KOKU } from './config.ts';
 export const LIVE_SESLERI = [
   'Aoede', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Zephyr',
   'Sulafat', 'Achird', 'Vindemiatrix', 'Zubenelgenubi',
+  'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib',
+  'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Sadachbia', 'Sadaltager',
 ] as const;
 
 export const AsistanAyarSema = z.object({
@@ -22,6 +24,8 @@ export const AsistanAyarSema = z.object({
 });
 export type AsistanAyar = z.infer<typeof AsistanAyarSema>;
 
+/** Ses modeli yabancı adı Türkçe harflerle okumasın diye örnekli verilir (ölçüldü: örneksiz "geminay", "ge-pe-te"). */
+export const OKUNUS = 'Yabancı adları hep İngilizcedeki gibi söyle: Gemini “cemınay”, GPT “ci pi ti”, Claude “klod”, Spotify “spotifay”.';
 export const VARSAYILAN_TON = 'kısa, kendinden emin ve sıcak';
 
 let onbellek: { dosya: string; mtime: number; ayar: AsistanAyar } | undefined;

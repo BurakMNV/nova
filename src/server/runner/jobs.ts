@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   query,
@@ -52,10 +52,12 @@ import { oturumAkisOku, oturumAkisOkuIdIle } from '../kaynaklar/oturumlar.ts';
 import { claudeModHesapla } from '../kaynaklar/limitler.ts';
 import { isKlasorundeOkumaMi, serbestOkumaMi } from '../klasor.ts';
 import { GENEL_KLASOR } from '../proje.ts';
-import { cleanEnv, packagedNpmDirs } from './env.ts';
+import { claudeOrtami } from './env.ts';
 import { akisDurumuOlustur, sdkMesajCevir, type AkisDurumu, type SonYanitKaydi } from './olay.ts';
 import { AsyncQueue } from './queue.ts';
-import { devirNotu } from './devir.ts';
+import { devirHazirla } from './devir.ts';
+import { IletimDeposu, iletimAnlik, type IletimAltIs } from '../iletim.ts';
+import type { IletimDurumu, Uyari } from '../../shared/model.ts';
 // @ts-expect-error Aynı saf temizleyici tarayıcı modülünden de kullanılır.
 import { hassasVeriTemizle } from '../../../public/alice.js';
 import { readClaudeUsage, type UsageReading } from './usage.ts';
@@ -166,11 +168,15 @@ export interface JobRecord {
   beyinTur?: number;
   /** Yarıda kalan (kota/kapanış) salt okunur turun model değişiminde sınırını korur. */
   yaridaSaltOkuma?: true;
+  /** Limit yüzünden hiç işlenmemiş operatör talimatı; sıradaki tura eklenir. */
+  gonderilmeyen?: string;
 }
 
 export interface KomutBaslatSecenek {
   cwd: string;
   prompt: string;
+  /** Operatörün yazdığı metin; `prompt` iç talimat taşıyorsa ekranda bu gösterilir. */
+  gorunen?: string;
   kaynak?: JobRecord['kaynak'];
   model?: string;
   ajan?: ModelAjani;
@@ -181,15 +187,15 @@ export interface KomutBaslatSecenek {
   onayId?: string;
 }
 
-type YedekOlayi = Pick<Etkinlik, 'tur' | 'metin' | 'model' | 'efor' | 'ajan'>;
+type YedekOlayi = Pick<Etkinlik, 'tur' | 'metin' | 'model' | 'efor' | 'ajan' | 'devir' | 'turSonucu'>;
 
 /** Cevabın altına yazılacak gerçek model bilgisi; bilinmeyen alan boş kalır. */
 function cevapKunyesi({ ajan, model, efor }: Pick<YedekSonuc, 'ajan' | 'model' | 'efor'>): Pick<Etkinlik, 'model' | 'efor' | 'ajan'> {
   return { ajan: ajan === 'GPT' ? 'gpt' : 'gemini', ...(model ? { model } : {}), ...(efor ? { efor } : {}) };
 }
 
-export function isOturumuSurdurulebilir(is: Pick<JobRecord, 'sessionId' | 'yedek' | 'dogrudan' | 'acikModel'>): boolean {
-  return Boolean(is.sessionId || is.yedek || is.dogrudan || is.acikModel);
+export function isOturumuSurdurulebilir(is: Pick<JobRecord, 'sessionId' | 'yedek' | 'dogrudan' | 'acikModel'> & { state?: JobState }): boolean {
+  return Boolean(is.sessionId || is.yedek || is.dogrudan || is.acikModel || is.state === 'yarida');
 }
 
 export interface JobAyar {
@@ -200,10 +206,14 @@ export interface JobAyar {
 }
 
 interface KuyrukOgesi {
+  plan?: boolean;
   metin: string;
+  gorunen?: string;
   gorseller?: GorselEk[];
   onayId?: string;
   secim?: ModelSecimi;
+  olayId?: string;
+  t?: string;
 }
 
 type KayitliOge = Omit<KuyrukOgesi, 'gorseller'> & { gorselVardi?: boolean };
@@ -215,6 +225,7 @@ function klasorAnahtari(klasor: string): string {
 }
 
 interface LiveJob {
+  planOnaylandi?: boolean;
   info: JobRecord;
   input: AsyncQueue<SDKUserMessage>;
   query: Query;
@@ -240,6 +251,15 @@ export interface PlanKararDogrulama {
 
 /** Geri alma yapılamadığında operatöre gösterilecek sebep. */
 export class GeriAlmaHatasi extends Error {}
+
+export class SoruDegistiHatasi extends Error {
+  readonly durumKodu = 409;
+
+  constructor() {
+    super('Soru değişti, yeni soruyu yanıtla.');
+    this.name = 'SoruDegistiHatasi';
+  }
+}
 
 export class PlanDegistiHatasi extends Error {
   readonly durumKodu = 409;
@@ -315,7 +335,10 @@ export interface JobManagerSecenek {
   claudeKullanimiOku?: typeof readClaudeUsage;
   /** Her tur bitince: değişken başkan, hangi ajanın hangi işte başarılı olduğunu buradan öğrenir. */
   onTurSonu?: (bilgi: { ajan: ModelAjani; gorev: string; basarili: boolean }) => void;
+  iletimHedefleri?: (is: JobRecord, an: number) => IletimAltIs[];
 }
+
+const KAPANIS_METNI = "Panel kapandığı için yarıda kaldı. 'Devam et' derseniz kaldığı yerden sürdürürüm.";
 
 const GECERLI_EFORLAR = new Set<string>(['low', 'medium', 'high', 'xhigh', 'max']);
 const GECERLI_MODLAR = new Set<string>(['bypassPermissions', 'acceptEdits', 'plan', 'default', 'dontAsk', 'auto']);
@@ -348,10 +371,21 @@ export class JobManager {
   private readonly kuyrukZamanlayicilari = new Map<string, NodeJS.Timeout>();
   private readonly turLimitleri = new Map<string, ClaudeLimiti>();
   private readonly sonOperatorMesajlari = new Map<string, string>();
+  /** Turun operatör talimatının tamamı; geçmişteki satır 8000 karakterde kesilir. */
+  private readonly turTalimatlari = new Map<string, string>();
+  /** Panel kapanırken yarıda bırakılan GPT/Gemini turları. */
+  private readonly yaridaBirakilan = new Set<string>();
+  private yedekKorunsun = false;
+  /** Süren ya da limitte yarıda kalan turun görselleri; başka ajana geçişte onlar da gider. */
+  private readonly turGorselleri = new Map<string, GorselEk[]>();
   private readonly aktifTurSaltOkuma = new Map<string, boolean>();
   private claudeKullanimi?: UsageReading;
   private claudeReddi?: { limit: ClaudeLimiti; bitis: number; baslangic: number };
   private readonly file: string;
+  /** Son sağlam iş listesi; `jobs.json` okunamazsa buradan dönülür. */
+  private readonly yedekDosya: string;
+  private sonYedek = { imza: '', zaman: 0 };
+  private kurtarma?: Uyari;
   private readonly logDir: string;
   private readonly dataDir: string;
   private readonly claudeHome?: string;
@@ -361,6 +395,8 @@ export class JobManager {
   private readonly claudeKullanimiOku?: typeof readClaudeUsage;
   private readonly modelKaynagi: ModelKaynagi;
   private readonly onTurSonu?: JobManagerSecenek['onTurSonu'];
+  private readonly iletim?: IletimDeposu;
+  private readonly iletimHedefleri?: JobManagerSecenek['iletimHedefleri'];
 
   constructor(
     dataDir: string,
@@ -370,6 +406,7 @@ export class JobManager {
   ) {
     this.dataDir = dataDir;
     this.file = path.join(dataDir, 'jobs.json');
+    this.yedekDosya = path.join(dataDir, 'jobs.yedek.json');
     this.logDir = path.join(dataDir, 'jobs');
     this.claudeHome = secenek.claudeHome;
     this.onAkis = secenek.onAkis;
@@ -383,6 +420,8 @@ export class JobManager {
     this.modelKaynagi = secenek.modelKaynagi ?? new ModelKaynagi(dataDir);
     this.claudeKullanimiOku = secenek.claudeKullanimiOku ?? (secenek.claudeHome ? readClaudeUsage : undefined);
     mkdirSync(this.logDir, { recursive: true });
+    this.iletimHedefleri = secenek.iletimHedefleri;
+    if (this.iletimHedefleri) this.iletim = new IletimDeposu(dataDir);
     this.yukle();
   }
 
@@ -398,7 +437,11 @@ export class JobManager {
   getAkis(jobId: string): Etkinlik[] | undefined {
     if (!this.jobs.has(jobId)) return undefined;
     const akis = this.akislar.get(jobId);
-    return akis ? akis.etkinlik.map(etkinlikDisaAktar) : [];
+    const gecmis = akis?.etkinlik.map((olay) => this.iletimEkle(jobId, etkinlikDisaAktar(olay))) ?? [];
+    const bekleyen = (this.kuyruklar.get(jobId) ?? [])
+      .filter((girdi) => girdi.olayId && girdi.t)
+      .map((girdi) => this.iletimEkle(jobId, { ...this.operatorOlayi(girdi, girdi.t!), operatorIslenmedi: true }));
+    return [...gecmis, ...bekleyen];
   }
 
   /** İşin planını (isteğe bağlı `olayId` ve bölümle) kesilmemiş tam metinden okur. */
@@ -552,7 +595,7 @@ export class JobManager {
     const model = ajan === 'claude' ? modeliOpusaCevir(opts.model) : opts.model!;
     const dogrudan = ajan === 'claude' ? undefined : { ajan, model };
     let baslangicEtkinlik: Etkinlik[] = [];
-    let baslik = tekSatir(trimmed || 'Görsel görevi', 160);
+    let baslik = tekSatir((opts.gorunen ?? trimmed).trim() || 'Görsel görevi', 160);
     if (opts.devam && this.claudeHome) {
       const onceki = oturumAkisOku(this.claudeHome, resolvedCwd, opts.devam)
         ?? oturumAkisOkuIdIle(this.claudeHome, opts.devam);
@@ -574,6 +617,7 @@ export class JobManager {
       t: now,
       tur: 'operator',
       metin: trimmed || '(görsel)',
+      ...(opts.gorunen !== undefined ? { gorunen: opts.gorunen.trim() || '(görsel)' } : {}),
       ...(gorseller ? { gorsel: gorseller.length } : {}),
     });
 
@@ -598,6 +642,8 @@ export class JobManager {
     this.akislar.set(id, akis);
     this.jobs.set(id, info);
     this.sonOperatorMesajlari.set(id, opts.prompt);
+    this.turTalimatlari.set(id, trimmed);
+    this.turGorselleriniSakla(id, gorseller);
     this.etkinlikKaydet(id);
     if (opOlay) this.akisYayinla({ tip: 'akis', isId: id, etkinlik: opOlay });
 
@@ -609,7 +655,7 @@ export class JobManager {
       this.onayIletildiKaydet(opts.onayId, id);
     }
     if (dogrudan) {
-      this.dogrudanTurunuAc(info, dogrudan, cozum.gonderilecek, gorseller, baslangicSonYanit?.metin, cozum.saltOkuma, hamIstek);
+      this.dogrudanTurunuAc(info, dogrudan, cozum.gonderilecek, gorseller, baslangicSonYanit?.metin, cozum.saltOkuma, opts.gorunen?.trim() || hamIstek);
     } else {
       const limit = this.onleyiciLimit();
       if (limit) this.limiteUlasti(info, limit, false);
@@ -624,7 +670,7 @@ export class JobManager {
    * süreç kapalıysa oturumu `resume` ederek yeniden açar.
    * Aynı `onayId` ile daha önce kuyruğa alınmış ya da iletilmiş mesaj ikinci kez eklenmez.
    */
-  send(jobId: string, text: string, gorseller?: GorselEk[], onayId?: string, secim?: ModelSecimi): void {
+  send(jobId: string, text: string, gorseller?: GorselEk[], onayId?: string, secim?: ModelSecimi, mesajId?: string, gorunen?: string): void {
     if (this.kapaniyor) throw new Error('Sunucu kapanıyor.');
     if (this.geriAliniyor.has(jobId)) throw new GeriAlmaHatasi('Geri alma sürüyor.');
     const info = this.mustGet(jobId);
@@ -635,62 +681,114 @@ export class JobManager {
     if (onayId && (this.iletilenOnaylar.has(onayId) || this.kuyruklar.get(jobId)?.some((k) => k.onayId === onayId))) {
       return;
     }
+    const kayitli = mesajId ? this.iletim?.oku(jobId, mesajId) : undefined;
+    if (mesajId && ((kayitli && kayitli.hedefler[0]?.durum !== 'bilinmiyor') || this.kuyruklar.get(jobId)?.some((k) => k.olayId === mesajId)
+      || this.akisGetir(info).etkinlik.some((o) => o.id === mesajId))) return;
+    if (info.bekleyenPlan) throw new Error('Önce planı yanıtla.');
 
     const now = new Date().toISOString();
     const live = this.live.get(jobId);
     const yedek = this.yedekCalisanlar.get(jobId);
     if (yedek?.iptal.signal.aborted) throw new Error('iş kapanıyor');
 
-    const girdi: KuyrukOgesi = { metin: text, gorseller: ekler, onayId, secim };
     const modelDegisiyor = secim && (secim.model !== info.model || secim.ajan !== info.ajan);
+    const limitKuyrugu = !modelDegisiyor && info.limitte && (info.state === 'idle' || info.state === 'yarida');
+    if (!yedek && !limitKuyrugu && (!live || live.input.isClosed) && !secim && !isOturumuSurdurulebilir(info)) {
+      throw new Error('bu işin oturumu henüz oluşmadı');
+    }
+    const girdi: KuyrukOgesi = { metin: text, ...(gorunen !== undefined ? { gorunen } : {}), gorseller: ekler, onayId, secim };
+    if (this.iletim && this.iletimHedefleri) {
+      girdi.olayId = mesajId ?? randomUUID();
+      girdi.t = now;
+      let altIsler: IletimAltIs[] = [];
+      try { altIsler = this.iletimHedefleri(info, Date.parse(now)); }
+      catch { console.warn('[iletim] Alt işler okunamadı.'); }
+      this.iletim.yaz(iletimAnlik(info.id, info.ajan, girdi.olayId, now, altIsler), 'bilinmiyor');
+    }
     if (yedek) {
       this.mesajiKuyrugaAl(info, girdi, now);
       return;
     }
 
-    if (!modelDegisiyor && info.limitte && (info.state === 'idle' || info.state === 'yarida')) {
+    if (limitKuyrugu) {
       this.mesajiKuyrugaAl(info, girdi, now);
       this.limitKuyrugunuDegerlendir(info);
       return;
     }
 
     if (live && !live.input.isClosed) {
-      const beklemede = Boolean(info.soru || info.bekleyenPlan || (info.bekleyenIzinSayisi ?? 0) > 0);
-      if ((info.state === 'starting' || info.state === 'running') && !beklemede) {
+      if (info.soru && trimmed) {
+        this.soruyuYanitla(info, info.soru, girdi, trimmed, now, Boolean(modelDegisiyor));
+        return;
+      }
+      if (info.state === 'starting' || info.state === 'running') {
         this.mesajiKuyrugaAl(info, girdi, now);
         return;
       }
 
       const cozum = this.mesajiCoz(info, trimmed || 'Gönderilen görseli incele.');
-      if (modelDegisiyor || info.dogrudan || Boolean(live.saltOkuma) !== cozum.saltOkuma) {
+      if (live.planOnaylandi || modelDegisiyor || info.dogrudan || Boolean(live.saltOkuma) !== cozum.saltOkuma) {
         this.secimliTuruAc(info, girdi, now);
         return;
       }
       if (secim) info.acikModel = true;
       this.aktifTurSaltOkuma.set(info.id, cozum.saltOkuma);
-      if (info.state === 'idle' && !cozum.saltOkuma) this.yazarUyarisi(info);
+      if (!cozum.saltOkuma) this.yazarUyarisi(info);
       this.akisGetir(info).turSonMetni = undefined;
-      this.operatorMesajiEkle(info, text, ekler, now);
-      if (info.state === 'idle') {
-        const denetim = this.denetimliGirdi(info, cozum.gonderilecek, ekler);
-        live.denetimRaporu = denetim.rapor;
-        live.input.push(this.kontrolNoktasiEkle(info, denetim.mesaj));
-      } else {
-        live.input.push(this.kontrolNoktasiEkle(info, userMessage(cozum.gonderilecek, ekler)));
-      }
+      const denetim = this.denetimliGirdi(info, cozum.gonderilecek, ekler);
+      live.denetimRaporu = denetim.rapor;
+      live.input.push(this.kontrolNoktasiEkle(info, denetim.mesaj));
+      this.turGorselleriniSakla(info.id, ekler);
+      this.iletimGuncelle(info, girdi, 'yeniTurdaYerAldi');
+      this.operatorMesajiEkle(info, girdi, now);
       if (onayId) this.onayIletildiKaydet(onayId, jobId);
-      this.patch(info, { state: 'running', updatedAt: now, endedAt: undefined, yaridaSaltOkuma: undefined });
+      this.patch(info, { state: 'running', updatedAt: now, endedAt: undefined, yaridaSaltOkuma: cozum.saltOkuma || undefined });
       return;
     }
 
-    if (!secim && !isOturumuSurdurulebilir(info)) throw new Error('bu işin oturumu henüz oluşmadı');
     const kuyruk = this.kuyruklar.get(jobId);
-    if (kuyruk?.length && !(modelDegisiyor && info.limitte)) {
+    const kotadanGecis = modelDegisiyor && (info.limitte || info.state === 'yarida');
+    if (kotadanGecis) this.kuyrukSeciminiBirak(info);
+    if (kuyruk?.length && !kotadanGecis) {
       this.mesajiKuyrugaAl(info, girdi, now);
       this.secimliTuruAc(info, kuyruk.shift()!, now);
     } else {
       this.secimliTuruAc(info, girdi, now);
     }
+  }
+
+  /** Soru açıkken yazılan metin o sorunun serbest cevabıdır; tur aynı yerden sürer. */
+  private soruyuYanitla(info: JobRecord, soru: BekleyenSoru, girdi: KuyrukOgesi, metin: string, now: string, modelDegisiyor: boolean): void {
+    const { gorseller, ...yanit } = girdi;
+    this.iletimGuncelle(info, girdi, 'gonderildi');
+    this.operatorMesajiEkle(info, yanit, now, true);
+    if (girdi.onayId) this.onayIletildiKaydet(girdi.onayId, info.id);
+    if (modelDegisiyor && girdi.secim) this.bekleyenModelAyarlari.set(info.id, girdi.secim);
+    this.answer(soru.id, Object.fromEntries(soru.sorular.map((s) => [s.question, metin])));
+    // SDK'nın soru cevabı yalnız metin taşır; görsel ayrı mesaj olarak sıraya girer.
+    if (gorseller) this.mesajiKuyrugaAl(info, { metin: 'Bu görsel önceki sorunun yanıtına ait.', gorseller, olayId: randomUUID(), t: now }, now);
+  }
+
+  private turGorselleriniSakla(id: string, gorseller?: GorselEk[]): void {
+    if (gorseller?.length) this.turGorselleri.set(id, gorseller);
+    else this.turGorselleri.delete(id);
+  }
+
+  private sonOperatorOlayi(info: JobRecord): Etkinlik | undefined {
+    return this.akisGetir(info).etkinlik.findLast((olay) => olay.tur === 'operator' && !olay.soruYaniti);
+  }
+
+  /** Limitte işlenmeden kalan bütün talimatlar; aynı metin ikinci kez eklenmez. */
+  private bekleyenTalimat(info: JobRecord): string | undefined {
+    const son = this.turTalimatlari.get(info.id) || this.sonOperatorOlayi(info)?.metin;
+    const once = info.gonderilmeyen;
+    if (!once || !son) return once ?? son;
+    return once === son || once.endsWith(`\n\n${son}`) ? once : `${once}\n\n${son}`;
+  }
+
+  /** Operatör kotadan başka modele geçti: sıradakiler de dolu modele geri dönmesin. */
+  private kuyrukSeciminiBirak(info: JobRecord): void {
+    for (const oge of this.kuyruklar.get(info.id) ?? []) if (oge.secim?.ajan === info.ajan) oge.secim = undefined;
   }
 
   private yetenekClaudeHome(): string | undefined {
@@ -712,16 +810,19 @@ export class JobManager {
     const oncekiAjan = info.ajan;
     const yaridaydi = info.state === 'yarida';
     const yaridaSaltOkuma = yaridaydi && Boolean(info.yaridaSaltOkuma);
-    const oncekiOperator = yaridaydi
-      ? this.akisGetir(info).etkinlik.findLast((olay) => olay.tur === 'operator')?.metin
-      : undefined;
-    const yarim = yaridaydi && (info.dogrudan || info.limitte) ? this.yarimTurNotu(info) : '';
+    const oncekiOperatorOlayi = this.sonOperatorOlayi(info);
+    const oncekiOperator = yaridaydi ? oncekiOperatorOlayi?.metin : undefined;
+    const yarim = yaridaydi || info.gonderilmeyen ? this.yarimTurNotu(info) : '';
+    const oncekiGorseller = this.turGorselleri.get(info.id);
     const oncekiRapor = this.sonYanitOku(info.id)?.metin;
     if (girdi.secim) this.modelSeciminiUygula(info, girdi.secim);
+    if (girdi.plan) info.mod = 'plan';
     this.claudeSureciniAyir(info.id);
     info.sira = this.kuyruklar.get(info.id)?.length || undefined;
     this.akisGetir(info).turSonMetni = undefined;
-    this.operatorMesajiEkle(info, girdi.metin, girdi.gorseller, now);
+    const limit = info.dogrudan || !info.acikModel ? undefined : this.onleyiciLimit();
+    this.iletimGuncelle(info, girdi, limit ? 'bilinmiyor' : 'yeniTurdaYerAldi');
+    this.operatorMesajiEkle(info, girdi, now);
     if (girdi.onayId) this.onayIletildiKaydet(girdi.onayId, info.id);
     const hamIstek = girdi.metin.trim() || 'Gönderilen görseli incele.';
     const cozum = this.mesajiCoz(info, hamIstek);
@@ -734,15 +835,21 @@ export class JobManager {
     const anaMetin = devirCozum?.secilen && info.ajan !== oncekiAjan && devirCozum.gonderilecek !== oncekiOperator?.trim()
       ? `${devirCozum.gonderilecek}\n\nDevam isteği:\n${hamIstek}`
       : cozum.gonderilecek;
-    const talimat = yarim && (info.dogrudan || info.ajan !== oncekiAjan) ? `${anaMetin}\n\n${yarim}` : anaMetin;
+    // Claude'un kendi oturumu yarım talimatı zaten biliyorsa tekrarlanmaz.
+    const tekrarla = yarim && (info.dogrudan || info.ajan !== oncekiAjan || info.gonderilmeyen || !info.sessionId);
+    const talimat = tekrarla ? `${anaMetin}\n\n${yarim}` : anaMetin;
+    const gorseller = tekrarla && oncekiGorseller ? [...oncekiGorseller, ...(girdi.gorseller ?? [])] : girdi.gorseller;
+    if (tekrarla && oncekiOperatorOlayi?.gorsel && !oncekiGorseller) {
+      this.yedekOlaylariEkle(info, { tur: 'metin', metin: 'Önceki görsel taşınamadı. Gerekirse yeniden ekle.' });
+    }
+    this.turGorselleriniSakla(info.id, gorseller);
     if (info.dogrudan) {
-      this.dogrudanTurunuAc(info, info.dogrudan, talimat, girdi.gorseller, yarim ? undefined : oncekiRapor, saltOkuma, hamIstek);
+      this.dogrudanTurunuAc(info, info.dogrudan, talimat, gorseller, yarim ? undefined : oncekiRapor, saltOkuma, girdi.gorunen?.trim() || hamIstek);
     } else {
       const metin = oncekiAjan !== 'claude' && oncekiRapor && !yarim
         ? `${talimat}\n\nÖnceki tur\n${oncekiRapor.slice(-4000)}`
         : talimat;
-      const denetim = this.denetimliGirdi(info, metin, girdi.gorseller);
-      const limit = info.acikModel ? this.onleyiciLimit() : undefined;
+      const denetim = this.denetimliGirdi(info, metin, gorseller);
       if (limit) this.limiteUlasti(info, limit, false);
       else this.launch(info, denetim.mesaj, info.sessionId, denetim.rapor, saltOkuma);
     }
@@ -765,6 +872,7 @@ export class JobManager {
   private mesajiKuyrugaAl(info: JobRecord, girdi: KuyrukOgesi, now: string): void {
     const kuyruk = this.kuyruklar.get(info.id) ?? [];
     const onceki = { sira: info.sira, updatedAt: info.updatedAt };
+    if (info.mod === 'plan') girdi.plan = true;
     kuyruk.push(girdi);
     this.kuyruklar.set(info.id, kuyruk);
     try {
@@ -775,6 +883,8 @@ export class JobManager {
       Object.assign(info, onceki);
       throw hata;
     }
+    this.iletimGuncelle(info, girdi, 'kuyrukta');
+    if (girdi.olayId) this.yayinlaBekleyenOperator(info, girdi, now);
   }
 
   kuyrukBekliyor(): boolean {
@@ -783,11 +893,11 @@ export class JobManager {
 
   private yarimTurNotu(info: JobRecord): string {
     const akis = this.akisGetir(info).etkinlik;
-    const sira = akis.findLastIndex((olay) => olay.tur === 'operator');
+    const sira = akis.findLastIndex((olay) => olay.tur === 'operator' && !olay.soruYaniti);
     const ilerleme = akis.slice(sira + 1).findLast((olay) => olay.tur === 'metin' &&
-      !/^(Panel kapandığı için yarıda kaldı|(?:GPT|Gemini) ile çalışıyor|Uyarı: Aynı klasörde)/.test(olay.metin));
+      !/^(Panel kapandığı için yarıda kaldı|(?:GPT|Gemini) ile çalışıyor|(?:Claude|GPT|Gemini) kotada|Model değişti:|Önceki görsel taşınamadı|Uyarı: Aynı klasörde)/.test(olay.metin));
     return [
-      'Yarım kalan turun son operatör talimatı:', akis[sira]?.metin ?? info.title,
+      'Yarım kalan turun son operatör talimatı:', this.bekleyenTalimat(info) ?? info.title,
       'Son ilerleme (bilgi amaçlı):', ilerleme?.metin ?? info.sonYanit?.metin ?? 'Henüz ilerleme kaydedilmedi.',
     ].join('\n');
   }
@@ -796,7 +906,7 @@ export class JobManager {
     if (mod === 'plan') return;
     const klasor = klasorAnahtari(info.cwd);
     if (klasor === klasorAnahtari(GENEL_KLASOR)) return;
-    const diger = [...this.jobs.values()].find((is) => is.id !== info.id && is.mod !== 'plan' &&
+    const diger = [...this.jobs.values()].find((is) => is.id !== info.id && (is.mod !== 'plan' || this.live.get(is.id)?.planOnaylandi) &&
       (is.state === 'running' || is.state === 'starting') && klasorAnahtari(is.cwd) === klasor);
     if (diger) this.yedekOlaylariEkle(info, {
       tur: 'metin', metin: `Uyarı: Aynı klasörde “${diger.title}” işi de çalışıyor. Dosya değişiklikleri çakışabilir.`,
@@ -824,6 +934,7 @@ export class JobManager {
         this.bekleyenModelAyarlari.set(jobId, secim);
       } else {
         if (secim.ajan !== 'claude') this.claudeSureciniAyir(jobId);
+        if (secim.ajan !== info.ajan && (info.limitte || info.state === 'yarida')) this.kuyrukSeciminiBirak(info);
         this.modelSeciminiUygula(info, secim);
       }
     }
@@ -834,6 +945,8 @@ export class JobManager {
         const res = await live.query.setPermissionMode(ayar.mod);
         if (res?.mode) degisim.mod = res.mode;
       }
+      // Operatörün açık seçimi sıradaki mesajlar için de geçerlidir.
+      for (const oge of this.kuyruklar.get(jobId) ?? []) oge.plan = degisim.mod === 'plan';
     }
 
     // Güç (efor) seçimi kaldırıldı; gelen efor alanı yok sayılır, SDK varsayılanı korunur.
@@ -851,6 +964,8 @@ export class JobManager {
       }
       throw new Error('bekleyen plan onayı yok');
     }
+    // Onay yalnız ekranda gösterilen planadır; hangisi olduğu söylenmeyen onay kabul edilmez.
+    if (onay && dogrulama?.olayId === undefined) throw new PlanDegistiHatasi();
     planKarariDogrula(bekleyen, dogrulama);
     bekleyen.resolve({ onay, not });
   }
@@ -866,32 +981,53 @@ export class JobManager {
     bekleyen.resolve(karar);
   }
 
-  async interrupt(jobId: string): Promise<void> {
+  /** Turu durdurur; sırada bekleyip gitmeyen metinleri operatöre geri verir. */
+  async interrupt(jobId: string): Promise<string[]> {
     const info = this.mustGet(jobId);
+    const sirada = this.kuyruklar.get(jobId) ?? [];
+    const geriDonen = sirada.map((oge) => (oge.gorunen ?? oge.metin).trim()).filter(Boolean);
     this.kuyrukTemizle(info);
+    if (sirada.some((oge) => oge.gorseller?.length)) {
+      this.yedekOlaylariEkle(info, { tur: 'metin', metin: 'Sıradaki görsel gönderilmedi. Gerekirse yeniden ekle.' });
+    }
     const yedek = this.yedekCalisanlar.get(jobId);
     if (yedek) {
       await yedek.iptal.durdur();
       await yedek.bitti;
-      return;
+      return geriDonen;
     }
     const live = this.live.get(jobId);
-    if (!live) return;
+    // Tur bittikten sonra gelen Durdur, işaret bırakıp sonraki turu etkilemesin.
+    if (!live || (info.state !== 'running' && info.state !== 'starting')) return geriDonen;
     this.stopping.add(jobId);
     await live.query.interrupt();
+    return geriDonen;
   }
 
-  async close(jobId: string): Promise<void> {
+  /** İşi kapatır. `yaridaBirak`: panel kapanıyor; süren tur "yarıda kaldı" diye saklanır. */
+  async close(jobId: string, yaridaBirak = false): Promise<void> {
     const info = this.mustGet(jobId);
-    this.kuyrukTemizle(info);
+    const yarida = yaridaBirak && (info.state === 'running' || info.state === 'starting');
+    const saltOkuma = this.aktifTurSaltOkuma.get(jobId);
+    if (!yarida) this.kuyrukTemizle(info);
     this.bekleyenModelAyarlari.delete(jobId);
     this.aktifTurSaltOkuma.delete(jobId);
     this.bekleyenleriIptalEt(info);
     const live = this.live.get(jobId);
     if (live) this.closing.add(jobId);
     live?.input.close();
+    live?.query.close?.();
     const yedek = this.yedekCalisanlar.get(jobId);
+    if (yedek && yarida) this.yaridaBirakilan.add(jobId);
     if (yedek) await yedek.iptal.durdur();
+    if (yarida) {
+      await Promise.all([live?.bitti, yedek?.bitti]);
+      this.yaridaBirakilan.delete(jobId);
+      this.yaridaKaldi(info, saltOkuma);
+      return;
+    }
+    this.turGorselleri.delete(jobId);
+    this.turTalimatlari.delete(jobId);
     const now = new Date().toISOString();
     this.patch(info, {
       state: 'closed',
@@ -905,8 +1041,17 @@ export class JobManager {
     await yedek?.bitti;
   }
 
-  /** Bekleyen soruyu cevaplar; `idOrQuestionId` iş id'si ya da soru id'si olabilir. */
-  answer(idOrQuestionId: string, answers: Record<string, string>): void {
+  private yaridaKaldi(info: JobRecord, saltOkuma?: boolean): void {
+    this.yedekOlaylariEkle(info, { tur: 'metin', metin: KAPANIS_METNI });
+    this.patch(info, {
+      state: 'yarida', endedAt: undefined, soru: undefined, bekleyenPlan: undefined, bekleyenIzinSayisi: undefined,
+      yaridaSaltOkuma: saltOkuma || undefined, updatedAt: new Date().toISOString(),
+    });
+  }
+
+  /** Bekleyen soruyu cevaplar; `idOrQuestionId` iş id'si ya da soru id'si olabilir. `soruId` verilmişse bekleyenle aynı olmalı. */
+  answer(idOrQuestionId: string, answers: Record<string, string>, soruId?: string): void {
+    if (soruId !== undefined && this.jobs.get(idOrQuestionId)?.soru?.id !== soruId) throw new SoruDegistiHatasi();
     const direct = this.answers.get(idOrQuestionId);
     if (direct) {
       direct(answers);
@@ -1037,11 +1182,12 @@ export class JobManager {
       ?? akis.etkinlik.findLast((olay) => olay.tur === 'operator')?.metin
       ?? '';
     const oncekiSaltOkuma = Boolean(this.aktifTurSaltOkuma.get(info.id));
+    if (!reddedildi) info.gonderilmeyen = this.bekleyenTalimat(info);
     if (info.acikModel) {
       this.aktifTurSaltOkuma.delete(info.id);
       const saat = sifirlanmaSaati(limit.sifirlanma);
       this.yedekOlaylariEkle(info, {
-        tur: 'metin', metin: `Claude kotada${saat ? ` (sıfırlanma ${saat})` : ''}. GPT ya da Gemini ile sürdürmek için söyleyin.`,
+        tur: 'metin', metin: `Claude kotada${saat ? ` (sıfırlanma ${saat})` : ''}. Sürdürmek için model düğmesinden GPT ya da Gemini seç; seçmezsen yazdıkların limit açılınca Claude'a gider.`,
       });
       this.patch(info, {
         state: 'yarida',
@@ -1073,13 +1219,16 @@ export class JobManager {
     const saltOkuma = oncekiSaltOkuma || cozum.saltOkuma;
     this.aktifTurSaltOkuma.set(info.id, saltOkuma);
     const iptal = new YedekIptal();
-    const devir = hassasVeriTemizle(devirNotu(akis.etkinlik, hamMesaj)) as string;
+    const bekleyen = (this.kuyruklar.get(info.id) ?? []).filter((girdi) => girdi.olayId)
+      .map((girdi) => this.operatorOlayi(girdi, new Date(simdi).toISOString()));
+    const devir = devirHazirla(akis.etkinlik, hamMesaj, bekleyen, (metin) => hassasVeriTemizle(metin) as string);
     const bitti = this.seritCalistir(info, {
       id: info.id,
       cwd: info.cwd,
       mesaj: cozum.gonderilecek || hamMesaj,
       baslik: hamMesaj,
-      devirNotu: devir,
+      devirNotu: devir.not,
+      gorseller: this.turGorselleri.get(info.id),
       ...(saltOkuma ? { saltOkuma: true } : {}),
       uzmanBlogu: liderUzmanBlogu(),
     }, iptal, (ajan) => {
@@ -1088,6 +1237,7 @@ export class JobManager {
       this.yedekOlaylariEkle(info, {
         tur: 'metin',
         metin: `Claude limitte${saat ? ` (sıfırlanma ${saat})` : ''}; iş ${ajan === 'GPT' ? "GPT'ye" : "Gemini'ye"} devredildi.`,
+        devir: devir.bolumler,
       });
     }).then(
       (sonuc) => { if (!iptal.signal.aborted) this.yedekBitti(info, sonuc); },
@@ -1104,17 +1254,42 @@ export class JobManager {
 
   private seritKapandi(info: JobRecord, iptal: YedekIptal): void {
     this.yedekCalisanlar.delete(info.id);
-    if (this.kapaniyor || info.state === 'closed') return;
+    // Panel kapanırken kesilen tur operatörün durdurması değildir; "yarıda kaldı" kaydını close() yazar.
+    if (this.kapaniyor || info.state === 'closed' || this.yaridaBirakilan.has(info.id)) return;
     this.bekleyenModelAyariniUygula(info);
     if (iptal.signal.aborted) {
       this.aktifTurSaltOkuma.delete(info.id);
+      this.turGorselleri.delete(info.id);
       this.yedekOlaylariEkle(info, { tur: 'metin', metin: 'Durduruldu.' });
-      this.patch(info, { state: 'idle', yaridaSaltOkuma: undefined, updatedAt: new Date().toISOString() });
+      this.patch(info, { state: 'idle', gonderilmeyen: undefined, yaridaSaltOkuma: undefined, updatedAt: new Date().toISOString() });
       return;
     }
     if (info.limitte) return this.limitKuyrugunuDegerlendir(info);
+    if (info.state === 'yarida') return this.kotaKuyrugunuBeklet(info);
+    this.turGorselleri.delete(info.id);
     const siradaki = this.kuyruklar.get(info.id)?.shift();
     if (siradaki) this.secimliTuruAc(info, siradaki, new Date().toISOString());
+  }
+
+  /** GPT/Gemini kotası dolu: sıradakiler dolu kotada yakılmaz; başka model seçilince ya da kota açılınca sürer. */
+  private kotaKuyrugunuBeklet(info: JobRecord): void {
+    this.kuyrukZamanlayicisiniSil(info.id);
+    const kuyruk = this.kuyruklar.get(info.id);
+    if (this.kapaniyor || !kuyruk?.length || info.state !== 'yarida' || this.yedekCalisanlar.has(info.id) || this.live.has(info.id)) return;
+    const baska = kuyruk.findIndex(({ secim }) => secim && secim.ajan !== info.ajan);
+    if (baska >= 0) {
+      this.secimliTuruAc(info, kuyruk.splice(baska, 1)[0]!, new Date().toISOString());
+      return;
+    }
+    const kalan = Date.parse(info.sifirlanma ?? '') - Date.now();
+    if (Number.isNaN(kalan)) return;
+    if (kalan <= 0) {
+      this.secimliTuruAc(info, kuyruk.shift()!, new Date().toISOString());
+      return;
+    }
+    const zamanlayici = setTimeout(() => this.kotaKuyrugunuBeklet(info), Math.min(kalan, 2_147_483_647));
+    zamanlayici.unref();
+    this.kuyrukZamanlayicilari.set(info.id, zamanlayici);
   }
 
   private async seritCalistir(info: JobRecord, is: YedekIs, iptal: YedekIptal, devret: (ajan: YedekAjan) => void): Promise<YedekSonuc> {
@@ -1137,8 +1312,13 @@ export class JobManager {
       });
       iptal.signal.throwIfAborted();
       const not = karar.behavior === 'allow' ? 'Operatör planı onayladı. Uygula.' : karar.message;
-      if (karar.behavior === 'allow') this.patch(info, { mod: 'acceptEdits' });
-      is = { ...is, mesaj: `${talimat}\n\nPlan:\n${sonuc.rapor}\n\n${not}` };
+      const plan = karar.behavior === 'allow' ? karar.updatedInput?.plan ?? sonuc.rapor : sonuc.rapor;
+      is = { ...is, mesaj: `${talimat}\n\nPlan:\n${plan}\n\n${not}` };
+      if (karar.behavior === 'allow') {
+        // Onay yalnız bu çağrı için geçerli. İşin kalıcı kipini değiştirme.
+        this.yazarUyarisi(info, 'acceptEdits');
+        return yedekCalistir(this.dataDir, { ...is, mod: 'acceptEdits' }, devret, this.yedekSecenek, iptal);
+      }
     }
   }
 
@@ -1149,6 +1329,7 @@ export class JobManager {
       this.dogrudanKotaBildir('GPT', info, sonuc.sifirlanma);
       this.patch(info, {
         state: 'yarida',
+        gonderilmeyen: this.bekleyenTalimat(info),
         ...(yaridaSaltOkuma ? { yaridaSaltOkuma: true as const } : {}),
         updatedAt: new Date().toISOString(),
       });
@@ -1175,6 +1356,7 @@ export class JobManager {
       });
       olaylar.push({
         tur: 'sonuc',
+        turSonucu: sonuc.cikis === 0 && sonuc.rapor ? 'tamam' : 'hata',
         metin: sonuc.cikis === 0 && sonuc.rapor
           ? `${sonuc.ajan} yedek şeridi bitti.`
           : `${sonuc.ajan} yedek şeridi tamamlanamadı${sonuc.cikis === null ? '' : ` (çıkış ${sonuc.cikis})`}.`,
@@ -1189,7 +1371,7 @@ export class JobManager {
       yedek,
       yaridaSaltOkuma: undefined,
       ...(info.state !== 'closed' ? { state: 'idle' } : {}),
-      ...(sonYanit ? { sonYanit } : {}),
+      ...(sonYanit ? { sonYanit, gonderilmeyen: undefined } : {}),
       updatedAt: new Date().toISOString(),
     });
     if (sonuc.rapor) {
@@ -1284,6 +1466,7 @@ export class JobManager {
       this.dogrudanKotaBildir(ad, info, sonuc.sifirlanma);
       this.patch(info, {
         state: 'yarida',
+        gonderilmeyen: this.bekleyenTalimat(info),
         sifirlanma: sonuc.sifirlanma,
         ...(yaridaSaltOkuma ? { yaridaSaltOkuma: true as const } : {}),
       });
@@ -1297,11 +1480,11 @@ export class JobManager {
     const basarili = sonuc.cikis === 0 && Boolean(sonuc.rapor);
     const hata = sonuc.hata ?? `${ad} şerit raporu alınamadı${sonuc.cikis === null ? '' : ` (çıkış ${sonuc.cikis})`}.`;
     if (basarili) {
-      this.yedekOlaylariEkle(info, { tur: 'sonuc', metin: `tur bitti, ${Math.round((Date.now() - baslangic) / 1000)} sn` });
+      this.yedekOlaylariEkle(info, { tur: 'sonuc', turSonucu: 'tamam', metin: `tur bitti, ${Math.round((Date.now() - baslangic) / 1000)} sn` });
     } else {
-      this.yedekOlaylariEkle(info, { tur: 'hata', metin: hata });
+      this.yedekOlaylariEkle(info, { tur: 'hata', turSonucu: 'hata', metin: hata });
     }
-    this.patch(info, { state: basarili ? 'idle' : 'error', lastError: basarili ? undefined : hata, yaridaSaltOkuma: undefined });
+    this.patch(info, { state: basarili ? 'idle' : 'error', lastError: basarili ? undefined : hata, yaridaSaltOkuma: undefined, gonderilmeyen: undefined });
     this.turSonucuBildir(info, ad === 'GPT' ? 'gpt' : 'gemini', basarili);
     void this.beyinTurunuKaydet(info, {
       ad,
@@ -1408,14 +1591,18 @@ export class JobManager {
     const saat = sifirlanmaSaati(sifirlanma);
     const diger = ad === 'GPT' ? 'Gemini' : 'GPT';
     this.yedekOlaylariEkle(info, {
-      tur: 'metin', metin: `${ad} kotada${saat ? ` (sıfırlanma ${saat})` : ''}. Claude ya da ${diger} ile sürdürmek için söyleyin.`,
+      tur: 'metin', metin: `${ad} kotada${saat ? ` (sıfırlanma ${saat})` : ''}. Sürdürmek için model düğmesinden Claude ya da ${diger} seç.`,
     });
   }
 
   private yedekOlaylariEkle(info: JobRecord, ...olaylar: YedekOlayi[]): Etkinlik[] {
     const akis = this.akisGetir(info);
     const t = new Date().toISOString();
-    const eklenen = olaylar.map((olay): Etkinlik => ({ ...olay, id: randomUUID(), t }));
+    const eklenen = olaylar.map(({ devir, ...olay }): Etkinlik => {
+      const id = randomUUID();
+      if (devir) this.iletim?.devirYaz({ isId: info.id, olayId: id, t, bolumler: devir });
+      return { ...olay, id, t };
+    });
     akis.etkinlik.push(...eklenen);
     this.etkinlikKaydet(info.id);
     this.patch(info, { etkinlik: this.durumEtkinlikDilimi(akis.etkinlik), updatedAt: t });
@@ -1496,17 +1683,20 @@ export class JobManager {
   async shutdown(): Promise<void> {
     this.kapaniyor = true;
     for (const id of this.kuyrukZamanlayicilari.keys()) this.kuyrukZamanlayicisiniSil(id);
+    const yaridakiler = new Map([...this.jobs.values()].filter((is) => is.state === 'running' || is.state === 'starting')
+      .map((is) => [is.id, this.aktifTurSaltOkuma.get(is.id)]));
     const sorgular = [...this.live.values()].map(async (live) => {
       this.closing.add(live.info.id);
       live.input.close();
       live.query.close();
       await live.bitti;
+      if (yaridakiler.has(live.info.id)) this.yaridaKaldi(live.info, yaridakiler.get(live.info.id));
     });
     const seritler = [...this.yedekCalisanlar].map(async ([id, yedek]) => {
       await yedek.iptal.durdur();
       await yedek.bitti;
       const info = this.mustGet(id);
-      if (!info.sira) this.patch(info, { state: 'closed', endedAt: new Date().toISOString() });
+      if (yaridakiler.has(id)) this.yaridaKaldi(info, yaridakiler.get(id));
     });
     const sonuclar = await Promise.allSettled([...sorgular, ...seritler]);
     const hata = sonuclar.find((sonuc) => sonuc.status === 'rejected');
@@ -1528,7 +1718,7 @@ export class JobManager {
       prompt: input,
       options: {
         ...sdkTemelSecenekleri(info, resume, saltOkuma),
-        env: cleanEnv(process.env, packagedNpmDirs(), info.sessionId ?? info.id),
+        env: claudeOrtami(info.sessionId ?? info.id),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: sistemEki },
         canUseTool: async (toolName, toolInput, { toolUseID, signal }): Promise<PermissionResult> => {
           if (toolName === 'AskUserQuestion') {
@@ -1571,7 +1761,7 @@ export class JobManager {
       limitte: undefined,
       sifirlanma: undefined,
       lastError: undefined,
-      yaridaSaltOkuma: undefined,
+      yaridaSaltOkuma: saltOkuma || undefined,
       updatedAt: new Date().toISOString(),
       endedAt: undefined,
     });
@@ -1665,6 +1855,9 @@ export class JobManager {
     }
 
     for (const olay of sonuc.olaylar) {
+      if (olay.tur === 'sonuc' && msg.type === 'result' && !this.stopping.has(info.id)) {
+        olay.turSonucu = msg.subtype === 'success' && !msg.is_error ? 'tamam' : 'hata';
+      }
       this.akisYayinla({ tip: 'akis', isId: info.id, etkinlik: olay });
     }
 
@@ -1676,18 +1869,26 @@ export class JobManager {
     const degisim: Partial<JobRecord> = {};
     let degisti = false;
 
+    if (sonuc.sessionId && info.gonderilmeyen) {
+      degisim.gonderilmeyen = undefined; // Talimat artık Claude oturumunda.
+      degisti = true;
+    }
     if (sonuc.sessionId && sonuc.sessionId !== info.sessionId) {
       degisim.sessionId = sonuc.sessionId;
       degisti = true;
     }
     const aktifCanli = this.live.get(info.id);
-    if (!aktifCanli?.saltOkuma && sonuc.mod && GECERLI_MODLAR.has(sonuc.mod) && sonuc.mod !== info.mod) {
+    if (!aktifCanli?.saltOkuma && !aktifCanli?.planOnaylandi && sonuc.mod && GECERLI_MODLAR.has(sonuc.mod) && sonuc.mod !== info.mod) {
       degisim.mod = sonuc.mod as PermissionMode;
       if (info.mod === 'plan' && info.state === 'running') this.yazarUyarisi(info, degisim.mod);
       degisti = true;
     }
     if (sonuc.efor && GECERLI_EFORLAR.has(sonuc.efor) && sonuc.efor !== info.efor) {
       degisim.efor = sonuc.efor as ClaudeEfor;
+      degisti = true;
+    }
+    if (sonuc.baglam) {
+      degisim.baglam = sonuc.baglam;
       degisti = true;
     }
 
@@ -1713,6 +1914,7 @@ export class JobManager {
       const kuyruk = this.kuyruklar.get(info.id);
       const live = this.live.get(info.id);
       this.aktifTurSaltOkuma.delete(info.id);
+      this.turGorselleri.delete(info.id);
       degisim.yaridaSaltOkuma = undefined;
       if (live?.denetimRaporu) {
         if (!durduruldu && !limit && msg.type === 'result' && msg.subtype === 'success' && !msg.is_error &&
@@ -1726,16 +1928,14 @@ export class JobManager {
         ? this.mesajiCoz(info, kuyruk[0].metin.trim() || 'Gönderilen görseli incele.')
         : undefined;
       const saltOkumaDegisiyor = Boolean(siradakiCozum && live && Boolean(live.saltOkuma) !== siradakiCozum.saltOkuma);
-      if (this.bekleyenModelAyarlari.has(info.id) ||
+      if ((kuyruk?.length && (live?.planOnaylandi || (kuyruk[0]?.plan && info.mod !== 'plan'))) ||
+          this.bekleyenModelAyarlari.has(info.id) ||
           (siradakiSecim && (siradakiSecim.ajan !== info.ajan || siradakiSecim.model !== info.model)) ||
           saltOkumaDegisiyor) {
         this.patch(info, { ...degisim, state: 'idle', updatedAt: now });
         this.bekleyenModelAyariniUygula(info);
         const siradaki = kuyruk?.shift();
-        if (siradaki) {
-          if (info.dogrudan || siradaki.secim || saltOkumaDegisiyor) this.secimliTuruAc(info, siradaki, now);
-          else this.send(info.id, siradaki.metin, siradaki.gorseller, siradaki.onayId);
-        }
+        if (siradaki) this.secimliTuruAc(info, siradaki, now);
         return;
       }
       if (kuyruk && kuyruk.length > 0 && live && !live.input.isClosed && siradakiCozum) {
@@ -1744,13 +1944,16 @@ export class JobManager {
         degisim.sira = kuyruk.length > 0 ? kuyruk.length : undefined;
         degisim.state = 'running';
         this.aktifTurSaltOkuma.set(info.id, siradakiCozum.saltOkuma);
+        this.turGorselleriniSakla(info.id, siradaki.gorseller);
+        degisim.yaridaSaltOkuma = siradakiCozum.saltOkuma || undefined;
         akis.turSonMetni = undefined;
-        this.operatorMesajiEkle(info, siradaki.metin, siradaki.gorseller, now);
-        degisim.etkinlik = this.durumEtkinlikDilimi(akis.etkinlik);
         if (siradaki.onayId) this.onayIletildiKaydet(siradaki.onayId, info.id);
         const girdi = this.denetimliGirdi(info, siradakiCozum.gonderilecek, siradaki.gorseller);
         live.denetimRaporu = girdi.rapor;
         live.input.push(this.kontrolNoktasiEkle(info, girdi.mesaj));
+        this.iletimGuncelle(info, siradaki, 'yeniTurdaYerAldi');
+        this.operatorMesajiEkle(info, siradaki, now);
+        degisim.etkinlik = this.durumEtkinlikDilimi(akis.etkinlik);
       } else {
         degisim.sira = undefined;
         degisim.state = 'idle';
@@ -1849,7 +2052,13 @@ export class JobManager {
         tamMetin: planBilgi.tamMetin ?? planBilgi.metin,
         resolve: ({ onay, not }) => {
           if (onay) {
-            bitir('onaylandi', { behavior: 'allow', updatedInput: input });
+            const live = this.live.get(info.id);
+            if (live && info.mod === 'plan') {
+              live.planOnaylandi = true;
+              this.yazarUyarisi(info, 'acceptEdits');
+            }
+            const updatedInput = not?.trim() ? { ...input, plan: `${hamPlan}\n\nOnay koşulu: ${not.trim()}` } : input;
+            bitir('onaylandi', { behavior: 'allow', updatedInput });
           } else {
             const mesaj = not?.trim()
               ? `Operatör planı düzeltmeni istedi: ${not.trim()}`
@@ -2019,16 +2228,42 @@ export class JobManager {
     });
   }
 
-  private operatorMesajiEkle(info: JobRecord, metin: string, gorseller: GorselEk[] | undefined, now: string): void {
-    this.sonOperatorMesajlari.set(info.id, metin);
-    const akis = this.akisGetir(info);
-    const olay = etkinlikGuncelleVeyaEkle(akis.etkinlik, {
-      id: randomUUID(),
-      t: now,
+  private operatorOlayi(girdi: KuyrukOgesi, now: string, soruYaniti = false): Etkinlik {
+    return {
+      id: girdi.olayId ?? randomUUID(),
+      t: girdi.t ?? now,
       tur: 'operator',
-      metin: metin.trim() || '(görsel)',
-      ...(gorseller && gorseller.length > 0 ? { gorsel: gorseller.length } : {}),
-    });
+      metin: girdi.metin.trim() || '(görsel)',
+      ...(girdi.gorunen !== undefined ? { gorunen: girdi.gorunen.trim() || '(görsel)' } : {}),
+      ...(soruYaniti ? { soruYaniti: true as const } : {}),
+      ...(girdi.gorseller?.length ? { gorsel: girdi.gorseller.length } : {}),
+    };
+  }
+
+  private iletimGuncelle(info: JobRecord, girdi: KuyrukOgesi, durum: IletimDurumu): void {
+    const kayit = girdi.olayId && this.iletim?.oku(info.id, girdi.olayId);
+    if (kayit) this.iletim?.yaz(kayit, durum, info.ajan);
+  }
+
+  private iletimEkle(isId: string, olay: Etkinlik): Etkinlik {
+    const iletim = olay.tur === 'operator' ? this.iletim?.oku(isId, olay.id) : undefined;
+    const devir = olay.tur === 'metin' ? this.iletim?.devirOku(isId, olay.id) : undefined;
+    if (iletim) return { ...olay, iletim };
+    return devir ? { ...olay, devir } : olay;
+  }
+
+  private yayinlaBekleyenOperator(info: JobRecord, girdi: KuyrukOgesi, now: string): void {
+    this.akisYayinla({ tip: 'akis', isId: info.id, etkinlik: { ...this.operatorOlayi(girdi, now), operatorIslenmedi: true } });
+  }
+
+  private operatorMesajiEkle(info: JobRecord, girdi: KuyrukOgesi, now: string, soruYaniti = false): void {
+    // Soru yanıtı turun asıl talimatı değildir; limit devrinde onun yerine geçmez.
+    if (!soruYaniti) {
+      this.sonOperatorMesajlari.set(info.id, girdi.metin);
+      this.turTalimatlari.set(info.id, girdi.metin.trim());
+    }
+    const akis = this.akisGetir(info);
+    const olay = etkinlikGuncelleVeyaEkle(akis.etkinlik, this.operatorOlayi(girdi, now, soruYaniti));
     info.etkinlik = this.durumEtkinlikDilimi(akis.etkinlik);
     this.etkinlikKaydet(info.id);
     if (olay) this.akisYayinla({ tip: 'akis', isId: info.id, etkinlik: olay });
@@ -2048,6 +2283,11 @@ export class JobManager {
 
   private kuyrukTemizle(info: JobRecord): void {
     this.kuyrukZamanlayicisiniSil(info.id);
+    for (const girdi of this.kuyruklar.get(info.id) ?? []) {
+      if (!girdi.olayId) continue;
+      this.iletimGuncelle(info, girdi, 'bilinmiyor');
+      this.yayinlaBekleyenOperator(info, girdi, new Date().toISOString());
+    }
     if (this.kuyruklar.delete(info.id) && info.sira) {
       info.sira = undefined;
       this.kaydet();
@@ -2085,7 +2325,7 @@ export class JobManager {
   private akisYayinla(mesaj: AkisMesaji): void {
     try {
       const gonderilecek: AkisMesaji = mesaj.tip === 'akis'
-        ? { ...mesaj, etkinlik: etkinlikDisaAktar(mesaj.etkinlik) }
+        ? { ...mesaj, etkinlik: this.iletimEkle(mesaj.isId, etkinlikDisaAktar(mesaj.etkinlik)) }
         : mesaj;
       this.onAkis?.(gonderilecek);
     } catch {
@@ -2105,14 +2345,20 @@ export class JobManager {
     const kuyruk: KuyrukOgesi[] = [];
     for (const oge of kayitlar) {
       if (!oge || typeof oge.metin !== 'string') continue;
+      if (oge.olayId && akis.some((olay) => olay.id === oge.olayId)) continue;
       if (oge.secim && (!['claude', 'gpt', 'gemini'].includes(oge.secim.ajan) || typeof oge.secim.model !== 'string')) continue;
       if (oge.gorselVardi) {
         akis.push({ id: randomUUID(), t: new Date().toISOString(), tur: 'metin',
           metin: 'Kuyruktaki görsel kaydedilmedi. Gerekirse yeniden ekle.' });
       }
+      const iletim = oge.olayId ? this.iletim?.oku(id, oge.olayId) : undefined;
+      if (iletim) this.iletim?.yaz(iletim, oge.metin.trim() ? 'kuyrukta' : 'bilinmiyor');
       if (!oge.metin.trim()) continue;
       kuyruk.push({
         metin: oge.metin,
+        plan: oge.plan === true,
+        ...(typeof oge.gorunen === 'string' ? { gorunen: oge.gorunen } : {}),
+        ...(typeof oge.olayId === 'string' && typeof oge.t === 'string' ? { olayId: oge.olayId, t: oge.t } : {}),
         ...(typeof oge.onayId === 'string' ? { onayId: oge.onayId } : {}),
         ...(oge.secim ? { secim: { ajan: oge.secim.ajan, model: oge.secim.model } } : {}),
       });
@@ -2127,16 +2373,59 @@ export class JobManager {
       const info = this.mustGet(id);
       if (!kuyruk.length || this.live.has(id) || this.yedekCalisanlar.has(id)) continue;
       if (info.limitte) this.limitKuyrugunuDegerlendir(info);
+      else if (info.state === 'yarida' && Date.parse(info.sifirlanma ?? '') > Date.now()) this.kotaKuyrugunuBeklet(info);
       else this.secimliTuruAc(info, kuyruk.shift()!, new Date().toISOString());
     }
   }
 
+  /** İş listesi bu açılışta kurtarıldıysa panelde gösterilecek uyarı. */
+  listeUyarisi(): Uyari | undefined {
+    return this.kurtarma;
+  }
+
+  /** Sağlam listeyi okur. Ana dosya yarım ya da kayıpsa yedekten döner; bozuk dosya silinmez, yanına alınır. */
+  private listeyiOku(): KayitliIs[] | undefined {
+    const ana = listeDosyasiOku(this.file);
+    if (ana) {
+      this.yedekYaz(JSON.stringify(ana, null, 2));
+      return ana;
+    }
+    const bozuk = existsSync(this.file);
+    const yedek = listeDosyasiOku(this.yedekDosya);
+    if (!bozuk && !yedek) return undefined; // İlk kurulum.
+    const t = new Date().toISOString();
+    let kopya = '';
+    if (bozuk) {
+      kopya = `jobs.json.bozuk-${Date.now()}.bak`;
+      const hedef = path.join(this.dataDir, kopya);
+      try { copyFileSync(this.file, hedef); } catch {
+        try { renameSync(this.file, hedef); } catch { kopya = ''; }
+      }
+    }
+    // Yedek duruyor ama okunamıyorsa boş liste onun üstüne yazılmasın.
+    if (!yedek && existsSync(this.yedekDosya)) {
+      const sakli = path.join(this.dataDir, `jobs.yedek.json.okunamadi-${Date.now()}.bak`);
+      try { copyFileSync(this.yedekDosya, sakli); } catch {
+        try { renameSync(this.yedekDosya, sakli); } catch { this.yedekKorunsun = true; }
+      }
+    }
+    const sebep = bozuk ? 'İş listesi dosyası bozulmuştu' : 'İş listesi dosyası yerinde yoktu';
+    this.kurtarma = {
+      id: 'is-listesi:' + t,
+      tur: 'saglik',
+      metin: `${sebep}; ${yedek ? `son sağlam listeden ${yedek.length} iş geri yüklendi` : 'sağlam yedek yok, liste boş açıldı'}.`
+        + (kopya ? ` Bozuk dosya saklandı: ${kopya}` : ''),
+      t,
+    };
+    console.warn('[işler]', this.kurtarma.metin);
+    return yedek ?? [];
+  }
+
   private yukle(): void {
-    if (!existsSync(this.file)) return;
     try {
-      const kayitlar = JSON.parse(readFileSync(this.file, 'utf8')) as (Partial<JobRecord> & { kuyruk?: KayitliOge[] })[];
-      if (!Array.isArray(kayitlar)) return;
-      let yaridaKaydedilecek = false;
+      const kayitlar = this.listeyiOku();
+      if (!kayitlar) return;
+      let yaridaKaydedilecek = Boolean(this.kurtarma);
       for (const j of kayitlar) {
         if (!j || typeof j.id !== 'string' || typeof j.cwd !== 'string') continue;
         // Sunucu yeniden başladı: süreç yok; sessionId varsa ilk mesajda resume edilir.
@@ -2161,15 +2450,15 @@ export class JobManager {
           ? { metin: j.sonYanit.metin, olayId: j.sonYanit.olayId }
           : (ajan === 'claude' && !gercekHata && !j.limitte ? etkinliktenSonYanitOku(tamEtkinlik) : undefined);
 
-        const dogrudanYaridaKaldi = ajan !== 'claude' && (j.state === 'running' || j.state === 'starting');
+        const yaridaKaldi = j.state === 'running' || j.state === 'starting';
         let guncelUpdatedAt = typeof j.updatedAt === 'string' ? j.updatedAt : undefined;
-        if (dogrudanYaridaKaldi) {
+        if (yaridaKaldi) {
           const simdi = new Date().toISOString();
           tamEtkinlik.push({
             id: randomUUID(),
             t: simdi,
             tur: 'metin',
-            metin: "Panel kapandığı için yarıda kaldı. 'Devam et' derseniz kaldığı yerden sürdürürüm.",
+            metin: KAPANIS_METNI,
           });
           guncelUpdatedAt = simdi;
         }
@@ -2184,8 +2473,8 @@ export class JobManager {
           updatedAt: guncelUpdatedAt,
           endedAt: typeof j.endedAt === 'string' ? j.endedAt : undefined,
           sessionId: typeof j.sessionId === 'string' ? j.sessionId : undefined,
-          state: sira && j.limitte ? 'idle' : j.state === 'closed' ? 'closed'
-            : j.state === 'yarida' || dogrudanYaridaKaldi ? 'yarida'
+          state: j.state === 'yarida' || yaridaKaldi ? 'yarida'
+            : sira && j.limitte ? 'idle' : j.state === 'closed' ? 'closed'
             : gercekHata ? 'error' : ajan !== 'claude' || j.limitte ? 'idle' : 'closed',
           ajan,
           model,
@@ -2208,11 +2497,12 @@ export class JobManager {
             : {}),
           ...(typeof j.beyinTur === 'number' && Number.isFinite(j.beyinTur) ? { beyinTur: j.beyinTur } : {}),
           ...(j.yaridaSaltOkuma === true ? { yaridaSaltOkuma: true as const } : {}),
+          ...(typeof j.gonderilmeyen === 'string' && j.gonderilmeyen ? { gonderilmeyen: j.gonderilmeyen } : {}),
           etkinlik: this.durumEtkinlikDilimi(tamEtkinlik),
         };
         this.akislar.set(kayit.id, akisDurumuOlustur(tamEtkinlik, model, kayitliSonYanit));
         this.jobs.set(kayit.id, kayit);
-        if (dogrudanYaridaKaldi || (Array.isArray(j.kuyruk) && j.kuyruk.some((oge) => oge?.gorselVardi))) {
+        if (yaridaKaldi || (Array.isArray(j.kuyruk) && j.kuyruk.some((oge) => oge?.gorselVardi))) {
           this.etkinlikKaydet(kayit.id);
           yaridaKaydedilecek = true;
         }
@@ -2285,23 +2575,33 @@ export class JobManager {
       ...kalan
     }) => ({
       ...kalan,
-      kuyruk: _sira ? this.kuyruklar.get(kalan.id)?.map(({ metin, onayId, secim, gorseller }): KayitliOge => ({
-        metin: hassasVeriTemizle(metin), onayId, secim, ...(gorseller?.length ? { gorselVardi: true } : {}),
+      ...(kalan.gonderilmeyen ? { gonderilmeyen: hassasVeriTemizle(kalan.gonderilmeyen) as string } : {}),
+      kuyruk: _sira ? this.kuyruklar.get(kalan.id)?.map(({ metin, gorunen, onayId, secim, gorseller, olayId, t, plan }): KayitliOge => ({
+        plan,
+        metin: hassasVeriTemizle(metin), ...(gorunen !== undefined ? { gorunen: hassasVeriTemizle(gorunen) as string } : {}), onayId, secim, olayId, t, ...(gorseller?.length ? { gorselVardi: true } : {}),
       })) : undefined,
       etkinlik: this.durumEtkinlikDilimi(etkinlik),
     }));
+    const metin = JSON.stringify(diske, null, 2);
     const gecici = this.file + '.tmp';
-    writeFileSync(gecici, JSON.stringify(diske, null, 2));
-    // Windows dosyayı kısa süre kilitleyebilir. Kalıcı hatada eski kayıt korunur.
-    for (let deneme = 0; ; deneme++) {
-      try {
-        renameSync(gecici, this.file);
-        return;
-      } catch (hata) {
-        const kod = (hata as NodeJS.ErrnoException).code;
-        if (process.platform !== 'win32' || deneme >= 3 || (kod !== 'EPERM' && kod !== 'EBUSY')) throw hata;
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * (deneme + 1));
-      }
+    writeFileSync(gecici, metin);
+    // Kalıcı hatada eski kayıt korunur.
+    kilitteYenidenDene(() => renameSync(gecici, this.file));
+    // Kayıt sık yazılır; yedek yalnız iş, oturum ya da durum değişince ve en geç 30 sn'de bir yenilenir.
+    const imza = diske.map((is) => `${is.id}:${is.sessionId}:${is.state}`).join();
+    if (imza !== this.sonYedek.imza || Date.now() - this.sonYedek.zaman > 30_000) this.yedekYaz(metin, imza);
+  }
+
+  /** Yedek diske tam indikten sonra yerine konur; yazılamazsa iş akışı sürer. */
+  private yedekYaz(metin: string, imza = ''): void {
+    if (this.yedekKorunsun) return;
+    const gecici = this.yedekDosya + '.tmp';
+    try {
+      writeFileSync(gecici, metin, { flush: true });
+      kilitteYenidenDene(() => renameSync(gecici, this.yedekDosya));
+      this.sonYedek = { imza, zaman: Date.now() };
+    } catch (hata) {
+      console.warn('[işler] yedek liste yazılamadı:', (hata as Error).message);
     }
   }
 
@@ -2309,6 +2609,30 @@ export class JobManager {
     const info = this.jobs.get(jobId);
     if (!info) throw new Error('iş bulunamadı');
     return info;
+  }
+}
+
+type KayitliIs = Partial<JobRecord> & { kuyruk?: KayitliOge[] };
+
+/** Windows dosyayı kısa süre kilitleyebilir. */
+function kilitteYenidenDene<T>(islem: () => T): T {
+  for (let deneme = 0; ; deneme++) {
+    try {
+      return islem();
+    } catch (hata) {
+      const kod = (hata as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || deneme >= 3 || (kod !== 'EPERM' && kod !== 'EBUSY')) throw hata;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 * (deneme + 1));
+    }
+  }
+}
+
+function listeDosyasiOku(dosya: string): KayitliIs[] | undefined {
+  try {
+    const liste = JSON.parse(kilitteYenidenDene(() => readFileSync(dosya, 'utf8')));
+    return Array.isArray(liste) ? liste : undefined;
+  } catch {
+    return undefined;
   }
 }
 

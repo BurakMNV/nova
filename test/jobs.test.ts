@@ -544,11 +544,72 @@ describe('JobManager kalıcılık ve durum kısaltması', () => {
     );
 
     // Temizlik: bekleyen promise'leri çöz.
-    manager.planKarari('job-bek', true);
+    manager.planKarari('job-bek', true, undefined, { olayId: manager.bekleyenKararlar().find((b) => b.tur === 'plan')!.id });
     manager.izinKarari('job-bek', 'izin:tu-bash-1', 'izin');
     manager.answer('job-bek', { 'Onaylıyor musun?': 'Evet' });
     await Promise.all([pPlan, pIzin, pSoru]);
     expect(merkez.anlik().bekleyenler).toEqual([]);
     merkez.kapat();
+  });
+
+  it('15) JobManager canlı assistant mesajından gelen bağlam kırılımını iş kaydına hemen aktarır', () => {
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'orkestra-jobs-baglam-'));
+    geciciKlasorler.push(dataDir);
+    const jobsDir = path.join(dataDir, 'jobs');
+    mkdirSync(jobsDir, { recursive: true });
+    writeFileSync(
+      path.join(dataDir, 'jobs.json'),
+      JSON.stringify([
+        {
+          id: 'job-canli-baglam',
+          cwd: dataDir,
+          title: 'Canlı bağlam testi',
+          createdAt: '2026-12-11T09:00:00.000Z',
+          updatedAt: '2026-12-11T09:00:00.000Z',
+          state: 'closed',
+          model: 'claude-opus-5-5',
+          mod: 'acceptEdits',
+          etkinlik: [],
+        },
+      ]),
+      'utf8',
+    );
+
+    const degisiklikler: Array<Record<string, unknown>> = [];
+    const manager = new JobManager(dataDir, () => {
+      degisiklikler.push(structuredClone(manager.get('job-canli-baglam') as unknown as Record<string, unknown>));
+    }, () => {});
+    const info = manager.get('job-canli-baglam')!;
+    info.state = 'running';
+    const mgrIc = manager as unknown as {
+      onMessage: (i: typeof info, msg: unknown) => boolean | void;
+    };
+
+    mgrIc.onMessage(info, {
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        role: 'assistant',
+        model: 'claude-opus-5-5',
+        usage: {
+          input_tokens: 8_000,
+          cache_creation_input_tokens: 2_000,
+          cache_read_input_tokens: 15_000,
+          output_tokens: 1_000,
+        },
+        content: [{ type: 'text', text: 'Ölçüm canlı güncellendi.' }],
+      },
+    });
+
+    expect(manager.get('job-canli-baglam')?.baglam).toEqual({
+      kullanilan: 26_000,
+      alanlar: {
+        girdi: 8_000,
+        onbellekOkuma: 15_000,
+        onbellekYazma: 2_000,
+        cikti: 1_000,
+      },
+    });
+    expect(degisiklikler.length).toBeGreaterThan(0);
   });
 });

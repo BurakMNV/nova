@@ -27,6 +27,70 @@ export function sozKesmeMetniMi(soz) {
   return /(?:^| )(?:dur|bekle|bir dakika|bi dk|bidk|bi dakika|sus|tamam dur|stop)(?=$| )/u.test(normal);
 }
 
+/**
+ * Süren bir aracı veya ekran işini gerçekten durdurma komutu mu?
+ * "bir dakika", "bi dk", "bekle", "sus" ya da cümle içinde geçen "dur" ("burada dur bakalım",
+ * "5 dakika dur sonra...") konuşmayı kesebilir ama süren işi YANLIŞLIKLA öldürmez.
+ */
+export function isDurdurmaSozuMu(soz) {
+  let normal = String(soz || '')
+    .replace(/[İI]/gu, 'i')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/\p{P}/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replaceAll('ı', 'i');
+  if (!normal) return false;
+  // Başta/sonda kısa hitap veya nezaket dolgusu varsa temizle (en çok 2 geçiş).
+  for (let i = 0; i < 2; i++) {
+    const onceki = normal;
+    normal = normal
+      .replace(/^(?:(?:hey|hay|hei|ey|hi)\s+)?(?:nova|alice)\s+/u, '')
+      .replace(/^(?:tamam|ya|lutfen|hemen)\s+/u, '')
+      .replace(/\s+(?:lutfen|hemen|artik|ya|tamam)$/u, '')
+      .trim();
+    if (normal === onceki) break;
+  }
+  // "Dur, vazgeçtim yapma" gibi yalnız durdurma sözlerinden kurulu cümle de durdurur.
+  if (/^(?:(?:dur|durdur|vazgectim|vazgec|yapma|birak|iptal|et|istemiyorum|bosver|kalsin|gerek|yok)(?:\s+|$)){2,}$/u.test(normal) && /dur|vazgec|iptal|birak|yapma/u.test(normal)) return true;
+  return /^(?:dur(?:\s+dur)?|durdur|(?:bunu|isi|ekrani|hepsini)\s+durdur|stop|iptal(?:\s+et)?|vazgec(?:tim)?|birak(?:\s+onu)?|kes)$/u.test(normal);
+}
+
+/**
+ * Araç veya ekran görevi çalışırken operatörün araya giren sözünü sınıflandırır:
+ * - 'dur': net durdurma komutu
+ * - 'degistir': süren işi değiştiren düzeltme ("yok, öbürü", "hayır onu değil...", "onun yerine...")
+ * - 'siraya_al': mevcut işi bozmadan sıraya alınacak yeni iş
+ * - 'yok': kısa dolgu/onay ("hı", "tamam", "bir dakika")
+ */
+export function aracArayaGirmeTuru(soz) {
+  const normal = String(soz || '')
+    .replace(/[İI]/gu, 'i')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/\p{P}/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replaceAll('ı', 'i');
+  if (!normal || normal.length < 2) return 'yok';
+  if (isDurdurmaSozuMu(normal)) return 'dur';
+  if (/^(?:hi|hmm+|ihi|ee+|aa+|tamam|peki|ok|okey|anladim|evet|bir dakika|bi dk|bidk|bi dakika|bekle|bir saniye|bi saniye|sus)$/u.test(normal)) {
+    return 'yok';
+  }
+  const temiz = normal.replace(/^(?:(?:hey|hay|hei|ey|hi)\s+)?(?:nova|alice)\s+/u, '').trim();
+  if (!temiz || temiz.length < 2) return 'yok';
+  if (
+    /^(?!yok bir ?sey|yok yok|hayir iyi|yok iyi|yok devam)(?:yok|hayir|yanlis|degistir|vazgec|iptal|bunu degil|onu degil|o degil|bu degil|oburu|oburunu|oteki|otekini|digeri|digerini)\b/u.test(temiz) ||
+    /\b(?:onun yerine|bunun yerine|onu degil|bunu degil|o degil|oburu|oburunu|oteki|otekini)\b/u.test(temiz)
+  ) {
+    return 'degistir';
+  }
+  return 'siraya_al';
+}
+
 export function sozKesmeBaslangic() {
   return {
     faz: 'bekle', // 'bekle' | 'kisik' | 'kesildi'

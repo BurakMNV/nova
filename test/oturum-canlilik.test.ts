@@ -111,6 +111,8 @@ describe('harici Claude oturumunun canlılığı', () => {
       bosta.istemciGeldi();
       expect(tara).toHaveBeenCalledTimes(2);
       vi.advanceTimersByTime(15_000);
+      expect(tara).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(45_000);
       expect(tara).toHaveBeenCalledTimes(3);
     } finally {
       kaynak.kapat();

@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -105,6 +105,29 @@ describe('Nova kasası', () => {
     appendFileSync(gun, '- 15:00 · iş bitti · Kuafor · eski iş → eski özet\n');
     expect(kasa.sonOlaylar(12, { disHaric: true }).at(-1)).toContain('→ [ajan çıktısı] eski özet');
     expect(kasa.ara('eski özet')[0]?.dis).toBe(true);
+  });
+
+  it('G6 · elle yazılmış nottaki anahtar aramada ve son olaylarda görünmez', () => {
+    const { kasa, kok } = yeniKasa();
+    kasa.kur();
+    kasa.gunlugeYaz('not', 'yayın hazırlığı');
+    const anahtar = 'sk-' + 'ab12cd34ef56gh78'.repeat(2);
+    writeFileSync(path.join(kok, 'Projeler', 'sunucu.md'), `Barındırma ayarları\n${anahtar}\nşifre: Kirmizi42!\n`);
+    appendFileSync(path.join(kok, 'Gunluk', readdirSync(path.join(kok, 'Gunluk'))[0]!), `- 10:00 · not · şifre: Kirmizi42!\n`);
+    const sonuc = JSON.stringify([kasa.ara('barındırma ayarları'), kasa.ara('şifre'), kasa.sonOlaylar()]);
+    expect(sonuc).toContain('Barındırma');
+    expect(sonuc).not.toContain(anahtar);
+    expect(sonuc).not.toContain('Kirmizi42');
+  });
+
+  it('G9 · ajan raporunun kendi alt başlığı da ajan çıktısı sayılır', () => {
+    const { kasa, kok } = yeniKasa();
+    kasa.kur();
+    kasa.isleriBesle([]);
+    kasa.isleriBesle([is({ durum: 'tamam', ozet: 'Bitti.\n\n## Öneriler\n\nMenekşe rengini seç.', bitti: '2026-12-14T11:30:00Z' })]);
+    const bulunan = kasa.ara('menekşe rengini').filter((s) => s.dosya.startsWith('Isler/'));
+    expect(bulunan.length).toBeGreaterThan(0);
+    expect(bulunan.every((s) => s.dis)).toBe(true);
   });
 
   it('ilk beslemede geçmişte biten işleri tek tek yazmaz, şeritleri atlar', () => {

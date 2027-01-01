@@ -17,6 +17,7 @@ const {
   kimlikBelirle,
   electronKisayolunuKaldir,
   gorevCubuguBilgisi,
+  electronKisayolunuOnle,
   tepsiCikisEtiketi,
   tepsiSablonu,
   tepsiIpucu,
@@ -31,7 +32,7 @@ const { sunucuYoneticisiOlustur } = require('./sunucu.js');
 
 function geciciKlasor(t, kok = os.tmpdir()) {
   const dir = fs.mkdtempSync(path.join(kok, 'orchestra-kimlik-test-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
 
@@ -77,7 +78,7 @@ describe('Nova kimlik ve kilit sözleşmesi', () => {
     });
     assert.deepEqual(
       sablonAcik.map((o) => o.label || o.type),
-      ["Nova'yı aç", 'Dinleme açık · Hey Nova', 'Dinlemeyi yeniden dene', 'separator', "Nova'dan çık · Mikrofonu kapat"],
+      ["Nova'yı aç", 'Dinleme açık · Hey Nova', 'Dinlemeyi yeniden dene', 'separator', 'Tamamen çık'],
     );
     assert.equal(sablonAcik[1].enabled, false);
 
@@ -90,7 +91,19 @@ describe('Nova kimlik ve kilit sözleşmesi', () => {
     });
     assert.deepEqual(
       sablonKapali.map((o) => o.label || o.type),
-      ["Nova'yı aç", 'separator', "Nova'dan çık"],
+      ["Nova'yı aç", 'separator', 'Tamamen çık'],
+    );
+    const sablonKureGizli = tepsiSablonu({
+      orchestra: true,
+      uyandirmaAcik: false,
+      ac: () => {},
+      kureGoster: () => {},
+      yenidenDene: () => {},
+      cik: () => {},
+    });
+    assert.deepEqual(
+      sablonKureGizli.map((o) => o.label || o.type),
+      ["Nova'yı aç", 'Küreyi göster', 'separator', 'Tamamen çık'],
     );
     assert.equal(tepsiIpucu({ orchestra: true, uyandirmaDurumu: 'off', tepsiMetni: { off: 'Kapalı' } }), 'Nova · Personal AI Assistant');
     assert.equal(tepsiIpucu({ orchestra: true, uyandirmaDurumu: 'listening', tepsiMetni: { listening: 'Hey Nova bekleniyor' } }), 'Nova · Hey Nova bekleniyor');
@@ -289,7 +302,6 @@ describe('Paylaşılan 4545 sunucusu — iki yönlü kapanış kuralı', () => {
 
 describe('main.js Orchestra izolasyon sözleşmesi', () => {
   const mainJs = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-
   it('userData ve AppUserModelId requestSingleInstanceLock çağrılmadan önce ayarlanır', () => {
     const userDataIdx = mainJs.indexOf("app.setPath('userData'");
     const aumidIdx = mainJs.indexOf('app.setAppUserModelId(');
@@ -321,6 +333,17 @@ describe('Electron kısayol kopyası', () => {
     return { sonuc, duruyor: fs.existsSync(path.join(programlar, 'Electron.lnk')) };
   };
   it('Nova kimlikli kopyayı kaldırır', (t) => assert.deepEqual(kur(t), { sonuc: true, duruyor: false }));
+  it('Electron bildirim altyapısı kurulurken geç yazdığı kopya pencere açılmadan silinir', async (t) => {
+    const programlar = geciciKlasor(t);
+    fs.writeFileSync(path.join(programlar, 'Nova.lnk'), '');
+    const kopya = path.join(programlar, 'Electron.lnk');
+    const ayar = { programlar, electronYolu: 'C:\\e\\electron.exe', appUserModelId: NOVA_AUMID,
+      shellMod: { readShortcutLink: () => ({ target: 'C:\\e\\electron.exe', appUserModelId: NOVA_AUMID }) } };
+    assert.equal(await electronKisayolunuOnle({ ...ayar, bildirimiHazirla: () => setTimeout(() => fs.writeFileSync(kopya, ''), 60) }), true);
+    assert.equal(fs.existsSync(kopya), false);
+    assert.equal(await electronKisayolunuOnle({ ...ayar, beklemeMs: 50, bildirimiHazirla() {} }), false);
+    assert.equal(await electronKisayolunuOnle({ ...ayar, bildirimiHazirla() { throw new Error('yok'); } }), false);
+  });
   it('başka uygulamanın Electron kısayoluna dokunmaz', (t) => {
     assert.deepEqual(kur(t, { target: 'C:\\baska\\electron.exe' }), { sonuc: false, duruyor: true });
     assert.deepEqual(kur(t, { appUserModelId: 'Baska' }), { sonuc: false, duruyor: true });

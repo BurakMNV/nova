@@ -1,0 +1,1 @@
+{"type":"assistant","timestamp":"2026-12-29T06:00:00.000Z","cwd":"D:/Projeler/Örnek","requestId":"istek","message":{"id":"msg-1","model":"claude-test","content":[{"text":"HAM_KONUSMA_SENTINEL"}],"usage":{"input_tokens":4,"output_tokens":12,"cache_read_input_tokens":100,"cache_creation_input_tokens":5,"output_tokens_details":{"thinking_tokens":3}}}}
