@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  const tr = document.documentElement.lang === 'tr';
   const owner = /^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname)?.[1];
   const project = location.pathname.split('/').filter(Boolean)[0];
   const repoUrl = document.body.dataset.repo || (owner && project ? 'https://github.com/' + owner + '/' + encodeURIComponent(project) : '');
@@ -734,7 +735,7 @@
       window.setTimeout(() => {
         if (focusLine) focusLine.classList.add('is-highlighted');
         if (codeOp) codeOp.classList.add('is-highlighted');
-        if (caption) caption.textContent = 'Found it. Free shipping starts at $50.';
+        if (caption) caption.textContent = tr ? 'Bulundu. Ücretsiz kargo 50 $ ile başlıyor.' : 'Found it. Free shipping starts at $50.';
       }, 1200);
 
       /* Step 3 (2.6s): morph '>' -> '>=' (400ms crossfade), test passes */
@@ -749,12 +750,12 @@
           codeOp.classList.add('is-fixed');
         }
         if (testReceived) {
-          testReceived.textContent = 'Received $0';
+          testReceived.textContent = tr ? 'Gelen 0 $' : 'Received $0';
           testReceived.classList.remove('is-fail');
           testReceived.classList.add('is-pass');
         }
         if (testStatus) {
-          testStatus.textContent = '1 passed';
+          testStatus.textContent = tr ? '1 test geçti' : '1 passed';
           testStatus.classList.remove('is-fail');
           testStatus.classList.add('is-pass');
         }
@@ -767,7 +768,7 @@
           reviewPill.classList.add('is-visible');
           reviewPill.removeAttribute('aria-hidden');
         }
-        if (caption) caption.textContent = 'One small change. Tests pass.';
+        if (caption) caption.textContent = tr ? 'Küçük bir değişiklik. Testler geçti.' : 'One small change. Tests pass.';
       }, 3800);
     }
 
@@ -796,11 +797,11 @@
     btn.addEventListener('click', () => {
       const text = document.querySelector('.clone-cmd').textContent;
       const markCopied = () => {
-        label.textContent = 'Copied';
+        label.textContent = tr ? 'Kopyalandı' : 'Copied';
         btn.classList.add('is-copied');
         window.clearTimeout(resetTimer);
         resetTimer = window.setTimeout(() => {
-          label.textContent = 'Copy';
+          label.textContent = tr ? 'Kopyala' : 'Copy';
           btn.classList.remove('is-copied');
         }, 1600);
       };

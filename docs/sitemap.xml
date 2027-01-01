@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://burakmnv.github.io/nova/</loc><lastmod>2027-01-01</lastmod></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url><loc>https://burakmnv.github.io/nova/</loc><lastmod>2027-01-02</lastmod><xhtml:link rel="alternate" hreflang="en" href="https://burakmnv.github.io/nova/"/><xhtml:link rel="alternate" hreflang="tr" href="https://burakmnv.github.io/nova/tr/"/></url>
+  <url><loc>https://burakmnv.github.io/nova/tr/</loc><lastmod>2027-01-02</lastmod><xhtml:link rel="alternate" hreflang="en" href="https://burakmnv.github.io/nova/"/><xhtml:link rel="alternate" hreflang="tr" href="https://burakmnv.github.io/nova/tr/"/></url>
 </urlset>

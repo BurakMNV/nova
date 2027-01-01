@@ -2,7 +2,7 @@
   <img src="docs/assets/cover.png" alt="Nova — Kişisel Yapay Zekâ Asistanı" width="100%">
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Türkçe</b> · <a href="https://burakmnv.github.io/nova/">Web sitesi</a></p>
+<p align="center"><a href="README.md">English</a> · <b>Türkçe</b> · <a href="https://burakmnv.github.io/nova/tr/">Web sitesi</a></p>
 
 # Nova — Kişisel Yapay Zekâ Asistanı
 

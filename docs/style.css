@@ -285,6 +285,30 @@ button:focus-visible {
   height: 100%;
 }
 
+/* Language switch */
+.lang {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(18px, env(safe-area-inset-right));
+  z-index: 20;
+  display: flex;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.lang > * {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.lang a:hover { color: #ffffff; }
+.lang [aria-current] { color: var(--gold-light); }
+
 /* 1. Hero */
 .section-hero {
   padding-top: 48px;
@@ -440,6 +464,8 @@ main {
   from { background-position: 200% 0; }
   to { background-position: 0% 0; }
 }
+
+.headline span, .section-sub, .local-list li, .install-note { text-wrap: balance; }
 
 .headline--hero {
   position: relative;
