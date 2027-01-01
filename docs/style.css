@@ -2,7 +2,7 @@
   --bg: #060913;
   --lift: #0e1630;
   --text: #eef1f8;
-  --muted: #9aa6c4;
+  --muted: #b4bfda;
   --hairline: rgba(238, 241, 248, 0.10);
   --gold: #d9b77e;
   --gold-light: #f1dcb0;
@@ -10,7 +10,9 @@
   --fixed: #9fd0ff;
   --error: #e58f7a;
   --blue: #6f8dff;
-  --glass-bg: rgba(255, 255, 255, 0.045);
+  --nova-cyan: #7fd3ff;
+  --nova-violet: #9a7bff;
+  --glass-bg: rgba(12, 18, 42, 0.56);
   --glass-border: rgba(255, 255, 255, 0.10);
   --glass-top-blue: rgba(140, 170, 255, 0.12);
   --glass-top-gold: rgba(217, 183, 126, 0.34);
@@ -37,7 +39,6 @@ html {
 
 body {
   margin: 0;
-  background: var(--bg);
   color: var(--text);
   overflow-x: hidden;
   line-height: 1.5;
@@ -55,7 +56,7 @@ a {
 
 a:focus-visible,
 button:focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--nova-cyan);
   outline-offset: 3px;
 }
 
@@ -102,7 +103,7 @@ button:focus-visible {
   overflow: clip;
   background: radial-gradient(
     ellipse 64% 48% at 50% 50%,
-    rgba(14, 22, 48, 0.72) 0%,
+    rgba(6, 9, 19, 0.62) 0%,
     rgba(6, 9, 19, 0) 72%
   );
 }
@@ -136,6 +137,7 @@ button:focus-visible {
 
 /* Typography */
 .eyebrow {
+  text-wrap: balance;
   margin: 0 0 22px;
   font-size: 11px;
   font-weight: 500;
@@ -220,29 +222,54 @@ button:focus-visible {
   transform: translateY(-1px);
 }
 
+/* Nova's glass: blue into violet, with a cyan-to-gold rim */
 .btn-primary {
-  background: var(--gold);
-  color: var(--gold-ink);
+  position: relative;
+  overflow: hidden;
+  color: #ffffff;
   font-weight: 600;
-  border: 1px solid rgba(241, 220, 176, 0.35);
-  box-shadow: 0 12px 32px rgba(217, 183, 126, 0.18);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(115deg, #1a56f0 0%, #3f52ea 46%, #7544d8 100%) padding-box,
+    linear-gradient(115deg, #8fdcff 0%, #8d8bff 45%, #ffd596 100%) border-box;
+  box-shadow:
+    inset 0 1px 0 rgba(214, 236, 255, 0.45),
+    0 10px 34px rgba(58, 92, 255, 0.38),
+    0 4px 26px rgba(122, 79, 224, 0.28);
+}
+
+.btn-primary::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.38) 50%, transparent 62%);
+  transform: translateX(-110%);
+  animation: btnSweep 6s ease-in-out infinite;
+}
+
+@keyframes btnSweep {
+  0%, 55% { transform: translateX(-110%); }
+  85%, 100% { transform: translateX(110%); }
 }
 
 .btn-primary:hover {
-  background: var(--gold-light);
-  box-shadow: 0 16px 38px rgba(217, 183, 126, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(214, 236, 255, 0.6),
+    0 14px 42px rgba(58, 92, 255, 0.55),
+    0 4px 30px rgba(255, 190, 110, 0.24);
 }
 
 .btn-ghost {
-  background: rgba(255, 255, 255, 0.03);
   color: var(--text);
   font-weight: 500;
-  border: 1px solid var(--hairline);
+  border: 1px solid transparent;
+  background:
+    linear-gradient(115deg, #0b1431 0%, #141233 100%) padding-box,
+    linear-gradient(115deg, rgba(127, 211, 255, 0.75) 0%, rgba(154, 123, 255, 0.6) 50%, rgba(255, 213, 150, 0.75) 100%) border-box;
 }
 
 .btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(238, 241, 248, 0.24);
+  box-shadow: 0 10px 32px rgba(90, 110, 255, 0.3);
 }
 
 /* Frosted glass card */
@@ -257,40 +284,183 @@ button:focus-visible {
   border-radius: var(--radius-card);
 }
 
-/* Wave canvas */
-.wave-canvas {
+/* Space backdrop: one fixed sky behind the whole page */
+.space {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 46% at 16% 22%, rgba(38, 74, 190, 0.26), transparent 70%),
+    radial-gradient(ellipse 52% 44% at 86% 32%, rgba(104, 62, 190, 0.22), transparent 70%),
+    radial-gradient(ellipse 46% 34% at 74% 92%, rgba(217, 150, 82, 0.13), transparent 70%),
+    #04060f;
+}
+
+.space canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.wave-canvas--hero {
-  opacity: 0.92;
-}
-
-.wave-canvas--final {
-  opacity: 0.42;
 }
 
 /* 1. Hero */
 .section-hero {
+  padding-top: 48px;
+  padding-bottom: 64px;
+  background: none;
+}
+
+.section-hero .hero-sub {
+  text-wrap: balance;
+  margin-top: 20px;
+}
+
+.section-hero .actions {
+  margin-top: 30px;
+}
+
+.section-hero .eyebrow {
+  margin-bottom: 16px;
+}
+
+.eyebrow strong {
+  font-weight: 600;
+  color: var(--gold-light);
+}
+
+.orb-wrap {
+  --orb: clamp(190px, min(54vw, 40svh), 400px);
+  width: var(--orb);
+  height: var(--orb);
+  margin-bottom: clamp(28px, 5svh, 52px);
+}
+
+.orb-float {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  animation: orbFloat 9s ease-in-out infinite;
+}
+
+.orb-glow {
+  position: absolute;
+  inset: -46%;
+  border-radius: 50%;
   background: radial-gradient(
-    ellipse 70% 52% at 50% 44%,
-    rgba(14, 22, 48, 0.85) 0%,
-    rgba(6, 9, 19, 0) 74%
+    circle at 50% 50%,
+    rgba(74, 128, 255, 0.55) 0%,
+    rgba(84, 92, 240, 0.30) 36%,
+    rgba(104, 78, 220, 0.10) 54%,
+    rgba(60, 60, 200, 0) 70%
+  );
+  animation: orbGlow 6s ease-in-out infinite;
+}
+
+.orb-img {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Square canvas twice the orb's size, centred on it */
+.orb-orbits {
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  pointer-events: none;
+}
+
+@keyframes orbFloat {
+  0%, 100% { transform: translateY(-5px); }
+  50% { transform: translateY(7px); }
+}
+
+@keyframes orbGlow {
+  0%, 100% { opacity: 0.78; transform: scale(0.97); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+
+/* Light that travels through the headlines, in Nova's own colours */
+.headline .line-light,
+.headline .line-bold {
+  width: fit-content;
+  margin-inline: auto;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.12em;
+  color: transparent;
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: textShine 9s linear infinite;
+}
+
+.headline .line-light {
+  background-image: linear-gradient(105deg, #dfe6f6 0%, #dfe6f6 36%, #9fd0ff 45%, #ffffff 50%, #b7a4ff 55%, #dfe6f6 64%, #dfe6f6 100%);
+}
+
+.headline .line-bold {
+  background-image: linear-gradient(105deg, #ffffff 0%, #ffffff 30%, #7fd3ff 40%, #9a8bff 47%, #ffffff 51%, #ffd596 56%, #ffffff 66%, #ffffff 100%);
+  animation-delay: -0.9s;
+}
+
+@keyframes textShine {
+  from { background-position: 200% 0; }
+  to { background-position: 0% 0; }
+}
+
+.headline--hero {
+  position: relative;
+}
+
+/* Four-point glints that catch the headline now and then */
+.glint {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, #ffffff 0%, #cfe8ff 34%, rgba(127, 211, 255, 0.75) 100%);
+  clip-path: polygon(50% 0%, 54% 46%, 100% 50%, 54% 54%, 50% 100%, 46% 54%, 0% 50%, 46% 46%);
+  animation: glint 7.5s ease-in-out infinite;
+}
+
+.glint--1 { top: -6px; left: 7%; }
+.glint--2 { top: 46%; right: 9%; width: 28px; height: 28px; animation-delay: 2.4s; background: radial-gradient(circle, #ffffff 0%, #ffe3b4 36%, rgba(255, 201, 128, 0.8) 100%); }
+.glint--3 { bottom: -2px; left: 27%; width: 18px; height: 18px; animation-delay: 4.8s; }
+
+@keyframes glint {
+  0%, 4% { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  11% { opacity: 1; transform: scale(1) rotate(35deg); }
+  20%, 100% { opacity: 0; transform: scale(0.2) rotate(70deg); }
+}
+
+/* Loops only run for the section on screen */
+.js-reveal .section:not(.is-live) :is(.line-light, .line-bold, .glint, .orb-float, .orb-glow, .btn)::before,
+.js-reveal .section:not(.is-live) :is(.line-light, .line-bold, .glint, .orb-float, .orb-glow) {
+  animation-play-state: paused;
+}
+
+@media (forced-colors: active) {
+  .headline .line-light,
+  .headline .line-bold { color: CanvasText; background: none; }
+}
+
+/* 2. Nova */
+.section-nova {
+  background: radial-gradient(
+    ellipse 58% 48% at 50% 46%,
+    rgba(6, 9, 19, 0.55) 0%,
+    rgba(6, 9, 19, 0) 72%
   );
 }
 
-/* 2. Nova / Orb */
-.section-nova {
-  background: radial-gradient(
-    ellipse 58% 48% at 38% 44%,
-    rgba(14, 22, 48, 0.82) 0%,
-    rgba(6, 9, 19, 0) 72%
-  );
+.headline--voice {
+  font-size: clamp(3rem, 8vw, 6rem);
 }
 
 .nova-inner {
@@ -305,85 +475,6 @@ button:focus-visible {
   width: 100%;
 }
 
-.orb-wrap {
-  position: relative;
-  width: 360px;
-  height: 360px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-}
-
-.orb-glow {
-  position: absolute;
-  inset: -14%;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 50% 50%,
-    rgba(59, 108, 255, 0.24) 0%,
-    rgba(14, 22, 48, 0.14) 44%,
-    rgba(6, 9, 19, 0) 72%
-  );
-  filter: blur(22px);
-  pointer-events: none;
-  animation: orbGlow 6s ease-in-out infinite;
-}
-
-.orb-img {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  animation: orbBreathe 6s ease-in-out infinite;
-  will-change: transform;
-}
-
-.orb-highlight {
-  position: absolute;
-  inset: 4%;
-  z-index: 2;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(
-    circle at 36% 28%,
-    rgba(180, 214, 255, 0.18) 0%,
-    rgba(241, 220, 176, 0.06) 32%,
-    rgba(6, 9, 19, 0) 64%
-  );
-  animation: orbDrift 7.2s ease-in-out infinite;
-  will-change: transform;
-}
-
-@keyframes orbBreathe {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.025);
-  }
-}
-
-@keyframes orbGlow {
-  0%, 100% {
-    opacity: 0.85;
-    transform: scale(0.98);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.04);
-  }
-}
-
-@keyframes orbDrift {
-  0%, 100% {
-    transform: translate(-5px, -4px);
-  }
-  50% {
-    transform: translate(6px, 5px);
-  }
-}
-
 .nova-voice {
   display: flex;
   flex-direction: column;
@@ -392,8 +483,8 @@ button:focus-visible {
 }
 
 .voice-wave {
-  width: 300px;
-  height: 72px;
+  width: min(640px, 84vw);
+  height: clamp(72px, 12vw, 120px);
   display: block;
 }
 
@@ -1021,9 +1112,9 @@ button:focus-visible {
   }
 
   .section-hero {
-    min-height: 92svh;
-    padding-top: 104px;
-    padding-bottom: 104px;
+    min-height: 100svh;
+    padding-top: 56px;
+    padding-bottom: 56px;
   }
 
   .section-final {
@@ -1033,16 +1124,6 @@ button:focus-visible {
   .nova-stage {
     flex-direction: column;
     gap: 32px;
-  }
-
-  .orb-wrap {
-    width: 240px;
-    height: 240px;
-  }
-
-  .voice-wave {
-    width: 240px;
-    height: 60px;
   }
 
   .nova-inner {
@@ -1079,8 +1160,8 @@ button:focus-visible {
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     -webkit-overflow-scrolling: touch;
-    padding: 8px 24px 16px;
-    margin: 0 -24px;
+    padding: 8px 24px 110px;
+    margin: 0 -24px -94px;
     width: calc(100% + 48px);
     gap: 16px;
     scrollbar-width: none;
@@ -1161,8 +1242,8 @@ button:focus-visible {
 .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; width: 100%; max-width: 1120px; margin-top: 56px; }
 .shots figure { margin: 0; }
 .shots img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid rgba(238, 241, 248, .10); box-shadow: 0 24px 60px rgba(0, 0, 0, .45); }
-.shots figcaption { margin-top: 10px; font-size: 11px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: #9aa6c4; text-align: center; }
-.shots-note, .install-note { margin: 18px auto 0; max-width: 56ch; color: #9aa6c4; font-size: 14px; line-height: 1.6; text-align: center; }
+.shots figcaption { margin-top: 10px; font-size: 11px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); text-align: center; }
+.shots-note, .install-note { margin: 18px auto 0; max-width: 56ch; color: var(--muted); font-size: 14px; line-height: 1.6; text-align: center; }
 .install-note code, .local-list kbd { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .92em; color: #eef1f8; }
 .local-list kbd { padding: 1px 6px; border: 1px solid rgba(238, 241, 248, .18); border-radius: 6px; }
 @media (max-width: 720px) { .shots { grid-template-columns: 1fr; gap: 22px; } }
