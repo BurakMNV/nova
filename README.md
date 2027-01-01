@@ -2,7 +2,7 @@
   <img src="docs/assets/cover.png" alt="Nova — Personal AI Assistant" width="100%">
 </p>
 
-<p align="center"><b>English</b> · <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><b>English</b> · <a href="README.tr.md">Türkçe</a> · <a href="https://burakmnv.github.io/nova/">Website</a></p>
 
 # Nova — Personal AI Assistant
 

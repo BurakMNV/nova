@@ -63,6 +63,7 @@
   const nebula = createNebula(document.getElementById('space-nebula'));
   const stars = createStars(document.getElementById('space-stars'));
   const orbits = createOrbits(document.getElementById('orb-orbits'));
+  const traveller = createTraveller(document.getElementById('nova-orb'));
   const liquids = createLiquids(document.querySelectorAll('[data-liquid]'));
 
   let frame = 0;
@@ -70,8 +71,9 @@
     requestAnimationFrame(loop);
     const t = now / 1000;
     if (nebula && frame % 3 === 0) nebula.draw(t, window.scrollY);
+    if (traveller) traveller.draw(t);
     if (stars) stars.draw(t, window.scrollY);
-    if (orbits && heroSection.classList.contains('is-live')) orbits.draw(t);
+    if (orbits && (!traveller || traveller.rings > 0.02)) orbits.draw(t);
     if (liquids) liquids.draw(t);
     frame++;
   }
@@ -171,6 +173,8 @@
     let list = [];
     let meteor = null;
     let nextMeteor = 3;
+    /* Stardust the orb sheds while it travels, in page coordinates */
+    let specks = [];
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -210,8 +214,30 @@
           ctx.globalAlpha = s.alpha * (0.72 + 0.28 * Math.sin(t * s.speed + s.phase));
           ctx.drawImage(s.sprite, s.x * w - s.size / 2, y - s.size / 2, s.size, s.size);
         }
+        specks = specks.filter((s) => t - s.born < s.life);
+        for (const s of specks) {
+          const age = (t - s.born) / s.life;
+          const size = s.size * (1 - age * 0.6);
+          ctx.globalAlpha = (1 - age) * (1 - age) * 0.95;
+          ctx.drawImage(s.sprite, s.x + s.vx * age - size / 2, s.y - scrollY + s.vy * age - size / 2, size, size);
+        }
         drawMeteor(t);
         ctx.globalAlpha = 1;
+      },
+      dust(x, y, radius, amount, t) {
+        for (let n = 0; n < amount && specks.length < 160; n++) {
+          const a = Math.random() * 6.283;
+          specks.push({
+            x: x + Math.cos(a) * radius,
+            y: y + window.scrollY + Math.sin(a) * radius,
+            vx: Math.cos(a) * 26 + (Math.random() - 0.5) * 30,
+            vy: Math.sin(a) * 26 + (Math.random() - 0.5) * 30,
+            size: 4 + Math.random() * Math.random() * 20,
+            life: 0.7 + Math.random() * 1.1,
+            born: t,
+            sprite: sprites[1 + Math.floor(Math.random() * (sprites.length - 1))]
+          });
+        }
       }
     };
 
@@ -297,9 +323,9 @@
       draw(t) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         size = canvas.clientWidth;
-        const px = Math.round(size * dpr);
+        const px = Math.min(1100, Math.round(size * dpr));
         if (canvas.width !== px) canvas.width = canvas.height = px;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.setTransform(px / size, 0, 0, px / size, 0, 0);
         ctx.clearRect(0, 0, size, size);
         ctx.translate(size / 2, size / 2);
         rings.forEach((ring) => half(ring, t, false));
@@ -504,6 +530,87 @@
         }
       }
     };
+  }
+
+  /* 2f. Nova travels: the orb glides down the page with the scroll and settles in each section's .orb-slot.
+     It is placed in page coordinates, so while it rests in a slot it scrolls natively with the page. */
+  function createTraveller(el) {
+    const slots = [...document.querySelectorAll('.orb-slot')];
+    if (!el || slots.length < 2) return null;
+    const main = document.getElementById('main');
+    main.append(el);
+    const rings = el.querySelector('.orb-orbits');
+    const glow = el.querySelector('.orb-glow');
+    /* The orb rests around each stop for this share of the way, then travels */
+    const rest = 0.14;
+    let way = null;
+    let last = 0;
+    let px = 0;
+    let py = 0;
+    let vx = 0;
+    let vy = 0;
+    const mix = (a, b, k) => a + (b - a) * k;
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+
+    const traveller = {
+      rings: 1,
+      draw(t) {
+        const dt = Math.min(Math.max(t - last, 0.001), 0.1);
+        last = t;
+        const origin = main.getBoundingClientRect();
+        const vh = window.innerHeight;
+        const maxScroll = document.documentElement.scrollHeight - vh;
+        const scroll = window.scrollY;
+        let before = -1;
+        const stops = slots.map((slot, i) => {
+          const r = slot.getBoundingClientRect();
+          const y = r.top - origin.top + r.height / 2;
+          const at = i === 0 ? 0 : Math.max(before + 1, Math.min(y + origin.top + scroll - vh * Number(slot.dataset.at || 0.5), maxScroll - (slots.length - 1 - i)));
+          before = at;
+          return { x: r.left - origin.left + r.width / 2, y, size: r.width, at, rings: Number(slot.dataset.rings || 1), swing: Number(slot.dataset.swing || 0) };
+        });
+
+        let i = 0;
+        while (i < stops.length - 2 && scroll >= stops[i + 1].at) i++;
+        const target = i + clamp((scroll - stops[i].at) / (stops[i + 1].at - stops[i].at));
+        /* The position on the way is eased, not the pixels: that is what makes it flow */
+        way = way === null ? target : way + (target - way) * (1 - Math.exp(-dt * 7));
+        if (Math.abs(target - way) < 0.0002) way = target;
+
+        const leg = Math.min(stops.length - 2, Math.floor(way));
+        const a = stops[leg];
+        const b = stops[leg + 1];
+        const raw = clamp((way - leg - rest) / (1 - rest * 2));
+        const k = raw * raw * raw * (raw * (raw * 6 - 15) + 10);
+        const arc = Math.sin(k * Math.PI);
+        const x = mix(a.x, b.x, k) + arc * b.swing * origin.width;
+        const y = mix(a.y, b.y, k);
+        const size = mix(a.size, b.size, k);
+
+        /* Liquid body: it stretches along its way and leans into the turn */
+        const sx = (x - px) / dt;
+        const sy = (y - py) / dt;
+        px = x;
+        py = y;
+        const follow = 1 - Math.exp(-dt * 10);
+        vx += ((Math.abs(sx) < 9000 ? sx : 0) - vx) * follow;
+        vy += ((Math.abs(sy) < 9000 ? sy : 0) - vy) * follow;
+        const speed = Math.hypot(vx, vy);
+        const stretch = arc * Math.min(0.13, speed / 14000);
+        const angle = Math.atan2(vy, vx);
+        const lean = arc * (b.x >= a.x ? 1 : -1) * 16;
+        el.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scale(' + (size / el.offsetWidth).toFixed(4) + ') rotate(' + angle.toFixed(3) + 'rad) scale(' + (1 + stretch).toFixed(4) + ',' + (1 - stretch * 0.8).toFixed(4) + ') rotate(' + (-angle).toFixed(3) + 'rad) rotate(' + lean.toFixed(2) + 'deg)';
+
+        traveller.rings = mix(a.rings, b.rings, k);
+        rings.style.opacity = traveller.rings.toFixed(3);
+        glow.style.opacity = (0.25 + 0.75 * traveller.rings).toFixed(3);
+        if (stars && arc > 0.05 && speed > 60) {
+          stars.dust(x + origin.left, y + origin.top, size * 0.44, Math.min(4, 1 + speed / 700), t);
+        }
+      }
+    };
+    document.documentElement.classList.add('has-traveller');
+    return traveller;
   }
 
   /* 4. Voice waveform under "Hey Nova" (2.4s loop, silk voice-like envelope) */

@@ -109,7 +109,6 @@ button:focus-visible {
 
 .section-inner {
   position: relative;
-  z-index: 2;
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
@@ -311,12 +310,60 @@ button:focus-visible {
   color: var(--gold-light);
 }
 
-.orb-wrap {
-  --orb: clamp(190px, min(54vw, 40svh), 400px);
+/* The orb rests in one .orb-slot per section and glides between them (main.js) */
+main {
+  position: relative;
+  overflow-x: clip;
+}
+
+.orb-slot {
+  --orb: 200px;
+  flex: 0 0 auto;
   width: var(--orb);
   height: var(--orb);
-  margin-bottom: clamp(28px, 5svh, 52px);
+  pointer-events: none;
 }
+
+.orb-slot--hero { --orb: clamp(190px, min(54vw, 40svh), 400px); margin-bottom: clamp(28px, 5svh, 52px); }
+.orb-slot--voice { --orb: clamp(190px, min(30vw, 46svh), 400px); }
+.orb-slot--agents { --orb: 158px; margin-bottom: -8px; }
+.orb-slot--final { --orb: clamp(150px, 27svh, 250px); margin-bottom: 34px; }
+
+/* Exactly over the orb in the screenshot: the live one takes its place */
+.orb-slot--screen { position: absolute; left: 50%; top: 38%; width: 22.5%; height: auto; aspect-ratio: 1; transform: translate(-50%, -50%); }
+
+/* An empty place in the screen until Nova arrives */
+.has-traveller .orb-slot--screen { background: radial-gradient(circle closest-side, #0c1a48 0%, #070f2c 78%, #0b1740 93%, transparent 96%); }
+
+.orb-slot--code { --orb: clamp(170px, 19vw, 250px); position: absolute; top: calc(var(--orb) * -0.42); right: calc(var(--orb) * -0.52); }
+.orb-slot--local { --orb: clamp(160px, 17vw, 240px); position: absolute; left: calc(50% - 334px - var(--orb)); top: 50%; margin-top: calc(var(--orb) * -0.36); }
+
+.orb {
+  width: 100%;
+  height: 100%;
+}
+
+.has-traveller .orb {
+  position: absolute;
+  top: -200px;
+  left: -200px;
+  width: 400px;
+  height: 400px;
+  z-index: 3;
+  pointer-events: none;
+  will-change: transform;
+  animation: orbArrive 1.1s var(--ease-reveal) both;
+}
+
+@keyframes orbArrive {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Words and cards stay above the orb; the laptop lies below it, so Nova can enter the screen */
+[data-reveal-item] { position: relative; z-index: 6; }
+.laptop { z-index: 1; }
+.code-stage { position: relative; width: 100%; max-width: 680px; }
 
 .orb-float {
   position: relative;
@@ -362,8 +409,8 @@ button:focus-visible {
 }
 
 @keyframes orbGlow {
-  0%, 100% { opacity: 0.78; transform: scale(0.97); }
-  50% { opacity: 1; transform: scale(1.04); }
+  0%, 100% { transform: scale(0.96); }
+  50% { transform: scale(1.05); }
 }
 
 /* Light that travels through the headlines, in Nova's own colours */
@@ -421,7 +468,7 @@ button:focus-visible {
 }
 
 /* Loops only run for the section on screen */
-.js-reveal .section:not(.is-live) :is(.line-light, .line-bold, .glint, .orb-float, .orb-glow) {
+.js-reveal .section:not(.is-live) :is(.line-light, .line-bold, .glint) {
   animation-play-state: paused;
 }
 
@@ -509,6 +556,7 @@ button:focus-visible {
 }
 
 .laptop-screen {
+  position: relative;
   border-radius: 14px;
   overflow: hidden;
   background: #070a14;
@@ -581,7 +629,7 @@ button:focus-visible {
 
 /* 4. Three Agents */
 .agents-inner {
-  gap: 54px;
+  gap: 30px;
 }
 
 .agents-track {
@@ -607,8 +655,10 @@ button:focus-visible {
   box-shadow: inset 0 0 0 1px rgba(204, 148, 237, 0.4);
 }
 
+/* Claude and Gemini beside Nova, GPT below */
+.agents-track { margin-top: -138px; }
 .agent-drop:nth-child(2) {
-  margin-top: 44px;
+  margin-top: 148px;
 }
 
 .agent-name {
@@ -1094,7 +1144,13 @@ button:focus-visible {
     flex-direction: column;
     align-items: center;
     gap: 14px;
+    margin-top: 0;
   }
+
+  .orb-slot--voice { --orb: 210px; }
+  .orb-slot--agents { --orb: 124px; margin-bottom: 0; }
+  .orb-slot--code { --orb: 112px; top: auto; bottom: -66px; right: -18px; }
+  .orb-slot--local { --orb: 150px; position: static; margin: 0 0 -10px; }
 
   .agent-drop {
     width: min(228px, 66vw);
