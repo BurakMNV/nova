@@ -173,8 +173,6 @@
     let list = [];
     let meteor = null;
     let nextMeteor = 3;
-    /* Stardust the orb sheds while it travels, in page coordinates */
-    let specks = [];
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -214,30 +212,8 @@
           ctx.globalAlpha = s.alpha * (0.72 + 0.28 * Math.sin(t * s.speed + s.phase));
           ctx.drawImage(s.sprite, s.x * w - s.size / 2, y - s.size / 2, s.size, s.size);
         }
-        specks = specks.filter((s) => t - s.born < s.life);
-        for (const s of specks) {
-          const age = (t - s.born) / s.life;
-          const size = s.size * (1 - age * 0.6);
-          ctx.globalAlpha = (1 - age) * (1 - age) * 0.95;
-          ctx.drawImage(s.sprite, s.x + s.vx * age - size / 2, s.y - scrollY + s.vy * age - size / 2, size, size);
-        }
         drawMeteor(t);
         ctx.globalAlpha = 1;
-      },
-      dust(x, y, radius, amount, t) {
-        for (let n = 0; n < amount && specks.length < 160; n++) {
-          const a = Math.random() * 6.283;
-          specks.push({
-            x: x + Math.cos(a) * radius,
-            y: y + window.scrollY + Math.sin(a) * radius,
-            vx: Math.cos(a) * 26 + (Math.random() - 0.5) * 30,
-            vy: Math.sin(a) * 26 + (Math.random() - 0.5) * 30,
-            size: 4 + Math.random() * Math.random() * 20,
-            life: 0.7 + Math.random() * 1.1,
-            born: t,
-            sprite: sprites[1 + Math.floor(Math.random() * (sprites.length - 1))]
-          });
-        }
       }
     };
 
@@ -567,7 +543,7 @@
           const y = r.top - origin.top + r.height / 2;
           const at = i === 0 ? 0 : Math.max(before + 1, Math.min(y + origin.top + scroll - vh * Number(slot.dataset.at || 0.5), maxScroll - (slots.length - 1 - i)));
           before = at;
-          return { x: r.left - origin.left + r.width / 2, y, size: r.width, at, rings: Number(slot.dataset.rings || 1), swing: Number(slot.dataset.swing || 0) };
+          return { x: r.left - origin.left + r.width / 2, y, size: r.width, at, glow: Number(slot.dataset.glow || 1), swing: Number(slot.dataset.swing || 0) };
         });
 
         let i = 0;
@@ -601,12 +577,10 @@
         const lean = arc * (b.x >= a.x ? 1 : -1) * 16;
         el.style.transform = 'translate3d(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scale(' + (size / el.offsetWidth).toFixed(4) + ') rotate(' + angle.toFixed(3) + 'rad) scale(' + (1 + stretch).toFixed(4) + ',' + (1 - stretch * 0.8).toFixed(4) + ') rotate(' + (-angle).toFixed(3) + 'rad) rotate(' + lean.toFixed(2) + 'deg)';
 
-        traveller.rings = mix(a.rings, b.rings, k);
+        /* The circling lights belong to the top of the page; below it the orb travels alone */
+        traveller.rings = clamp(1 - way / 0.16);
         rings.style.opacity = traveller.rings.toFixed(3);
-        glow.style.opacity = (0.25 + 0.75 * traveller.rings).toFixed(3);
-        if (stars && arc > 0.05 && speed > 60) {
-          stars.dust(x + origin.left, y + origin.top, size * 0.44, Math.min(4, 1 + speed / 700), t);
-        }
+        glow.style.opacity = (0.25 + 0.75 * mix(a.glow, b.glow, k)).toFixed(3);
       }
     };
     document.documentElement.classList.add('has-traveller');
