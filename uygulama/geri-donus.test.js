@@ -1,4 +1,5 @@
 'use strict';
+process.env.NOVA_DIL = 'tr';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
@@ -8,7 +9,7 @@ const path = require('node:path');
 const bekle = () => new Promise(resolve => setImmediate(resolve));
 
 // Gerçek main.js olaylarını çalıştır, işletim sistemi ve sunucuya çıkma.
-async function masaustu({ mikrofon = true, tam = false, arka = true, kureMod = 'her', ilkBaslatma, cikis, koken } = {}) {
+async function masaustu({ mikrofon = true, tam = false, arka = true, kureMod = 'her', ilkBaslatma, cikis, koken, en = false } = {}) {
   const pencereler = [];
   const handlers = new Map();
   const ipcMain = Object.assign(new EventEmitter(), {
@@ -60,6 +61,7 @@ async function masaustu({ mikrofon = true, tam = false, arka = true, kureMod = '
   let sesle = 0;
   const sahte = {
     electron,
+    './dil.js': { EN: en, t: (tr, ing) => (en ? ing : tr) },
     './kimlik.js': { ...require('./kimlik.js'), pidKaydet() {}, async electronKisayolunuOnle() {} },
     './uyandirma.js': {
       ilkWindowsTercihiniKur: () => ({ arka, mikrofon }),
@@ -171,6 +173,11 @@ test('çıkış sorusu ekran işinin süremeyeceğini söyler', async () => {
   await bekle();
   assert.match(iki.sorular[0].message, /^1 panel işi/);
   assert.match(iki.sorular[0].detail, /durdurulur/);
+  const ing = await masaustu({ cikis: [ekran], en: true });
+  ing.app.emit('before-quit', { preventDefault() {} });
+  await bekle();
+  assert.equal(ing.sorular[0].message, 'A screen task is running.');
+  assert.deepEqual([...ing.sorular[0].buttons], ['Stop task and close', 'Cancel']);
 });
 
 test('eski sürümde iş sürerken varsayılan cevap işi sürdürür', async () => {
