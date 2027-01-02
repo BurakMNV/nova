@@ -17,7 +17,8 @@ function ortam() {
   const env: NodeJS.ProcessEnv = {};
   for (const ad of ['SystemRoot', 'WINDIR', 'SystemDrive', 'ComSpec', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA',
     'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'PUBLIC', 'USERNAME',
-    'USERDOMAIN', 'COMPUTERNAME', 'HOMEDRIVE', 'HOMEPATH', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS']) {
+    'USERDOMAIN', 'COMPUTERNAME', 'HOMEDRIVE', 'HOMEPATH', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS',
+    'PSModuleAnalysisCachePath']) {
     env[ad] = process.env[ad];
   }
   const yollar = (process.env.PATH ?? '').split(';').filter(yol => /^[a-z]:[\\/]/i.test(yol));
@@ -752,6 +753,8 @@ const calistir = [
   '[Console]::OutputEncoding = $OutputEncoding = [Text.UTF8Encoding]::new($false)',
   "$ErrorActionPreference = 'Stop'",
   "$ProgressPreference = 'SilentlyContinue'",
+  // Temel cmdlet'ler tam yoldan yüklenir; yoksa ilk komut bilgisayardaki bütün modülleri tarar ve süre dolar.
+  "foreach ($m in 'Utility', 'Management') { Import-Module \"$PSHOME\\Modules\\Microsoft.PowerShell.$m\" -ErrorAction SilentlyContinue }",
   'try {',
   '  & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))))',
   '  if ($LASTEXITCODE) { exit $LASTEXITCODE }',

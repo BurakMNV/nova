@@ -6,10 +6,13 @@ $ErrorActionPreference = 'Stop'
 # -NoProfile oturumunun yerlesik takma adlarini bir kez al. Girdiden
 # komut arama/modul yukleme yapma, gelen tanimlari hic uygulama.
 $takma = @{}
+# Tam yoldan yukle: ilk komutta bilgisayardaki butun moduller taranmasin.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility"
 foreach ($ad in (Get-Alias)) { $takma[$ad.Name] = $ad.Definition }
 # Makineye kayitli uygulama adlari. Girdiden yol olusturma, dosya arama
 # veya calistirma yok. Kullaniciya ait App Paths kayitlarina guvenme.
 $uygulamalar = @{}
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Management"
 $kokler = @($env:ProgramFiles, $env:ProgramW6432, ${env:ProgramFiles(x86)})
 foreach ($anahtar in (Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths' -ErrorAction SilentlyContinue)) {
     $dosya = $anahtar.PSChildName

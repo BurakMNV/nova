@@ -358,7 +358,7 @@ describe.skipIf(process.platform !== 'win32')('Yalıtılmış komut çalıştır
   }, 10_000);
 });
 
-describe('klasör boyutlarını toplamak sorulmaz', () => {
+describe.skipIf(process.platform !== 'win32')('klasör boyutlarını toplamak sorulmaz', () => {
   const tarif = 'Get-ChildItem D:\\ -Directory | ForEach-Object { $b = (Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum; [PSCustomObject]@{ Ad = $_.Name; GB = [math]::Round($b / 1GB, 2) } } | Sort-Object GB -Descending';
   it('listeden gelen klasöre bakar', async () => { expect(await komutIncele(tarif)).toEqual({ tur: 'serbest' }); });
   it.each([
